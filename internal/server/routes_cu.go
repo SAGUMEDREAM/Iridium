@@ -288,7 +288,7 @@ func (h *cuHost) run(ctx context.Context, key [sha256.Size]byte, dir string, req
 	}
 	defer func() { h.remember(session) }()
 	eng, err := cu.NewEngine(backend, cu.Options{
-		Input: req.Input, Memory: &session.mem, SessionDir: dir, Format: req.Format,
+		Memory: &session.mem, SessionDir: dir, Format: req.Format,
 		MaxWidth: req.MaxWidth, Quality: req.Quality, KeepRaw: req.Raw,
 		NoZones: req.NoZones, NoOverlay: req.NoOverlay, Force: req.Force,
 	})

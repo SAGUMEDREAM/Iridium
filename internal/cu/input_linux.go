@@ -7,32 +7,54 @@ import (
 	"fmt"
 	"github.com/jezek/xgb"
 	x "github.com/jezek/xgb/xproto"
-	"github.com/jezek/xgb/xtest"
 	"math"
 	"time"
 )
 
 type xInput struct {
 	*xDesktop
-	window           x.Window
-	system, feedback bool
-	held             uint16
-	pressed          x.Window
-	last             FloatPoint
+	window   x.Window
+	feedback bool
+	held     uint16
+	mods     uint16
+	pressed  x.Window
 }
 
-func (b *xDesktop) Input(w Window, mode string, feedback bool) (Input, error) {
-	system := mode == SystemInput
-	if system && !b.test {
-		return nil, errors.New("system input requires the XTEST extension")
+func (b *xDesktop) Input(w Window, feedback bool) (Input, error) {
+	live, err := b.window(x.Window(w.ID))
+	if err != nil || live.Offscreen || !sameFrame(live, w) {
+		return nil, fmt.Errorf("X11 window %d changed or is unmapped; refresh the screenshot", w.ID)
 	}
-	if !system || w.ID != 0 {
-		live, err := b.window(x.Window(w.ID))
-		if err != nil || live.Offscreen || !sameFrame(live, w) {
-			return nil, fmt.Errorf("X11 window %d changed or is unmapped; refresh the screenshot", w.ID)
-		}
+	return &xInput{xDesktop: b, window: x.Window(w.ID), feedback: feedback && b.shape}, nil
+}
+
+func (in *xInput) Point(pt FloatPoint, _ bool) {
+	if in.feedback {
+		in.showPointer(int16(math.Floor(pt.X)), int16(math.Floor(pt.Y)))
 	}
-	return &xInput{xDesktop: b, window: x.Window(w.ID), system: system, feedback: feedback && !system && b.shape}, nil
+}
+
+func (in *xInput) Done() {}
+
+func (in *xInput) Hold(mods []Modifier) {
+	in.mods = 0
+	for _, m := range mods {
+		in.mods |= xModMask(m)
+	}
+}
+
+func xModMask(m Modifier) uint16 {
+	switch m {
+	case ModShift:
+		return x.ModMaskShift
+	case ModCtrl:
+		return x.ModMaskControl
+	case ModAlt:
+		return x.ModMask1
+	case ModMeta:
+		return x.ModMask4
+	}
+	return 0
 }
 
 func xButton(btn Button) byte {
@@ -67,69 +89,42 @@ func (in *xInput) at(rx, ry int16) (x.Window, int16, int16, error) {
 
 func (in *xInput) pointer(pt FloatPoint, kind, button byte) error {
 	rx, ry := int16(math.Floor(pt.X)), int16(math.Floor(pt.Y))
-	if in.system {
-		if kind == x.MotionNotify {
-			if err := xtest.FakeInputChecked(in.c, kind, 0, 0, in.root, rx, ry, 0).Check(); err != nil {
-				return err
-			}
-		} else {
-			if kind == x.ButtonPress {
-				cur := in.SystemPointer()
-				if cur == nil || math.Hypot(cur.X-pt.X, cur.Y-pt.Y) > 4 {
-					return errors.New("user_moved_mouse")
-				}
-			}
-			if err := xtest.FakeInputChecked(in.c, kind, button, 0, 0, 0, 0, 0).Check(); err != nil {
-				return err
-			}
-		}
-	} else {
-		w, lx, ly, err := in.at(rx, ry)
-		if err != nil {
-			return err
-		}
-		if in.pressed == 0 {
-			g, err := x.GetGeometry(in.c, x.Drawable(w)).Reply()
-			if err != nil || lx < 0 || ly < 0 || int(lx) >= int(g.Width) || int(ly) >= int(g.Height) {
-				return errors.New("point outside X11 target window")
-			}
-		}
-		// Core motion and button events share the same wire layout.
-		ev := x.ButtonPressEvent{Root: in.root, Event: w, Detail: x.Button(button), RootX: rx, RootY: ry, EventX: lx, EventY: ly, SameScreen: true, State: in.held}
-		data := ev.Bytes()
-		data[0] = kind
-		// Deliver only to the client owning this X window. Propagation can
-		// reach a reparenting window manager and unexpectedly raise the app.
-		if err := x.SendEventChecked(in.c, false, w, 0, string(data)).Check(); err != nil {
-			return err
-		}
-		if kind == x.ButtonPress {
-			in.pressed = w
-			if button <= 5 {
-				in.held = uint16(x.ButtonMask1) << (button - 1)
-			}
-		} else if kind == x.ButtonRelease {
-			in.held = 0
-			in.pressed = 0
-		}
-		if kind == x.MotionNotify && in.feedback {
-			in.showPointer(rx, ry)
+	w, lx, ly, err := in.at(rx, ry)
+	if err != nil {
+		return err
+	}
+	if in.pressed == 0 {
+		g, err := x.GetGeometry(in.c, x.Drawable(w)).Reply()
+		if err != nil || lx < 0 || ly < 0 || int(lx) >= int(g.Width) || int(ly) >= int(g.Height) {
+			return errors.New("point outside X11 target window")
 		}
 	}
-	in.last = pt
+	// Core motion and button events share the same wire layout.
+	ev := x.ButtonPressEvent{Root: in.root, Event: w, Detail: x.Button(button), RootX: rx, RootY: ry, EventX: lx, EventY: ly, SameScreen: true, State: in.held | in.mods}
+	data := ev.Bytes()
+	data[0] = kind
+	// Deliver only to the client owning this X window. Propagation can
+	// reach a reparenting window manager and unexpectedly raise the app.
+	if err := x.SendEventChecked(in.c, false, w, 0, string(data)).Check(); err != nil {
+		return err
+	}
+	if kind == x.ButtonPress {
+		in.pressed = w
+		if button <= 5 {
+			in.held = uint16(x.ButtonMask1) << (button - 1)
+		}
+	} else if kind == x.ButtonRelease {
+		in.held = 0
+		in.pressed = 0
+	}
+	if kind == x.MotionNotify && in.feedback {
+		in.showPointer(rx, ry)
+	}
 	return nil
 }
 
-func (in *xInput) Move(pt FloatPoint) error { return in.pointer(pt, x.MotionNotify, 0) }
-func (in *xInput) DragMove(pt FloatPoint, _ Button) error {
-	if in.system {
-		p := in.SystemPointer()
-		if p == nil || math.Hypot(p.X-in.last.X, p.Y-in.last.Y) > 45 {
-			return errors.New("user_moved_mouse")
-		}
-	}
-	return in.Move(pt)
-}
+func (in *xInput) Move(pt FloatPoint) error               { return in.pointer(pt, x.MotionNotify, 0) }
+func (in *xInput) DragMove(pt FloatPoint, _ Button) error { return in.Move(pt) }
 
 func (in *xInput) MouseButton(pt FloatPoint, btn Button, down bool, _ int) error {
 	kind := byte(x.ButtonPress)
@@ -218,9 +213,6 @@ func (in *xInput) keyDestination() (x.Window, error) {
 	if err != nil {
 		return 0, err
 	}
-	if in.window == 0 && in.system {
-		return f.Focus, nil
-	}
 	// Respect a focused child, but never redirect a key to another client.
 	for id := f.Focus; id != 0 && id != in.root && id != x.InputFocusPointerRoot; {
 		if id == in.window {
@@ -232,9 +224,6 @@ func (in *xInput) keyDestination() (x.Window, error) {
 		}
 		id = parent.Parent
 	}
-	if in.system {
-		return 0, fmt.Errorf("X11 window %d is not focused; system key withheld", in.window)
-	}
 	return in.window, nil
 }
 
@@ -242,9 +231,6 @@ func (in *xInput) sendKey(dst x.Window, code x.Keycode, state uint16, down bool)
 	kind := byte(x.KeyPress)
 	if !down {
 		kind = x.KeyRelease
-	}
-	if in.system {
-		return xtest.FakeInputChecked(in.c, kind, byte(code), 0, 0, 0, 0, 0).Check()
 	}
 	data := x.KeyPressEvent{Root: in.root, Event: dst, Detail: code, State: state, SameScreen: true}.Bytes()
 	data[0] = kind

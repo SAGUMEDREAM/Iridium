@@ -18,13 +18,13 @@ import (
 )
 
 // The server need not have an AppKit event loop. Share a short-lived panel
-// process across gestures. Only coordinates and window numbers cross the pipe.
+// process across gestures. Only coordinates and the pressed state cross the pipe.
 var pointerPanel struct {
 	sync.Mutex
 	pipe io.WriteCloser
 }
 
-func showPointer(id uint32, p FloatPoint) {
+func showPointer(p FloatPoint, pressed bool) {
 	c := &pointerPanel
 	c.Lock()
 	defer c.Unlock()
@@ -56,13 +56,28 @@ func showPointer(id uint32, p FloatPoint) {
 			}
 		}()
 	}
-	if _, err := fmt.Fprintf(c.pipe, "%d %.2f %.2f\n", id, p.X, p.Y); err != nil {
+	state := 0
+	if pressed {
+		state = 1
+	}
+	if _, err := fmt.Fprintf(c.pipe, "%.2f %.2f %d\n", p.X, p.Y, state); err != nil {
 		_ = c.pipe.Close()
 		c.pipe = nil
 	}
 }
 
-// RunPointer draws feedback on the initial thread. It never posts input.
+// How long the pointer stays after its last move: through the pause while a
+// model looks at the result, or briefly once its owner has exited.
+const (
+	pointerStay     = 15 * time.Second
+	pointerLeftStay = 1200 * time.Millisecond
+	pointerFade     = 250 * time.Millisecond
+	pointerPressMin = 140 * time.Millisecond
+	pointerPressed  = 0.82
+)
+
+// RunPointer draws feedback on the initial thread, above every window, so the
+// person sees each move and press even in a covered window. It never posts input.
 func RunPointer() {
 	if _, err := loadVDispAPI(); err != nil {
 		return
@@ -93,7 +108,9 @@ func RunPointer() {
 	panel.Send(sel("setIgnoresMouseEvents:"), true)
 	panel.Send(sel("setHidesOnDeactivate:"), false)
 	panel.Send(sel("setHasShadow:"), true)
-	panel.Send(sel("setCollectionBehavior:"), uint64(8|64)) // Transient, ignored in window cycling.
+	panel.Send(sel("setLevel:"), int64(1000)) // NSScreenSaverWindowLevel: above menus and full-screen apps.
+	// All spaces, stationary, out of window cycling, beside full-screen apps.
+	panel.Send(sel("setCollectionBehavior:"), uint64(1|16|64|256))
 	raw, err := renderPointerPNG()
 	if err != nil || len(raw) == 0 {
 		return
@@ -115,52 +132,79 @@ func RunPointer() {
 	view.Send(sel("setImageScaling:"), uint64(3))
 	panel.Send(sel("setContentView:"), view)
 	type update struct {
-		id uint32
-		p  cgPoint
+		p       cgPoint
+		pressed int
 	}
-	moves := make(chan update, 16)
+	moves := make(chan update, 64)
 	go func() {
 		defer close(moves)
 		in := bufio.NewReader(os.Stdin)
 		for {
 			var u update
-			if _, err := fmt.Fscan(in, &u.id, &u.p.X, &u.p.Y); err != nil {
+			if _, err := fmt.Fscan(in, &u.p.X, &u.p.Y, &u.pressed); err != nil {
 				return
 			}
 			moves <- u
 		}
 	}()
 	mode := class("NSString").Send(sel("stringWithUTF8String:"), "kCFRunLoopDefaultMode")
-	var visible bool
+	press := func(down bool) {
+		k := 1.0
+		if down {
+			k = pointerPressed
+		}
+		view.Send(sel("setFrame:"), cgRect{X: pointerHotX * (1 - k), Y: (pointerSizePt - pointerHotY) * (1 - k), W: pointerSizePt * k, H: pointerSizePt * k})
+	}
+	var visible, down bool
+	var downAt time.Time
 	last := time.Now()
 	for {
-		select {
-		case u, ok := <-moves:
-			if !ok {
-				moves = nil
-				break
+		for drained := false; !drained; {
+			select {
+			case u, ok := <-moves:
+				if !ok {
+					moves = nil
+					drained = true
+					break
+				}
+				h := cg.displayBounds(cg.mainDisplayID()).H
+				panel.Send(sel("setFrameTopLeftPoint:"), cgPoint{X: u.p.X - pointerHotX, Y: h - u.p.Y + pointerHotY})
+				panel.Send(sel("setAlphaValue:"), float64(1))
+				if !visible {
+					panel.Send(sel("orderFrontRegardless"))
+				}
+				if u.pressed == 1 && !down {
+					down, downAt = true, time.Now()
+					press(true)
+				} else if u.pressed == 0 {
+					down = false
+				}
+				visible = true
+				last = time.Now()
+			default:
+				drained = true
 			}
-			h := cg.displayBounds(cg.mainDisplayID()).H
-			panel.Send(sel("setFrameTopLeftPoint:"), cgPoint{X: u.p.X - pointerHotX, Y: h - u.p.Y + pointerHotY})
-			panel.Send(sel("setAlphaValue:"), float64(1))
-			// Place the arrow just above its own window, below covering apps.
-			panel.Send(sel("orderWindow:relativeTo:"), int64(1), int64(u.id))
-			visible = true
-			last = time.Now()
-		default:
+		}
+		// A click shorter than the eye can see still shows its press.
+		if !down && time.Since(downAt) > pointerPressMin {
+			press(false)
+		}
+		stay := pointerStay
+		if moves == nil {
+			stay = pointerLeftStay
 		}
 		age := time.Since(last)
-		if visible && age >= 600*time.Millisecond {
+		if visible && age >= stay+pointerFade {
 			panel.Send(sel("orderOut:"), objc.ID(0))
 			visible = false
-		} else if visible && age > 350*time.Millisecond {
-			panel.Send(sel("setAlphaValue:"), 1-float64(age-350*time.Millisecond)/float64(250*time.Millisecond))
+		} else if visible && age > stay {
+			panel.Send(sel("setAlphaValue:"), 1-float64(age-stay)/float64(pointerFade))
 		}
-		if !visible && (moves == nil || age > 5*time.Second) {
+		if !visible && (moves == nil || age >= stay+pointerFade) {
 			return
 		}
 		tick := class("NSAutoreleasePool").Send(sel("new"))
-		until := class("NSDate").Send(sel("dateWithTimeIntervalSinceNow:"), float64(0.012))
+		until := class("NSDate").Send(sel("dateWithTimeIntervalSinceNow:"), float64(0.008))
 		ev := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true)
 		if ev != 0 {
 			app.Send(sel("sendEvent:"), ev)

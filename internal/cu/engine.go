@@ -16,9 +16,6 @@ import (
 )
 
 const (
-	WindowInput = "window"
-	SystemInput = "system"
-
 	DefaultLimit    = 0 // 0 = unlimited marks; only cap when caller explicitly sets --limit.
 	DefaultMaxWidth = 1600
 	DefaultQuality  = 88
@@ -28,7 +25,6 @@ const (
 
 // Options configures one Engine instance.
 type Options struct {
-	Input      string         // One call only. Empty selects window-directed input.
 	Memory     *MemorySession // Keep frames here. SessionDir is then only for virtual display metadata.
 	SessionDir string
 	Format     string // "auto", "webp", "jpg", "png"
@@ -76,6 +72,7 @@ type Engine struct {
 	lastState     *FrameState
 	skipEncode    bool
 	reuseFresh    bool
+	held          *held
 }
 
 // SetScriptFastMode configures fast chained-script execution: skips intermediate disk encoding
@@ -118,13 +115,6 @@ func (e *Engine) loadFullImage(path string) (image.Image, error) {
 
 // NewEngine creates an Engine with normalized defaults.
 func NewEngine(b Backend, opts Options) (*Engine, error) {
-	switch opts.Input {
-	case "":
-		opts.Input = WindowInput
-	case WindowInput, SystemInput:
-	default:
-		return nil, fmt.Errorf("invalid input %q (use window or system)", opts.Input)
-	}
 	if opts.Limit < 0 {
 		opts.Limit = 0
 	}
@@ -510,22 +500,12 @@ func (e *Engine) Resolve(target string) (ResolveResult, error) {
 // screenshot and the live window list. A bound window can be covered: its
 // screenshot and input are both addressed directly to its owner.
 func (e *Engine) inputFor(st *FrameState, win *Window, point *FloatPoint) (Input, error) {
-	if e.opts.Input == SystemInput {
-		if st == nil {
-			return nil, fmt.Errorf("take a screenshot before system input")
-		}
-		var w Window
-		if win != nil {
-			w = *win
-		}
-		return e.backend.Input(w, SystemInput, false)
-	}
 	if win != nil {
-		return e.backend.Input(*win, WindowInput, !e.opts.NoOverlay)
+		return e.backend.Input(*win, !e.opts.NoOverlay)
 	}
 	wb, ok := e.backend.(WindowBackend)
 	if !ok {
-		return e.backend.Input(Window{}, WindowInput, false)
+		return e.backend.Input(Window{}, false)
 	}
 	if st == nil {
 		return nil, fmt.Errorf("take a screenshot before sending input")
@@ -545,184 +525,19 @@ func (e *Engine) inputFor(st *FrameState, win *Window, point *FloatPoint) (Input
 	if old == nil || now == nil || !sameFrame(*old, *now) {
 		return nil, fmt.Errorf("no stable window at target; take a fresh shot --window ID")
 	}
-	return e.backend.Input(*now, WindowInput, !e.opts.NoOverlay)
+	return e.backend.Input(*now, !e.opts.NoOverlay)
 }
 
 func sameFrame(a, b Window) bool {
 	return a.ID == b.ID && a.PID == b.PID && a.OriginX == b.OriginX && a.OriginY == b.OriginY && a.LogicalW == b.LogicalW && a.LogicalH == b.LogicalH
 }
 
+// pointer is where the virtual pointer was left by the session's last action.
 func (e *Engine) pointer(st *FrameState) *FloatPoint {
-	if e.opts.Input == SystemInput {
-		if p, ok := e.backend.(interface{ SystemPointer() *FloatPoint }); ok {
-			return p.SystemPointer()
-		}
-		return nil
-	}
 	if st == nil {
 		return nil
 	}
 	return st.CursorScr
-}
-
-// Click sends a move and one or two button pairs to a single window.
-func (e *Engine) Click(ctx context.Context, target string, btn Button, double bool, wait WaitSpec) (StepResult, error) {
-	st, res, disp, win, baseImg, baseThumb, track, intercepted, err := e.prepareTargetAction(ctx, target, true, true)
-	if err != nil {
-		return StepResult{}, err
-	}
-	if intercepted != nil {
-		return *intercepted, nil
-	}
-	in, err := e.inputFor(st, win, &res.Screen)
-	if err != nil {
-		return StepResult{}, err
-	}
-	op, count := "click", 1
-	if double {
-		op, count = "double_click", 2
-	} else if btn == ButtonRight {
-		op = "right_click"
-	} else if btn == ButtonMiddle {
-		op = "middle_click"
-	}
-	act := buildTargetAction(op, target, res, track)
-	if err = in.Move(res.Screen); err != nil {
-		return StepResult{}, err
-	}
-	for i := 1; i <= count; i++ {
-		if err = sleepCtx(ctx, 35*time.Millisecond); err != nil {
-			return StepResult{}, err
-		}
-		if err = in.MouseButton(res.Screen, btn, true, i); err != nil {
-			return StepResult{}, err
-		}
-		waitErr := sleepCtx(ctx, 55*time.Millisecond)
-		if err = in.MouseButton(res.Screen, btn, false, i); err != nil {
-			return StepResult{}, err
-		}
-		if waitErr != nil {
-			return StepResult{}, waitErr
-		}
-	}
-	roi := ROIThumbnail(baseImg, &res.PixelPt)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, e.opts.Input+"_mouse", wait, false, "")
-}
-
-func (e *Engine) Hover(ctx context.Context, target string, wait WaitSpec) (StepResult, error) {
-	st, res, disp, win, baseImg, baseThumb, track, intercepted, err := e.prepareTargetAction(ctx, target, false, true)
-	if err != nil {
-		return StepResult{}, err
-	}
-	if intercepted != nil {
-		return *intercepted, nil
-	}
-	in, err := e.inputFor(st, win, &res.Screen)
-	if err != nil {
-		return StepResult{}, err
-	}
-	if err = in.Move(res.Screen); err != nil {
-		return StepResult{}, err
-	}
-	act := buildTargetAction("hover", target, res, track)
-	roi := ROIThumbnail(baseImg, &res.PixelPt)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, e.opts.Input+"_mouse", wait, false, "")
-}
-
-// Drag releases in the same window even when cancellation interrupts a gesture.
-func (e *Engine) Drag(ctx context.Context, targetA, targetB string, wait WaitSpec) (StepResult, error) {
-	st, from, disp, win, _, baseThumb, track, intercepted, err := e.prepareTargetAction(ctx, targetA, true, true)
-	if err != nil {
-		return StepResult{}, err
-	}
-	if intercepted != nil {
-		return *intercepted, nil
-	}
-	to, err := ResolveTarget(st, targetB, e.pointer(st))
-	if err != nil {
-		return StepResult{}, err
-	}
-	in, err := e.inputFor(st, win, &from.Screen)
-	if err != nil {
-		return StepResult{}, err
-	}
-	if err := in.Move(from.Screen); err != nil {
-		return StepResult{}, err
-	}
-	if err := in.MouseButton(from.Screen, ButtonLeft, true, 1); err != nil {
-		return StepResult{}, err
-	}
-	last := from.Screen
-	const steps = 12
-	for i := 1; i <= steps; i++ {
-		if err := sleepCtx(ctx, 12*time.Millisecond); err != nil {
-			_ = in.MouseButton(last, ButtonLeft, false, 1)
-			return StepResult{}, err
-		}
-		t := float64(i) / steps
-		pt := FloatPoint{X: from.Screen.X + (to.Screen.X-from.Screen.X)*t, Y: from.Screen.Y + (to.Screen.Y-from.Screen.Y)*t}
-		if err := in.DragMove(pt, ButtonLeft); err != nil {
-			_ = in.MouseButton(last, ButtonLeft, false, 1)
-			return StepResult{}, err
-		}
-		last = pt
-	}
-	if err := in.MouseButton(last, ButtonLeft, false, 1); err != nil {
-		return StepResult{}, err
-	}
-	act := buildTargetAction("drag", targetA, to, track)
-	act.Target2 = targetB
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, e.opts.Input+"_mouse", wait, false, "")
-}
-
-func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int, wait WaitSpec) (StepResult, error) {
-	if dx == 0 && dy == 0 {
-		return StepResult{}, fmt.Errorf("at least one of --dx or --dy must be non-zero")
-	}
-	st, res, disp, win, _, baseThumb, _, intercepted, err := e.prepareTargetAction(ctx, target, false, false)
-	if err != nil {
-		return StepResult{}, err
-	}
-	if intercepted != nil {
-		return *intercepted, nil
-	}
-	in, err := e.inputFor(st, win, &res.Screen)
-	if err != nil {
-		return StepResult{}, err
-	}
-	if err = in.Move(res.Screen); err != nil {
-		return StepResult{}, err
-	}
-	if err = in.Scroll(res.Screen, dx, dy); err != nil {
-		return StepResult{}, err
-	}
-	act := buildTargetAction("scroll", target, res, nil)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, e.opts.Input+"_scroll", wait, false, "")
-}
-
-func (e *Engine) Pinch(ctx context.Context, target string, delta int, wait WaitSpec) (StepResult, error) {
-	if delta == 0 {
-		return StepResult{}, fmt.Errorf("--delta must be non-zero")
-	}
-	st, res, disp, win, _, baseThumb, _, intercepted, err := e.prepareTargetAction(ctx, target, false, false)
-	if err != nil {
-		return StepResult{}, err
-	}
-	if intercepted != nil {
-		return *intercepted, nil
-	}
-	in, err := e.inputFor(st, win, &res.Screen)
-	if err != nil {
-		return StepResult{}, err
-	}
-	if err = in.Move(res.Screen); err != nil {
-		return StepResult{}, err
-	}
-	if err = in.PinchZoom(res.Screen, delta); err != nil {
-		return StepResult{}, err
-	}
-	act := buildTargetAction("pinch", target, res, nil)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, e.opts.Input+"_pinch", wait, false, "")
 }
 
 func (e *Engine) Type(ctx context.Context, text string, paste bool, wait WaitSpec) (StepResult, error) {
@@ -749,10 +564,11 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec,
 	if err != nil {
 		return StepResult{}, err
 	}
+	defer in.Done()
 	if err = send(in); err != nil {
 		return StepResult{}, err
 	}
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, e.opts.Input+"_"+act.Op, wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, act.Op, wait, false, "")
 }
 
 // Wait observes the screen without injecting input until change+settle or fixed duration.
@@ -859,38 +675,6 @@ func (e *Engine) prepareScreenAction(ctx context.Context, checkGuard bool) (*Fra
 func (e *Engine) runPreActionGuard(ctx context.Context, disp Display, win *Window, st *FrameState, targetScreen *FloatPoint, checkGuard bool) (image.Image, []byte, *StepResult, error) {
 	bg := st != nil && st.Background && win != nil
 
-	// A system action uses the real pointer. Never click through a covering
-	// window or override a person who took the pointer back mid-script.
-	if e.opts.Input == SystemInput {
-		var reason string
-		if win != nil && targetScreen != nil {
-			wins, err := e.Windows()
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			top := topWindowAt(wins, *targetScreen)
-			if top == nil || !sameFrame(*top, *win) {
-				reason = "window_occluded; use window input"
-				if top != nil {
-					reason = fmt.Sprintf("window_occluded_by:%s(id=%d); use window input", top.App, top.ID)
-				}
-			}
-		}
-		if st != nil && st.SystemCursor != nil && !e.opts.Force && (targetScreen != nil || checkGuard) {
-			if cur := e.pointer(st); cur != nil && math.Hypot(cur.X-st.SystemCursor.X, cur.Y-st.SystemCursor.Y) > 45 {
-				reason = "user_moved_mouse"
-			}
-		}
-		if reason != "" {
-			img, err := e.captureActive(ctx, disp, win, bg)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			changed := false
-			ic, err := e.commitFrame(disp, win, bg, img, image.Rectangle{}, "", st, nil, "intercepted", &changed, "intercepted", true, reason, 0)
-			return nil, nil, &ic, err
-		}
-	}
 	hasWindowGuard := bg
 	if !bg && checkGuard && !e.opts.Force && targetScreen != nil && st != nil && len(st.WindowsSnap) > 0 {
 		if wb, ok := e.backend.(WindowBackend); ok {
@@ -1215,11 +999,7 @@ func (e *Engine) commitFrame(
 	}
 
 	st.CursorScr = prev.cursorFor(disp, winCopy)
-	if e.opts.Input == SystemInput {
-		if act != nil && act.Op != "wait" && act.Op != "zoom" {
-			st.SystemCursor = e.pointer(st)
-		}
-	} else if act != nil && act.OutPt != nil && act.Op != "zoom" {
+	if act != nil && act.OutPt != nil && act.Op != "zoom" {
 		p := act.Screen
 		st.CursorScr = &p
 	}

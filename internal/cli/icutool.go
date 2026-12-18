@@ -26,7 +26,6 @@ func runICUWith(
 	rep, err := callCU(api.CURun{
 		Computer: comp,
 		Script:   script,
-		Input:    cmp.Or(req.Input, "window"),
 		Session:  strings.TrimSpace(req.Session),
 		NoZones:  req.NoZones,
 		Force:    req.Force,

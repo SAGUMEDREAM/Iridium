@@ -31,11 +31,11 @@ func TestParseGlobalsAnywhere(t *testing.T) {
 	if cmd != "status" || !g.plain || g.session != "demo" || len(rest) != 0 {
 		t.Fatalf("unexpected result: g=%+v cmd=%q rest=%v", g, cmd, rest)
 	}
-	g, cmd, rest, err = parseGlobals([]string{"click", "12-15", "--wait", "5", "--format", "png", "--input", "system", "--no-zones", "--plain"})
+	g, cmd, rest, err = parseGlobals([]string{"click", "12-15", "--wait", "5", "--format", "png", "--no-zones", "--plain"})
 	if err != nil {
 		t.Fatalf("parseGlobals click: %v", err)
 	}
-	if cmd != "click" || g.input != "system" || !g.plain || !g.noZones || g.format != "png" || !reflect.DeepEqual(rest, []string{"12-15", "--wait", "5"}) {
+	if cmd != "click" || !g.plain || !g.noZones || g.format != "png" || !reflect.DeepEqual(rest, []string{"12-15", "--wait", "5"}) {
 		t.Fatalf("unexpected click parse: g=%+v cmd=%q rest=%v", g, cmd, rest)
 	}
 }

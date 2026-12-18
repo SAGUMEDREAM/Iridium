@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/cu"
 	"github.com/kumoSleeping/iridium/internal/version"
@@ -40,9 +41,12 @@ Commands:
   shot [--display 0|--vdisplay|--window <id|app>]
                                           Capture screen, virtual display, or window & mark
   zoom <A..F|target> [--size 640]         1:1 hi-res crop of a zone (8% overlap) or target
-  click <target> [--right|--double|--middle] [--until change|fixed] [--wait 0.5|2|5|10]
+  click <target> [--right|--middle|--double] [--mods cmd+shift] [--hold <s>] [--until change|fixed] [--wait 0.5|2|5|10]
   hover <target> [--until change|fixed] [--wait 0.5|2|5|10]
-  drag <from> <to> [--until change|fixed] [--wait 0.5|2|5|10]
+  drag <from> [<via>...] <to> [--right|--middle] [--mods ..] [--hold <s>] [--until change|fixed] [--wait 0.5|2|5|10]
+  down <target> [--right|--middle] [--mods ..] [--hold <s>]   Press and keep the button down (script)
+  move <target>                           Drag the button that is down there (hover if none)
+  up [target]                             Release it, at target when given
   scroll [target] <dy> | [target] --dy <ticks> [--dx <ticks>] [--until change|fixed] [--wait 0.5|2|5|10]
   pinch [target] --delta <steps> [--until change|fixed] [--wait 0.5|2|5|10]
   type <text> [--paste] [--until change|fixed] [--wait 0.5|2|5|10]
@@ -56,15 +60,26 @@ Commands:
   version                                 Print version
 
 Clicking, Scrolling & Input Guide:
+  - Input goes to the target window alone; your own mouse and keyboard stay yours. The virtual
+    pointer glides to each target above all windows. A plain left click presses the control
+    there through the accessibility tree when the window has one (input_method ax_press),
+    else it sends mouse events to the window (mouse).
   - Clicks:
       ir cu click E12                     Left-click center of E12
       ir cu click E12 --double            Double-click (open file / select word)
       ir cu click E12 --right             Right-click (context menu)
+      ir cu click E12 --mods cmd          Cmd-click (shift, ctrl, alt, cmd, mod; join with +)
+      ir cu click E12 --hold 1            Long press: the button stays down 1 s
       ir cu click E12-E13                 Click midpoint between E12 and E13 (or E12-E13:0.3)
       ir cu click E12:top-right           Click corner/edge anchor inside E12
       ir cu click E12+24,-6               Click pixel offset (dx,dy) from E12 center
   - Hover (read-only, no focus steal):
       ir cu hover E12 --wait 0.5          Reveal tooltip / hover menu without clicking
+  - Drags and multi-step gestures (one script runs in one go; a button still down at its end is released):
+      ir cu drag E3 B7                    Press at E3, drag to B7, release
+      ir cu drag A2 C4 F9 --hold 0.5      Press at A2, hold 0.5 s, pass C4, release at F9
+      ir cu drag @200,300 @600,300 --mods alt
+      down E3 / move C4 / wait --wait 2 / move F9 / up      Step by step, as script lines
   - Scrolling (negative = scroll down, positive = scroll up):
       ir cu scroll E -5                   Scroll down 5 ticks at center of zone E
       ir cu scroll E 8                    Scroll up 8 ticks at center of zone E
@@ -79,7 +94,6 @@ Clicking, Scrolling & Input Guide:
       --wait 0.5 | 2 | 5 | 10             Allowed seconds (click/key default 2; hover/scroll/type default 0.5)
   - Auto-Safety & Drift Tracking:
       Clicks on marks track small visual shifts. Take a fresh screenshot after a window change.
-      Prefer window input. Verify the result before using --input system on a visible target.
   - Linux uses the host X11 display (including VNC). Some applications ignore window events.
   - Opt-in Background Isolation (macOS virtual display + PiP corner preview):
       ir cu display up && ir cu display move <app> && ir cu shot --window <app>
@@ -96,7 +110,6 @@ Targets:
   here                Session pointer (set by a previous pointer action)
 
 Global flags:
-  --input <mode>      window (default): virtual pointer. system: take over real mouse/keyboard for this call.
   --session <name>    Session name (default "default")
   --dir <path>        State directory (default: ir-cu in the user cache)
   --format <fmt>      Image format: auto (webp if cwebp present, else jpg), webp, jpg, png
@@ -111,7 +124,6 @@ Global flags:
 `
 
 type globalOpts struct {
-	input     string
 	session   string
 	dir       string
 	format    string
@@ -173,7 +185,6 @@ func Main(args []string) int {
 	}
 	eng, err := cu.NewEngine(backend, cu.Options{
 		SessionDir: sessDir,
-		Input:      g.input,
 		Format:     g.format,
 		Quality:    g.quality,
 		Limit:      g.limit,
@@ -196,6 +207,7 @@ func Main(args []string) int {
 	}
 
 	res, err := dispatchAction(ctx, eng, cmd, rest)
+	eng.Release()
 	if err != nil {
 		if ue, ok := err.(usageError); ok {
 			fmt.Fprintln(os.Stderr, ue.msg)
@@ -269,60 +281,94 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 
 	case "click":
 		fs := newFS("click")
-		right := fs.Bool("right", false, "right click")
-		middle := fs.Bool("middle", false, "middle click")
+		pf := pressFlags(fs)
 		double := fs.Bool("double", false, "double click")
 		until := fs.String("until", "change", "wait mode: change or fixed")
 		waitSec := fs.Float64("wait", 2, "wait seconds: 0.5, 2, 5, or 10")
-		if err := fs.Parse(reorderFlags(rest, map[string]bool{"right": true, "middle": true, "double": true})); err != nil {
+		if err := fs.Parse(reorderFlags(rest, pressBools("double"))); err != nil {
 			return nil, usageError{err.Error()}
 		}
 		if fs.NArg() != 1 {
-			return nil, usageError{"usage: ir cu click <target> [--right|--double|--middle] [--until change|fixed] [--wait 0.5|2|5|10]"}
+			return nil, usageError{"usage: ir cu click <target> [--right|--middle|--double] [--mods cmd+shift] [--hold <s>] [--until change|fixed] [--wait 0.5|2|5|10]"}
 		}
 		spec, err := cu.ValidateWait(*until, *waitSec)
 		if err != nil {
 			return nil, usageError{"ir cu: " + err.Error()}
 		}
-		btn := cu.ButtonLeft
-		if *right {
-			btn = cu.ButtonRight
-		} else if *middle {
-			btn = cu.ButtonMiddle
+		p, err := pf.press()
+		if err != nil {
+			return nil, usageError{"ir cu: " + err.Error()}
 		}
-		return eng.Click(ctx, fs.Arg(0), btn, *double, spec)
+		if *double {
+			p.Count = 2
+		}
+		return eng.Click(ctx, fs.Arg(0), p, spec)
 
-	case "hover":
-		fs := newFS("hover")
+	case "hover", "move":
+		fs := newFS(cmd)
 		until := fs.String("until", "change", "wait mode: change or fixed")
 		waitSec := fs.Float64("wait", 0.5, "wait seconds: 0.5, 2, 5, or 10")
 		if err := fs.Parse(reorderFlags(rest, nil)); err != nil {
 			return nil, usageError{err.Error()}
 		}
 		if fs.NArg() != 1 {
-			return nil, usageError{"usage: ir cu hover <target> [--until change|fixed] [--wait 0.5|2|5|10]"}
+			return nil, usageError{"usage: ir cu " + cmd + " <target> [--until change|fixed] [--wait 0.5|2|5|10]"}
 		}
 		spec, err := cu.ValidateWait(*until, *waitSec)
 		if err != nil {
 			return nil, usageError{"ir cu: " + err.Error()}
 		}
+		if cmd == "move" {
+			return eng.Move(ctx, fs.Arg(0), spec)
+		}
 		return eng.Hover(ctx, fs.Arg(0), spec)
 
-	case "drag":
-		fs := newFS("drag")
+	case "drag", "down":
+		fs := newFS(cmd)
+		pf := pressFlags(fs)
+		until := fs.String("until", "change", "wait mode: change or fixed")
+		def := 2.0
+		if cmd == "down" {
+			def = 0.5
+		}
+		waitSec := fs.Float64("wait", def, "wait seconds: 0.5, 2, 5, or 10")
+		if err := fs.Parse(reorderFlags(rest, pressBools())); err != nil {
+			return nil, usageError{err.Error()}
+		}
+		if cmd == "drag" && fs.NArg() < 2 || cmd == "down" && fs.NArg() != 1 {
+			if cmd == "down" {
+				return nil, usageError{"usage: ir cu down <target> [--right|--middle] [--mods cmd+shift] [--hold <s>] [--until change|fixed] [--wait 0.5|2|5|10]"}
+			}
+			return nil, usageError{"usage: ir cu drag <from> [<via>...] <to> [--right|--middle] [--mods cmd+shift] [--hold <s>] [--until change|fixed] [--wait 0.5|2|5|10]"}
+		}
+		spec, err := cu.ValidateWait(*until, *waitSec)
+		if err != nil {
+			return nil, usageError{"ir cu: " + err.Error()}
+		}
+		p, err := pf.press()
+		if err != nil {
+			return nil, usageError{"ir cu: " + err.Error()}
+		}
+		if cmd == "down" {
+			return eng.Down(ctx, fs.Arg(0), p, spec)
+		}
+		return eng.Drag(ctx, fs.Args(), p, spec)
+
+	case "up":
+		fs := newFS("up")
 		until := fs.String("until", "change", "wait mode: change or fixed")
 		waitSec := fs.Float64("wait", 2, "wait seconds: 0.5, 2, 5, or 10")
 		if err := fs.Parse(reorderFlags(rest, nil)); err != nil {
 			return nil, usageError{err.Error()}
 		}
-		if fs.NArg() != 2 {
-			return nil, usageError{"usage: ir cu drag <from-target> <to-target> [--until change|fixed] [--wait 0.5|2|5|10]"}
+		if fs.NArg() > 1 {
+			return nil, usageError{"usage: ir cu up [target] [--until change|fixed] [--wait 0.5|2|5|10]"}
 		}
 		spec, err := cu.ValidateWait(*until, *waitSec)
 		if err != nil {
 			return nil, usageError{"ir cu: " + err.Error()}
 		}
-		return eng.Drag(ctx, fs.Arg(0), fs.Arg(1), spec)
+		return eng.Up(ctx, fs.Arg(0), spec)
 
 	case "scroll":
 		fs := newFS("scroll")
@@ -436,6 +482,49 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 	}
 }
 
+type pressOpts struct {
+	right, middle *bool
+	mods          *string
+	hold          *float64
+}
+
+// pressFlags are the flags every mouse press takes.
+func pressFlags(fs *flag.FlagSet) pressOpts {
+	return pressOpts{
+		right:  fs.Bool("right", false, "right button"),
+		middle: fs.Bool("middle", false, "middle button"),
+		mods:   fs.String("mods", "", "modifiers held, e.g. cmd+shift"),
+		hold:   fs.Float64("hold", 0, "seconds the button stays down"),
+	}
+}
+
+func pressBools(more ...string) map[string]bool {
+	m := map[string]bool{"right": true, "middle": true}
+	for _, k := range more {
+		m[k] = true
+	}
+	return m
+}
+
+func (o pressOpts) press() (cu.Press, error) {
+	p := cu.Press{Button: cu.ButtonLeft}
+	if *o.right {
+		p.Button = cu.ButtonRight
+	} else if *o.middle {
+		p.Button = cu.ButtonMiddle
+	}
+	mods, err := cu.ParseModifiers(*o.mods)
+	if err != nil {
+		return p, err
+	}
+	p.Mods = mods
+	if !(*o.hold >= 0 && *o.hold <= cu.MaxHold.Seconds()) {
+		return p, fmt.Errorf("--hold must be 0..%g seconds", cu.MaxHold.Seconds())
+	}
+	p.Hold = time.Duration(*o.hold * float64(time.Second))
+	return p, nil
+}
+
 func newFS(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet("ir cu "+name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -451,7 +540,7 @@ func parseGlobals(args []string) (globalOpts, string, []string, error) {
 		limit:    cu.DefaultLimit,
 	}
 	boolGlobals := map[string]bool{"raw": true, "no-zones": true, "no-overlay": true, "force": true, "plain": true}
-	valGlobals := map[string]bool{"input": true, "session": true, "dir": true, "format": true, "quality": true, "max-width": true, "limit": true}
+	valGlobals := map[string]bool{"session": true, "dir": true, "format": true, "quality": true, "max-width": true, "limit": true}
 
 	var gFlags, rest []string
 	for i := 0; i < len(args); i++ {
@@ -480,7 +569,6 @@ func parseGlobals(args []string) (globalOpts, string, []string, error) {
 	}
 
 	fs := newFS("")
-	fs.StringVar(&g.input, "input", cu.WindowInput, "")
 	fs.StringVar(&g.session, "session", g.session, "")
 	fs.StringVar(&g.dir, "dir", g.dir, "")
 	fs.StringVar(&g.format, "format", g.format, "")

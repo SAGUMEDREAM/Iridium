@@ -16,19 +16,18 @@ import (
 	"github.com/jezek/xgb/composite"
 	"github.com/jezek/xgb/shape"
 	x "github.com/jezek/xgb/xproto"
-	"github.com/jezek/xgb/xtest"
 )
 
 // One connection per script. DISPLAY and XAUTHORITY belong to the host,
 // never to the remote caller. No probing other users' displays.
 type xDesktop struct {
-	c                      *xgb.Conn
-	setup                  *x.SetupInfo
-	screen                 *x.ScreenInfo
-	root                   x.Window
-	stack, title, pid      x.Atom
-	test, composite, shape bool
-	marker                 x.Window
+	c                 *xgb.Conn
+	setup             *x.SetupInfo
+	screen            *x.ScreenInfo
+	root              x.Window
+	stack, title, pid x.Atom
+	composite, shape  bool
+	marker            x.Window
 }
 
 func NewNativeBackend() (Backend, error) {
@@ -58,10 +57,6 @@ func NewNativeBackend() (Backend, error) {
 		v, err := composite.QueryVersion(c, 0, 4).Reply()
 		b.composite = err == nil && v != nil && (v.MajorVersion > 0 || v.MinorVersion >= 2)
 	}
-	if xtest.Init(c) == nil {
-		_, err := xtest.GetVersion(c, 2, 2).Reply()
-		b.test = err == nil
-	}
 	if shape.Init(c) == nil {
 		v, err := shape.QueryVersion(c).Reply()
 		b.shape = err == nil && v != nil && (v.MajorVersion > 1 || v.MinorVersion >= 1)
@@ -75,11 +70,7 @@ func (b *xDesktop) Close() error {
 }
 
 func (b *xDesktop) Permissions() Permissions {
-	p := Permissions{ScreenRecording: true, Accessibility: true}
-	if !b.test {
-		p.Hint = "XTEST unavailable; only window input is supported"
-	}
-	return p
+	return Permissions{ScreenRecording: true, Accessibility: true}
 }
 
 func (b *xDesktop) Displays() ([]Display, error) {
@@ -88,14 +79,6 @@ func (b *xDesktop) Displays() ([]Display, error) {
 		return nil, err
 	}
 	return []Display{{ID: uint32(b.root), Main: true, LogicalW: float64(g.Width), LogicalH: float64(g.Height), PixelW: int(g.Width), PixelH: int(g.Height), Scale: 1}}, nil
-}
-
-func (b *xDesktop) SystemPointer() *FloatPoint {
-	p, err := x.QueryPointer(b.c, b.root).Reply()
-	if err != nil || !p.SameScreen {
-		return nil
-	}
-	return &FloatPoint{X: float64(p.RootX), Y: float64(p.RootY)}
 }
 
 func (b *xDesktop) prop(id x.Window, atom x.Atom) []byte {

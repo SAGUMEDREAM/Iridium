@@ -154,8 +154,10 @@ type fakeBackend struct {
 	idx     int
 	cursor  FloatPoint
 	target  Window
-	mode    string
 	events  []string
+	points  int
+	mods    []Modifier
+	pressed bool // a Presser: Press reports a control under the point
 	display Display
 }
 
@@ -177,10 +179,38 @@ func (f *fakeBackend) Capture(_ context.Context, _ Display) (image.Image, error)
 	return img, nil
 }
 
-func (f *fakeBackend) Input(w Window, mode string, _ bool) (Input, error) {
+func (f *fakeBackend) Input(w Window, _ bool) (Input, error) {
 	f.target = w
-	f.mode = mode
+	if f.pressed {
+		return fakePresser{f}, nil
+	}
 	return f, nil
+}
+
+func (f *fakeBackend) Point(FloatPoint, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.points++
+}
+
+func (f *fakeBackend) Done() {}
+
+func (f *fakeBackend) Hold(mods []Modifier) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(mods) > 0 {
+		f.mods = mods
+	}
+}
+
+type fakePresser struct{ *fakeBackend }
+
+func (f fakePresser) Press(pt FloatPoint) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cursor = pt
+	f.events = append(f.events, "ax_press")
+	return true, nil
 }
 
 func (f *fakeBackend) Move(pt FloatPoint) error {
@@ -320,7 +350,7 @@ func TestEngineShotClickZoomWait(t *testing.T) {
 	}
 
 	// Click midpoint between marks 1 and 2; screen changes from light to dark and settles quickly.
-	clickRes, err := eng.Click(ctx, "1-2", ButtonLeft, false, WaitSpec{Until: WaitChange, Seconds: 2})
+	clickRes, err := eng.Click(ctx, "1-2", Press{}, WaitSpec{Until: WaitChange, Seconds: 2})
 	if err != nil {
 		t.Fatalf("Click 1-2: %v", err)
 	}
@@ -369,7 +399,7 @@ func TestScreenTargetChangeAndSessionPointer(t *testing.T) {
 	if _, err := eng.Shot(ctx, 0); err != nil {
 		t.Fatalf("Shot: %v", err)
 	}
-	res, err := eng.Click(ctx, "1", ButtonLeft, false, WaitSpec{Until: WaitChange, Seconds: 2})
+	res, err := eng.Click(ctx, "1", Press{}, WaitSpec{Until: WaitChange, Seconds: 2})
 	if err != nil {
 		t.Fatalf("Click: %v", err)
 	}
@@ -396,7 +426,7 @@ func TestScreenTargetChangeAndSessionPointer(t *testing.T) {
 		t.Fatalf("Shot: %v", err)
 	}
 	// Same app still on top even though pixels changed wildly -> MUST allow in-app click.
-	resSame, err := engWin.Click(ctx, "1", ButtonLeft, false, WaitSpec{Until: WaitFixed, Seconds: 0.5})
+	resSame, err := engWin.Click(ctx, "1", Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5})
 	if err != nil {
 		t.Fatalf("in-app click: %v", err)
 	}
@@ -409,7 +439,7 @@ func TestScreenTargetChangeAndSessionPointer(t *testing.T) {
 		{ID: 10, PID: 100, App: "Iridium", OriginX: 0, OriginY: 0, LogicalW: 400, LogicalH: 250},
 	}
 	evBefore := len(fbWin.events)
-	resCross, err := engWin.Click(ctx, "1", ButtonLeft, false, WaitSpec{Until: WaitChange, Seconds: 2})
+	resCross, err := engWin.Click(ctx, "1", Press{}, WaitSpec{Until: WaitChange, Seconds: 2})
 	if err != nil {
 		t.Fatalf("cross-app click: %v", err)
 	}
@@ -485,7 +515,7 @@ func TestVisualRetargetOnScrollDrift(t *testing.T) {
 	if err != nil || shot.MarksCount == 0 {
 		t.Fatalf("Shot failed: count=%d err=%v", shot.MarksCount, err)
 	}
-	res, err := eng.Click(ctx, "1", ButtonLeft, false, WaitSpec{Until: WaitFixed, Seconds: 0.5})
+	res, err := eng.Click(ctx, "1", Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5})
 	if err != nil {
 		t.Fatalf("Click: %v", err)
 	}
@@ -516,7 +546,7 @@ func TestVisualRetargetOnScrollDrift(t *testing.T) {
 	if _, err := engGone.Shot(ctx, 0); err != nil {
 		t.Fatalf("Shot: %v", err)
 	}
-	resGone, err := engGone.Click(ctx, "1", ButtonLeft, false, WaitSpec{Until: WaitChange, Seconds: 2})
+	resGone, err := engGone.Click(ctx, "1", Press{}, WaitSpec{Until: WaitChange, Seconds: 2})
 	if err != nil {
 		t.Fatalf("Click gone: %v", err)
 	}
@@ -598,7 +628,7 @@ func TestZonedMarkingZoomAndDirectWindowClick(t *testing.T) {
 	}
 
 	// Direct main-display click after ShotWindow must succeed without forcing a virtual display.
-	cres, err := eng.Click(ctx, "E1", ButtonLeft, false, WaitSpec{Until: WaitFixed, Seconds: 0.5})
+	cres, err := eng.Click(ctx, "E1", Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5})
 	if err != nil {
 		t.Fatalf("direct main-display window click should succeed: %v", err)
 	}
@@ -684,7 +714,7 @@ func TestDragPreservesWindowBinding(t *testing.T) {
 	if _, err := eng.ShotWindow(ctx, "Safari"); err != nil {
 		t.Fatalf("ShotWindow: %v", err)
 	}
-	res, err := eng.Drag(ctx, "%150,240", "%550,240", WaitSpec{Until: WaitFixed, Seconds: 0.5})
+	res, err := eng.Drag(ctx, []string{"%150,240", "%550,240"}, Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5})
 	if err != nil {
 		t.Fatalf("Drag: %v", err)
 	}
@@ -717,39 +747,13 @@ func TestCoveredWindowReceivesOnlyItsOwnInput(t *testing.T) {
 		t.Fatalf("ShotWindow: %v", err)
 	}
 	res, err := eng.Scroll(ctx, "E", 0, -10, WaitSpec{Until: WaitFixed})
-	if err != nil || res.Interrupted || fb.mode != WindowInput || fb.target.ID != 200 || fb.target.PID != 20 || !slices.Contains(fb.events, "scroll") {
+	if err != nil || res.Interrupted || fb.target.ID != 200 || fb.target.PID != 20 || !slices.Contains(fb.events, "scroll") {
 		t.Fatalf("scroll to covered window: target=%+v events=%v err=%v", fb.target, fb.events, err)
 	}
-	// A foreground fallback must not act on the covering window. Once
-	// uncovered it is explicit for one invocation, not the entire session.
-	opts := eng.opts
-	opts.Input = SystemInput
-	physical, err := NewEngine(fb, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := fb.cursor
-	fb.events = nil
-	blocked, err := physical.Scroll(ctx, "E", 0, -1, WaitSpec{Until: WaitFixed})
-	if err != nil || !blocked.Interrupted || len(fb.events) > 0 {
-		t.Fatalf("covered system scroll: %+v events=%v err=%v", blocked, fb.events, err)
-	}
-	fb.wins[0], fb.wins[1] = fb.wins[1], fb.wins[0]
-	if _, err := physical.Scroll(ctx, "B", 0, -1, WaitSpec{Until: WaitFixed}); err != nil || fb.mode != SystemInput {
-		t.Fatalf("system input: mode=%s err=%v", fb.mode, err)
-	}
-	resumed, err := NewEngine(fb, eng.opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := resumed.Scroll(ctx, "here", 0, -1, WaitSpec{Until: WaitFixed}); err != nil || fb.mode != WindowInput || fb.cursor != first {
-		t.Fatalf("window input: mode=%s cursor=%v want=%v err=%v", fb.mode, fb.cursor, first, err)
-	}
-	fb.wins[0], fb.wins[1] = fb.wins[1], fb.wins[0]
 	// A new window from the same app must not inherit a bound gesture.
 	fb.wins[1].ID = 201
 	fb.events = nil
-	if _, err = eng.Click(ctx, "here", ButtonLeft, false, WaitSpec{Until: WaitFixed}); err == nil || len(fb.events) != 0 {
+	if _, err = eng.Click(ctx, "here", Press{}, WaitSpec{Until: WaitFixed}); err == nil || len(fb.events) != 0 {
 		t.Fatalf("input went to replacement window: events=%v err=%v", fb.events, err)
 	}
 }

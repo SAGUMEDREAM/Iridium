@@ -138,28 +138,27 @@ type Window struct {
 // FrameState is persisted in session state.json so subsequent commands can
 // resolve box IDs, zoom into the cached raw screenshot, and compare diffs.
 type FrameState struct {
-	Seq          int           `json:"seq"`
-	Display      Display       `json:"display"`
-	Window       *Window       `json:"window,omitempty"`
-	WindowsSnap  []Window      `json:"windows_snap,omitempty"`
-	Background   bool          `json:"background,omitempty"`
-	ZoomZone     string        `json:"zoom_zone,omitempty"`
-	CropPx       Rect          `json:"crop_px"`
-	OutSize      Size          `json:"out_size"`
-	Format       string        `json:"format"`
-	Limit        int           `json:"limit"`
-	MaxWidth     int           `json:"max_width"`
-	RawPath      string        `json:"raw_path"`
-	MarkedPath   string        `json:"marked_path"`
-	FullRawPath  string        `json:"full_raw_path"`
-	Marks        []Mark        `json:"marks"`
-	Cursor       *Point        `json:"cursor,omitempty"`
-	SystemCursor *FloatPoint   `json:"system_cursor,omitempty"`
-	CursorScr    *FloatPoint   `json:"virtual_cursor,omitempty"`
-	LastAction   *ActionRecord `json:"last_action,omitempty"`
-	PrevThumb    []byte        `json:"prev_thumb,omitempty"`
-	PrevThumbW   int           `json:"prev_thumb_w,omitempty"`
-	PrevThumbH   int           `json:"prev_thumb_h,omitempty"`
+	Seq         int           `json:"seq"`
+	Display     Display       `json:"display"`
+	Window      *Window       `json:"window,omitempty"`
+	WindowsSnap []Window      `json:"windows_snap,omitempty"`
+	Background  bool          `json:"background,omitempty"`
+	ZoomZone    string        `json:"zoom_zone,omitempty"`
+	CropPx      Rect          `json:"crop_px"`
+	OutSize     Size          `json:"out_size"`
+	Format      string        `json:"format"`
+	Limit       int           `json:"limit"`
+	MaxWidth    int           `json:"max_width"`
+	RawPath     string        `json:"raw_path"`
+	MarkedPath  string        `json:"marked_path"`
+	FullRawPath string        `json:"full_raw_path"`
+	Marks       []Mark        `json:"marks"`
+	Cursor      *Point        `json:"cursor,omitempty"`
+	CursorScr   *FloatPoint   `json:"virtual_cursor,omitempty"`
+	LastAction  *ActionRecord `json:"last_action,omitempty"`
+	PrevThumb   []byte        `json:"prev_thumb,omitempty"`
+	PrevThumbW  int           `json:"prev_thumb_w,omitempty"`
+	PrevThumbH  int           `json:"prev_thumb_h,omitempty"`
 }
 
 // StatusResult is returned by `ir-cu status`.
@@ -212,11 +211,18 @@ type Backend interface {
 	Permissions() Permissions
 	Displays() ([]Display, error)
 	Capture(ctx context.Context, display Display) (image.Image, error)
-	Input(window Window, mode string, showCursor bool) (Input, error)
+	Input(window Window, showCursor bool) (Input, error)
 }
 
-// Input retains the destination and mode for the entire gesture.
+// Input retains the destination window for the entire gesture. It never
+// moves the person's own pointer.
 type Input interface {
+	// Point shows the virtual pointer at pt (pressed or not) without sending an event.
+	Point(pt FloatPoint, pressed bool)
+	// Hold sets the modifiers carried by the following pointer events.
+	Hold(mods []Modifier)
+	// Done ends the gesture, undoing what was set up for it.
+	Done()
 	Move(pt FloatPoint) error
 	DragMove(pt FloatPoint, btn Button) error
 	MouseButton(pt FloatPoint, btn Button, down bool, clickState int) error
@@ -224,6 +230,13 @@ type Input interface {
 	TypeText(text string, paste bool) error
 	PressKey(mods []Modifier, key KeyCode) error
 	PinchZoom(pt FloatPoint, delta int) error
+}
+
+// Presser is implemented by inputs that can press the control under a point
+// through the accessibility tree, without any pointer event. It reports false
+// when no pressable control is there.
+type Presser interface {
+	Press(pt FloatPoint) (bool, error)
 }
 
 // WindowBackend is optionally implemented by OS backends that can list and capture

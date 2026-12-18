@@ -507,13 +507,3 @@ func (b *darwinBackend) MoveWindow(win Window, x, y, w, h float64) error {
 	}
 	return nil
 }
-
-// Read the active application without activating the input target.
-func foregroundPID() int32 {
-	if _, err := loadVDispAPI(); err != nil {
-		return 0
-	}
-	ws := objc.ID(objc.GetClass("NSWorkspace")).Send(objc.RegisterName("sharedWorkspace"))
-	app := ws.Send(objc.RegisterName("frontmostApplication"))
-	return objc.Send[int32](app, objc.RegisterName("processIdentifier"))
-}

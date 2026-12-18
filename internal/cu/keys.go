@@ -121,3 +121,25 @@ func parseModifier(tok, goos string) (Modifier, bool) {
 		return "", false
 	}
 }
+
+// ParseModifiers parses modifiers held with a mouse press, like "cmd+shift"
+// or "mod". Empty is none.
+func ParseModifiers(s string) ([]Modifier, error) {
+	var mods []Modifier
+	seen := map[Modifier]bool{}
+	for _, raw := range strings.Split(s, "+") {
+		tok := strings.ToLower(strings.TrimSpace(raw))
+		if tok == "" {
+			continue
+		}
+		m, ok := parseModifier(tok, runtime.GOOS)
+		if !ok {
+			return nil, fmt.Errorf("unknown modifier %q (shift, ctrl, alt, cmd, mod)", tok)
+		}
+		if !seen[m] {
+			seen[m] = true
+			mods = append(mods, m)
+		}
+	}
+	return mods, nil
+}

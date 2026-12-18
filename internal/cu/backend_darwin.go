@@ -68,9 +68,6 @@ type darwinCG struct {
 	preflightScreenCapture   func() bool
 	axIsProcessTrusted       func() bool
 	windowLocal              bool
-	eventCreate              func(uintptr) uintptr
-	eventGetLocation         func(uintptr) cgPoint
-	eventPost                func(uint32, uintptr)
 	setWindowLocation        func(event uintptr, x, y float64)
 	eventSetLocation         func(event uintptr, pt cgPoint)
 	eventCreateMouseEvent    func(source uintptr, mouseType uint32, pt cgPoint, mouseButton uint32) uintptr
@@ -124,9 +121,6 @@ func loadCG() (*darwinCG, error) {
 		if sym, err := purego.Dlsym(cg, "CGEventSetWindowLocation"); err == nil && n > 0 {
 			purego.RegisterFunc(&api.setWindowLocation, sym)
 		}
-		purego.RegisterLibFunc(&api.eventCreate, cg, "CGEventCreate")
-		purego.RegisterLibFunc(&api.eventGetLocation, cg, "CGEventGetLocation")
-		purego.RegisterLibFunc(&api.eventPost, cg, "CGEventPost")
 		purego.RegisterLibFunc(&api.eventSetLocation, cg, "CGEventSetLocation")
 		purego.RegisterLibFunc(&api.eventCreateMouseEvent, cg, "CGEventCreateMouseEvent")
 		purego.RegisterLibFunc(&api.eventSetIntField, cg, "CGEventSetIntegerValueField")
@@ -268,33 +262,24 @@ func (b *darwinBackend) requireAccessibility() error {
 	return nil
 }
 
-func (b *darwinBackend) SystemPointer() *FloatPoint {
-	ev := b.cg.eventCreate(0)
-	if ev == 0 {
-		return nil
-	}
-	defer b.cg.cfRelease(ev)
-	p := b.cg.eventGetLocation(ev)
-	return &FloatPoint{X: p.X, Y: p.Y}
-}
-
 // Each gesture owns its destination. Even if the window disappears halfway
 // through a drag, its mouse-up must never be sent to the user's desktop.
 type darwinInput struct {
 	*darwinBackend
-	system     bool
 	window     Window
 	group      int64
 	showCursor bool
+	flags      uint64
 	last       FloatPoint
+	sl         *darwinSL
+	primed     bool // the gesture's activation primer is out
+	keyed      bool // keyWithoutRaise made the window key; Done undoes it
+	dragging   bool
 }
 
-func (b *darwinBackend) Input(w Window, mode string, showCursor bool) (Input, error) {
+func (b *darwinBackend) Input(w Window, showCursor bool) (Input, error) {
 	if err := b.requireAccessibility(); err != nil {
 		return nil, err
-	}
-	if mode == SystemInput {
-		return &darwinInput{darwinBackend: b, window: w, system: true}, nil
 	}
 	if w.ID == 0 || w.PID <= 0 {
 		return nil, fmt.Errorf("no window owner at target; take a fresh shot --window ID")
@@ -308,23 +293,62 @@ func (b *darwinBackend) Input(w Window, mode string, showCursor bool) (Input, er
 	}
 	for _, live := range wins {
 		if sameFrame(live, w) {
-			return &darwinInput{darwinBackend: b, window: live, showCursor: showCursor && !live.Offscreen, group: time.Now().UnixNano()}, nil
+			return &darwinInput{darwinBackend: b, window: live, showCursor: showCursor && !live.Offscreen, group: time.Now().UnixNano(), sl: loadSL()}, nil
 		}
 	}
 	return nil, fmt.Errorf("window %d moved or closed; take a fresh screenshot", w.ID)
 }
 
+func (b *darwinInput) Point(pt FloatPoint, pressed bool) {
+	if b.showCursor {
+		showPointer(pt, pressed)
+	}
+}
+
+func (b *darwinInput) Hold(mods []Modifier) { b.flags = modifierFlags(mods) }
+
+// Done ends the gesture: a window made key for it is let go.
+func (b *darwinInput) Done() {
+	if b.keyed {
+		b.keyed = false
+		b.sl.release(b.window.ID)
+	}
+}
+
+// prime readies a background window for its first press, as Cua Driver's
+// background click does: the window becomes key inside its own app, unraised,
+// then one off-screen press at (-1,-1) passes Chromium's user-activation gate
+// without touching the page.
+func (b *darwinInput) prime() {
+	if b.primed {
+		return
+	}
+	b.primed = true
+	b.keyed = b.sl.keyWithoutRaise(b.window.ID)
+	for i, kind := range []uint32{cgEventLeftMouseDown, cgEventLeftMouseUp} {
+		ev := b.cg.eventCreateMouseEvent(0, kind, cgPoint{X: -1, Y: -1}, cgMouseButtonLeft)
+		if ev == 0 {
+			return
+		}
+		b.cg.eventSetIntField(ev, 0, int64(i+1)) // primer down 1, up 2
+		b.cg.eventSetIntField(ev, cgMouseEventClickState, 1)
+		b.cg.eventSetIntField(ev, 7, 3)
+		b.cg.eventSetFlags(ev, 0)
+		b.cg.setWindowLocation(ev, -1, -1)
+		for _, field := range []uint32{51, 91, 92} {
+			b.cg.eventSetIntField(ev, field, int64(b.window.ID))
+		}
+		b.cg.eventSetIntField(ev, 58, b.group)
+		b.post(ev)
+		b.cg.cfRelease(ev)
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+}
+
 // Keyboard events are delivered by PID. Do not send a shortcut to a different
 // window of the same app, even when the app itself is in the background.
 func (b *darwinInput) checkKeyboard() error {
-	if b.system {
-		if b.window.ID == 0 {
-			return nil
-		}
-		if foregroundPID() != b.window.PID {
-			return fmt.Errorf("target is not the active application; system key withheld")
-		}
-	}
 	wins, err := b.Windows()
 	if err != nil {
 		return err
@@ -344,17 +368,12 @@ func (b *darwinInput) checkKeyboard() error {
 // stamp. macOS 27 changed the latter to window-local coordinates (trycua/cua#5492).
 func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 	w := b.window
-	if !b.system && !(pt.X >= w.OriginX && pt.Y >= w.OriginY && pt.X < w.OriginX+w.LogicalW && pt.Y < w.OriginY+w.LogicalH) {
+	if !(pt.X >= w.OriginX && pt.Y >= w.OriginY && pt.X < w.OriginX+w.LogicalW && pt.Y < w.OriginY+w.LogicalH) {
 		return fmt.Errorf("target outside window %d", w.ID)
 	}
 	loc := cgPoint{X: pt.X, Y: pt.Y}
-	b.cg.eventSetFlags(ev, 0)
+	b.cg.eventSetFlags(ev, b.flags)
 	b.cg.eventSetLocation(ev, loc)
-	if b.system {
-		b.post(ev)
-		b.last = pt
-		return nil
-	}
 	if b.cg.windowLocal {
 		loc.X -= w.OriginX
 		loc.Y -= w.OriginY
@@ -371,11 +390,11 @@ func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 }
 
 func (b *darwinInput) post(ev uintptr) {
-	if b.system {
-		b.cg.eventPost(0, ev) // kCGHIDEventTap, explicit system input only.
+	b.cg.eventSetIntField(ev, 40, int64(b.window.PID)) // kCGEventTargetUnixProcessID
+	if b.sl.postToPid != nil {
+		b.sl.postToPid(b.window.PID, ev)
 		return
 	}
-	b.cg.eventSetIntField(ev, 40, int64(b.window.PID)) // kCGEventTargetUnixProcessID
 	b.cg.eventPostToPID(b.window.PID, ev)
 }
 
@@ -387,20 +406,35 @@ func (b *darwinInput) mouse(pt FloatPoint, kind, button uint32, clickState int) 
 	defer b.cg.cfRelease(ev)
 	b.cg.eventSetIntField(ev, cgMouseEventClickState, int64(clickState))
 	b.cg.eventSetIntField(ev, 3, int64(button))
+	// Field 0 marks the phase: 2 a move, 3 the gesture (Cua Driver's recipe).
+	// A click carries the window-directed subtype 3; a drag is a plain drag.
+	up := kind == cgEventLeftMouseUp || kind == cgEventRightMouseUp || kind == cgEventOtherMouseUp
 	switch kind {
+	case cgEventMouseMoved:
+		b.cg.eventSetIntField(ev, 0, 2)
+		b.cg.eventSetIntField(ev, 7, 3)
 	case cgEventLeftMouseDragged, cgEventRightMouseDragged, cgEventOtherMouseDragged:
+		b.dragging = true
+		b.cg.eventSetIntField(ev, 0, 3)
 		b.cg.eventSetIntField(ev, 4, int64(math.Round(pt.X)-math.Round(b.last.X)))
 		b.cg.eventSetIntField(ev, 5, int64(math.Round(pt.Y)-math.Round(b.last.Y)))
 	default:
-		if !b.system {
+		b.cg.eventSetIntField(ev, 0, 3)
+		if !(up && b.dragging) {
 			b.cg.eventSetIntField(ev, 7, 3)
-		} // Window-directed mouse event subtype.
+		}
+	}
+	if up {
+		b.dragging = false
 	}
 	if err := b.pointer(ev, pt); err != nil {
 		return err
 	}
-	if b.showCursor && (kind == cgEventMouseMoved || kind == cgEventLeftMouseDragged) {
-		showPointer(b.window.ID, pt)
+	switch kind {
+	case cgEventMouseMoved, cgEventLeftMouseUp, cgEventRightMouseUp, cgEventOtherMouseUp:
+		b.Point(pt, false)
+	default:
+		b.Point(pt, true)
 	}
 	return nil
 }
@@ -409,20 +443,7 @@ func (b *darwinInput) Move(pt FloatPoint) error {
 	return b.mouse(pt, cgEventMouseMoved, cgMouseButtonLeft, 0)
 }
 
-func (b *darwinInput) checkPointer() error {
-	if b.system {
-		p := b.SystemPointer()
-		if p == nil || math.Hypot(p.X-b.last.X, p.Y-b.last.Y) > 45 {
-			return fmt.Errorf("user_moved_mouse")
-		}
-	}
-	return nil
-}
-
 func (b *darwinInput) DragMove(pt FloatPoint, btn Button) error {
-	if err := b.checkPointer(); err != nil {
-		return err
-	}
 	switch btn {
 	case ButtonRight:
 		return b.mouse(pt, cgEventRightMouseDragged, cgMouseButtonRight, 1)
@@ -434,14 +455,6 @@ func (b *darwinInput) DragMove(pt FloatPoint, btn Button) error {
 }
 
 func (b *darwinInput) MouseButton(pt FloatPoint, btn Button, down bool, clickState int) error {
-	if err := b.checkPointer(); err != nil {
-		if down {
-			return err
-		}
-		if p := b.SystemPointer(); p != nil {
-			pt = *p
-		}
-	}
 	kind, button := uint32(cgEventLeftMouseDown), uint32(cgMouseButtonLeft)
 	switch btn {
 	case ButtonRight:
@@ -449,19 +462,15 @@ func (b *darwinInput) MouseButton(pt FloatPoint, btn Button, down bool, clickSta
 	case ButtonMiddle:
 		kind, button = cgEventOtherMouseDown, cgMouseButtonCenter
 	}
-	if !down {
-		kind++
-	} // Each CG mouse-up code follows its down code.
+	if down {
+		b.prime()
+	} else {
+		kind++ // Each CG mouse-up code follows its down code.
+	}
 	return b.mouse(pt, kind, button, clickState)
 }
 
 func (b *darwinInput) Scroll(pt FloatPoint, dx, dy int) error {
-	if b.system {
-		time.Sleep(30 * time.Millisecond)
-		if err := b.checkPointer(); err != nil {
-			return err
-		}
-	}
 	ev := b.cg.eventCreateScrollWheel2(0, cgScrollEventUnitLine, 2, int32(dy*3), int32(dx*3), 0)
 	if ev == 0 {
 		return fmt.Errorf("CGEventCreateScrollWheelEvent2 failed")

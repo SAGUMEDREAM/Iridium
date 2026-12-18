@@ -103,6 +103,8 @@ func RunScript(ctx context.Context, eng *cu.Engine, r io.Reader, stopNoChange, s
 		return RunResult{}, fmt.Errorf("read script: %w", err)
 	}
 
+	// A button left down by the script is let go when it ends, however it ends.
+	defer eng.Release()
 	res := RunResult{
 		Total: len(lines),
 		Steps: make([]ScriptStepResult, 0, len(lines)),
