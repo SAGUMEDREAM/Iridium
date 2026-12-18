@@ -1,12 +1,14 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -24,20 +26,27 @@ type ArchivePreview struct {
 }
 
 type ArchiveSpace struct {
-	Output     int64            `json:"output"` // out.log bytes included in Active and Archived
-	Candidates []ArchivePreview `json:"candidates,omitempty"`
-	Active     storage.Volume   `json:"active"`
-	Archived   storage.Volume   `json:"archived"`
-	Eligible   storage.Volume   `json:"eligible"`
-	HoldOnly   int              `json:"holdOnly"`
-	Incomplete bool             `json:"holdIncomplete,omitempty"`
-	entries    []archiveEntry
+	Output        int64            `json:"output"` // out.log bytes included in Active and Archived
+	Candidates    []ArchivePreview `json:"candidates,omitempty"`
+	Active        storage.Volume   `json:"active"`
+	Archived      storage.Volume   `json:"archived"`
+	Eligible      storage.Volume   `json:"eligible"`
+	OutLogs       storage.Volume   `json:"outLogs"`
+	OutLogSamples []string         `json:"outLogSamples,omitempty"`
+	HoldOnly      int              `json:"holdOnly"`
+	Incomplete    bool             `json:"holdIncomplete,omitempty"`
+	entries       []archiveEntry
+	outLogEntries []outLogEntry
 }
 type archiveEntry struct {
 	h      *Hosted
 	as     string
 	stamps map[string]int64
 	files  []storage.Entry
+}
+type outLogEntry struct {
+	h    *Hosted
+	file storage.Entry
 }
 
 var archiveID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,160}$`)
@@ -88,6 +97,14 @@ func (m *Manager) ArchiveSpace(ctx context.Context, a api.Agent, before int64, p
 		if mt.Machine != "" || a != "" && a != mt.Agent || h.removed.Load() {
 			continue
 		}
+		// Archived & stopped sessions with a verified native transcript may safely drop hold/<id>/out.log.
+		// Active sessions and own-record harnesses (e.g. Agy) are never queued here.
+		if path, perr := h.findTranscript(); perr == nil && storage.Native(mt.Agent, h.discoveredAs(), path) {
+			if lf, lerr := storage.Inspect(ctx, filepath.Join(h.dir, hold.FileOutLog), false); lerr == nil && lf.Bytes > 0 {
+				out.OutLogs.Add(lf.Bytes)
+				out.outLogEntries = append(out.outLogEntries, outLogEntry{h: h, file: lf})
+			}
+		}
 		x := archiveEntry{h: h, as: h.discoveredAs(), stamps: map[string]int64{}, files: []storage.Entry{dir}}
 		keys := h.keys()
 		for _, id := range keys {
@@ -119,7 +136,78 @@ func (m *Manager) ArchiveSpace(ctx context.Context, a api.Agent, before int64, p
 		out.Eligible.Add(size)
 		out.entries = append(out.entries, x)
 	}
+	if len(out.outLogEntries) > 0 {
+		sorted := slices.Clone(out.outLogEntries)
+		slices.SortFunc(sorted, func(a, b outLogEntry) int { return cmp.Compare(b.file.Bytes, a.file.Bytes) })
+		limit := min(len(sorted), 5)
+		out.OutLogSamples = make([]string, 0, limit)
+		for _, e := range sorted[:limit] {
+			out.OutLogSamples = append(out.OutLogSamples, fmt.Sprintf("hold/%s/out.log (%.1f MB)", e.h.id, float64(e.file.Bytes)/(1024*1024)))
+		}
+	}
 	return out, nil
+}
+
+// CleanOutLogs removes hold/<id>/out.log for archived, stopped local sessions captured in plan
+// whose native transcript is verified on disk.
+func (m *Manager) CleanOutLogs(ctx context.Context, plan ArchiveSpace) (int, error) {
+	n := 0
+	for _, x := range plan.outLogEntries {
+		if err := ctx.Err(); err != nil {
+			return n, err
+		}
+		if err := m.cleanOneOutLog(ctx, x); err != nil {
+			return n, fmt.Errorf("%s: %w", x.h.id, err)
+		}
+		n++
+	}
+	return n, nil
+}
+
+func (m *Manager) cleanOneOutLog(ctx context.Context, x outLogEntry) error {
+	h := x.h
+	if h.m != m {
+		return ErrNotFound
+	}
+	if !h.qmu.TryLock() {
+		return errors.New("input in progress")
+	}
+	defer h.qmu.Unlock()
+	h.startMu.Lock()
+	defer h.startMu.Unlock()
+	h.shownMu.Lock()
+	defer h.shownMu.Unlock()
+	h.mu.Lock()
+	active := h.live || h.starting || h.meta.Machine != "" || len(h.queue) != 0 || h.removed.Load()
+	h.mu.Unlock()
+	if active || h.shown() {
+		return errors.New("session state changed")
+	}
+	if !x.file.Current(ctx) {
+		return errors.New("out.log changed; rescan required")
+	}
+	lock := filepath.Join(h.dir, hold.FileLock)
+	if st, err := os.Lstat(lock); err == nil {
+		if !st.Mode().IsRegular() {
+			return errors.New("invalid holder lock")
+		}
+		unlock, err := platform.TryLock(lock)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	root, err := os.OpenRoot(h.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.Remove(hold.FileOutLog); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 // PurgeArchives uses only the captured plan. New archives cannot join it.

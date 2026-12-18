@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CircleAlert,
   Copy,
+  Database,
   Globe,
   KeyRound,
   Link2,
@@ -35,12 +36,14 @@ const TOPIC_ICON: Record<GuideTopicId, LucideIcon> = {
   computer: Monitor,
   link: Link2,
   secrets: KeyRound,
+  storage: Database,
   "q-share": Share2,
   "q-where": Smartphone,
   "q-computer": Monitor,
   "q-multiagent": Network,
   "q-remote": Globe,
   "q-secrets": KeyRound,
+  "q-storage": Database,
 };
 
 export type GuideAccess = {
@@ -51,6 +54,7 @@ export type GuideAccess = {
   createLink?: boolean;
   secrets?: boolean;
   members?: boolean;
+  storage?: boolean;
 };
 
 /** Formats the "何为 Iridium" definition verbatim while visually softening the × separators for readability. */
@@ -217,6 +221,7 @@ function canOpenTarget(target: GuideActionTarget, access?: GuideAccess): boolean
   if (target === "computers") return !!access.computers;
   if (target === "new:link") return !!access.createLink;
   if (target === "members") return !!access.members;
+  if (target === "storage") return !!access.storage;
   return !!access.secrets;
 }
 

@@ -103,6 +103,9 @@ func TestGuideTopic(t *testing.T) {
 	if sec := Find([]string{"guide", "link"}); !strings.Contains(sec, "v2 Pairing") || strings.Contains(sec, "## 2. Access") {
 		t.Errorf("Find([guide link]) unexpected:\n%s", sec)
 	}
+	if sec := Find([]string{"guide", "storage"}); !strings.Contains(sec, "Cleanup Queue") || !strings.Contains(sec, "freelist") {
+		t.Errorf("Find([guide storage]) unexpected:\n%s", sec)
+	}
 	if miss := Find([]string{"guide", "nonexistentxyz"}); !strings.Contains(miss, "sections:") {
 		t.Errorf("Find([guide nonexistentxyz]) missing fallback: %q", miss)
 	}

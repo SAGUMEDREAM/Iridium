@@ -77,12 +77,32 @@ func (s *Service) Keep(k Keeper) {
 	o.keep = k
 }
 
+// stripDataAvatar returns a shallow copy of ev without inline data: URIs on login/user avatars,
+// so persisted outbox rows do not embed ~80 KB base64 PNGs per login-updated event.
+func stripDataAvatar(ev Event) Event {
+	if ev.Login != nil && ev.Login.User != nil && strings.HasPrefix(ev.Login.User.Avatar, "data:") {
+		lg := *ev.Login
+		u := *lg.User
+		u.Avatar = ""
+		lg.User = &u
+		ev.Login = &lg
+		if ev.User != nil && strings.HasPrefix(ev.User.Avatar, "data:") {
+			ev.User = &u
+		}
+	} else if ev.User != nil && strings.HasPrefix(ev.User.Avatar, "data:") {
+		u := *ev.User
+		u.Avatar = ""
+		ev.User = &u
+	}
+	return ev
+}
+
 // store keeps e (the outbox locked); and drops the old ones now and then.
 func (o *outbox) store(e entry, logf func(string, ...any)) {
 	if o.keep == nil {
 		return
 	}
-	b, err := json.Marshal(kept{SN: e.sn, At: e.at.UnixMilli(), Session: e.session, Of: e.of, Ev: e.ev, Files: e.files, App: e.app, Login: e.login})
+	b, err := json.Marshal(kept{SN: e.sn, At: e.at.UnixMilli(), Session: e.session, Of: e.of, Ev: stripDataAvatar(e.ev), Files: e.files, App: e.app, Login: e.login})
 	if err == nil {
 		err = o.keep.Keep(e.session, e.ev.Type, b)
 	}

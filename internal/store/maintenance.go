@@ -6,9 +6,203 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 
 	"github.com/kumoSleeping/iridium/internal/ident"
 )
+
+// DBStats reports SQLite page allocation and reclaimable freelist bytes.
+type DBStats struct {
+	PageCount     int64
+	PageSize      int64
+	FreelistCount int64
+	TotalBytes    int64
+	FreelistBytes int64
+}
+
+// MaintenanceScan summarizes reclaimable database rows by cleanup category.
+type MaintenanceScan struct {
+	OutboxCount         int64
+	OutboxBytes         int64
+	SentInputsCount     int64
+	SentInputsBytes     int64
+	ClosedCallsCount    int64
+	ClosedCallsBytes    int64
+	LegacyRowsCount     int64
+	InjectionsCount     int64
+	InjectionsBytes     int64
+	ArchivedFTSChannels int64
+	ArchivedFTSMessages int64
+	ArchivedFTSBytes    int64
+}
+
+var msgLinkRef = regexp.MustCompile(`ir:([a-z2-7]{10})|"id":"([a-z2-7]{10})"|/links/([a-z2-7]{10})`)
+
+// DBStats reads SQLite page_count, page_size, and freelist_count without modifying the database.
+func (s *Store) DBStats(ctx context.Context) (DBStats, error) {
+	var st DBStats
+	if err := s.db.QueryRowContext(ctx, `PRAGMA page_count`).Scan(&st.PageCount); err != nil {
+		return st, err
+	}
+	if err := s.db.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&st.PageSize); err != nil {
+		return st, err
+	}
+	if err := s.db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&st.FreelistCount); err != nil {
+		return st, err
+	}
+	st.TotalBytes = st.PageCount * st.PageSize
+	st.FreelistBytes = st.FreelistCount * st.PageSize
+	return st, nil
+}
+
+// ScanMaintenance collects read-only counts and byte estimates for manual DB cleanup queue items.
+func (s *Store) ScanMaintenance(ctx context.Context, beforeMs int64) (MaintenanceScan, error) {
+	var out MaintenanceScan
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(data AS BLOB))), 0) FROM outbox`).Scan(&out.OutboxCount, &out.OutboxBytes); err != nil {
+		return out, err
+	}
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0)
+		FROM inputs i
+		WHERE i.state = 'sent'
+		  AND (i.created_at < ? OR NOT EXISTS (SELECT 1 FROM shown s WHERE s.session = i.session AND s.shown = 1))`,
+		beforeMs).Scan(&out.SentInputsCount, &out.SentInputsBytes); err != nil {
+		return out, err
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(tasks AS BLOB)) + 160), 0) FROM calls WHERE open = 0`).Scan(&out.ClosedCallsCount, &out.ClosedCallsBytes); err != nil {
+		return out, err
+	}
+	for _, tbl := range []string{"permissions", "session_at"} {
+		var n int64
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+tbl).Scan(&n); err == nil {
+			out.LegacyRowsCount += n
+		}
+	}
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(record AS BLOB))), 0)
+		FROM injections i
+		WHERE i.at < ? OR NOT EXISTS (SELECT 1 FROM shown s WHERE s.session = i.session AND s.shown = 1)`,
+		beforeMs).Scan(&out.InjectionsCount, &out.InjectionsBytes); err != nil {
+		return out, err
+	}
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(DISTINCT m.channel), COUNT(*), COALESCE(SUM(LENGTH(CAST(f.terms AS BLOB))), 0)
+		FROM channel_fts f
+		JOIN channel_messages m ON m.rowid = f.rowid
+		JOIN shown s ON s.agent = '' AND s.session = m.channel
+		WHERE s.shown = 0`).Scan(&out.ArchivedFTSChannels, &out.ArchivedFTSMessages, &out.ArchivedFTSBytes); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ReferencedLinkIDs scans channel_messages for ir:<id> and /links/<id> references so logical
+// orphan attachment copies can be identified safely.
+func (s *Store) ReferencedLinkIDs(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT text, data FROM channel_messages`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	refs := map[string]bool{}
+	for rows.Next() {
+		var text, data string
+		if err := rows.Scan(&text, &data); err != nil {
+			return nil, err
+		}
+		for _, src := range [2]string{text, data} {
+			if src == "" {
+				continue
+			}
+			for _, m := range msgLinkRef.FindAllStringSubmatch(src, -1) {
+				if id := firstNonEmpty(m[1], m[2], m[3]); id != "" {
+					refs[id] = true
+				}
+			}
+		}
+	}
+	return refs, rows.Err()
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// CleanTransientAndLegacy deletes outbox rows, expired/inactive sent inputs, closed calls,
+// and rows from retired legacy tables (permissions, session_at) in a single transaction.
+func (s *Store) CleanTransientAndLegacy(ctx context.Context, beforeMs int64) (int64, error) {
+	var total int64
+	err := s.Tx(func(tx *sql.Tx) error {
+		stmts := []struct {
+			q        string
+			args     []any
+			optional bool
+		}{
+			{`DELETE FROM outbox`, nil, false},
+			{`DELETE FROM inputs WHERE state = 'sent' AND (created_at < ? OR NOT EXISTS (SELECT 1 FROM shown s WHERE s.session = inputs.session AND s.shown = 1))`, []any{beforeMs}, false},
+			{`DELETE FROM calls WHERE open = 0`, nil, false},
+			{`DELETE FROM permissions`, nil, true},
+			{`DELETE FROM session_at`, nil, true},
+		}
+		for _, st := range stmts {
+			res, err := tx.ExecContext(ctx, st.q, st.args...)
+			if err != nil {
+				if st.optional {
+					continue
+				}
+				return err
+			}
+			n, _ := res.RowsAffected()
+			total += n
+		}
+		return nil
+	})
+	return total, err
+}
+
+// CleanArchivedInjections deletes injection records older than beforeMs or belonging to
+// archived/absent sessions.
+func (s *Store) CleanArchivedInjections(ctx context.Context, beforeMs int64) (int64, error) {
+	var total int64
+	err := s.Tx(func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			DELETE FROM injections
+			WHERE at < ? OR NOT EXISTS (SELECT 1 FROM shown s WHERE s.session = injections.session AND s.shown = 1)`,
+			beforeMs)
+		if err != nil {
+			return err
+		}
+		total, _ = res.RowsAffected()
+		return nil
+	})
+	return total, err
+}
+
+// CleanArchivedFTS removes FTS5 index entries for archived channels while preserving
+// every row in channel_messages untouched.
+func (s *Store) CleanArchivedFTS(ctx context.Context) (int64, error) {
+	var total int64
+	err := s.Tx(func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			DELETE FROM channel_fts
+			WHERE rowid IN (
+				SELECT m.rowid FROM channel_messages m
+				JOIN shown s ON s.agent = '' AND s.session = m.channel
+				WHERE s.shown = 0
+			)`)
+		if err != nil {
+			return err
+		}
+		total, _ = res.RowsAffected()
+		return nil
+	})
+	return total, err
+}
 
 // DropArchive checks every alias under the same transaction as staging the
 // files. A concurrent restore, subscription or peer hold vetoes the deletion.

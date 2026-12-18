@@ -41,6 +41,8 @@ type Inventory struct {
 
 var thumb = regexp.MustCompile(`^[a-f0-9]{32}\.(jpg|png)$`)
 var backup = regexp.MustCompile(`^iridium\.db\.v[0-9]+(\.[0-9]+)*\.bak$`)
+var legacyBackup = regexp.MustCompile(`^(iridium\.db\.(greeted|own)\.bak|iridium\.db\.v[0-9]+(\.[0-9]+)*\.bak\.[0-9]+(-journal)?|iridium\.db\.bak-[^/]+|iridium\.(no)?own\.txt)$`)
+var stackDump = regexp.MustCompile(`^stacks-[0-9]{8}-[0-9]{6}\.txt$`)
 var debug = regexp.MustCompile(`^[0-9a-fA-F-]{36}\.txt$`)
 var rotated = regexp.MustCompile(`^codex-tui\.log\.[0-9.-]+(\.gz)?$`)
 var orphan = regexp.MustCompile(`^[a-z2-7]{10}$`)
@@ -96,6 +98,13 @@ func (x Entry) Current(ctx context.Context) bool {
 // Scan counts recognized record directories, not the login and configuration
 // files alongside them. Only explicitly disposable, non-session files qualify.
 func Scan(ctx context.Context, state, home, claude string, env []string, keep int, unlinked func(string) bool) Inventory {
+	return ScanWithRefs(ctx, state, home, claude, env, keep, unlinked, nil)
+}
+
+// ScanWithRefs extends Scan with optional referencedLinks (link IDs referenced in channel messages)
+// so logical orphan attachments (links/<id>/ + <id>.json with zero message references) can be
+// queued separately from physical orphans.
+func ScanWithRefs(ctx context.Context, state, home, claude string, env []string, keep int, unlinked func(string) bool, referencedLinks map[string]bool) Inventory {
 	inv := Inventory{Records: map[api.Agent]int64{}, Cache: map[string]Volume{}, files: map[string][]Entry{}}
 	codex := cmp.Or(agent.GetEnv(env, "CODEX_HOME"), filepath.Join(home, ".codex"))
 	pi := cmp.Or(agent.GetEnv(env, "PI_CODING_AGENT_SESSION_DIR"), filepath.Join(cmp.Or(agent.GetEnv(env, "PI_CODING_AGENT_DIR"), filepath.Join(home, ".pi/agent")), "sessions"))
@@ -127,6 +136,8 @@ func Scan(ctx context.Context, state, home, claude string, env []string, keep in
 	}{
 		{"thumbs", filepath.Join(state, "thumbs"), thumb, 0},
 		{"backups", state, backup, 0},
+		{"legacy_backups", state, legacyBackup, 0},
+		{"stacks", state, stackDump, 0},
 		{"links", filepath.Join(state, "links"), orphan, 24 * time.Hour},
 		{"logs", filepath.Join(claude, "debug"), debug, 7 * 24 * time.Hour},
 		{"logs", filepath.Join(codex, "log"), rotated, 7 * 24 * time.Hour},
@@ -144,7 +155,7 @@ func Scan(ctx context.Context, state, home, claude string, env []string, keep in
 			}
 			link := spec.kind == "links"
 			if link {
-				if !unlinked(d.Name()) || !d.IsDir() {
+				if !d.IsDir() {
 					continue
 				}
 				// A copied link has a single payload, not arbitrary nested data.
@@ -152,29 +163,120 @@ func Scan(ctx context.Context, state, home, claude string, env []string, keep in
 				if err != nil || len(contents) != 1 || !contents[0].Type().IsRegular() {
 					continue
 				}
+				if unlinked(d.Name()) {
+					x, err := Inspect(ctx, filepath.Join(spec.dir, d.Name()), true)
+					if err == nil && time.Since(x.Info.ModTime()) >= spec.age {
+						inv.files["links"] = append(inv.files["links"], x)
+					}
+					continue
+				}
+				if referencedLinks != nil && !referencedLinks[d.Name()] {
+					x, err := Inspect(ctx, filepath.Join(spec.dir, d.Name()), true)
+					if err != nil || time.Since(x.Info.ModTime()) < spec.age {
+						continue
+					}
+					inv.files["unreferenced_links"] = append(inv.files["unreferenced_links"], x)
+					if jx, jerr := Inspect(ctx, filepath.Join(spec.dir, d.Name()+".json"), false); jerr == nil {
+						inv.files["unreferenced_links_meta"] = append(inv.files["unreferenced_links_meta"], jx)
+					}
+				}
+				continue
 			}
-			x, err := Inspect(ctx, filepath.Join(spec.dir, d.Name()), link)
+			x, err := Inspect(ctx, filepath.Join(spec.dir, d.Name()), false)
 			if err != nil || time.Since(x.Info.ModTime()) < spec.age {
 				continue
 			}
 			inv.files[spec.kind] = append(inv.files[spec.kind], x)
 		}
 	}
+	// Migration PutAside leftovers (state/released/*) and remote DSH mirrors (state/remote-dsh/*).
+	for _, sub := range []struct {
+		kind, dir string
+		dirOnly   bool
+	}{
+		{"released", filepath.Join(state, "released"), true},
+		{"remote_dsh", filepath.Join(state, "remote-dsh"), false},
+	} {
+		ds, err := os.ReadDir(sub.dir)
+		if err != nil && !os.IsNotExist(err) {
+			inv.Incomplete = true
+		}
+		for _, d := range ds {
+			if ctx.Err() != nil {
+				return inv
+			}
+			if sub.dirOnly && !d.IsDir() {
+				continue
+			}
+			x, err := Inspect(ctx, filepath.Join(sub.dir, d.Name()), d.IsDir())
+			if err != nil {
+				continue
+			}
+			inv.files[sub.kind] = append(inv.files[sub.kind], x)
+		}
+	}
 	backups := inv.files["backups"]
 	slices.SortFunc(backups, func(a, b Entry) int { return b.Info.ModTime().Compare(a.Info.ModTime()) })
 	inv.files["backups"] = backups[min(len(backups), max(keep, 1)):]
 	for kind, files := range inv.files {
+		if kind == "unreferenced_links_meta" {
+			continue
+		}
 		var v Volume
 		for _, x := range files {
 			v.Add(x.Bytes)
+		}
+		if kind == "unreferenced_links" {
+			for _, mx := range inv.files["unreferenced_links_meta"] {
+				v.Bytes += mx.Bytes
+			}
 		}
 		inv.Cache[kind] = v
 	}
 	return inv
 }
 
+// Samples returns up to limit largest entries for kind, formatted as "name (size)".
+func (inv Inventory) Samples(kind string, limit int) []string {
+	list := slices.Clone(inv.files[kind])
+	if len(list) == 0 || limit <= 0 {
+		return nil
+	}
+	slices.SortFunc(list, func(a, b Entry) int { return cmp.Compare(b.Bytes, a.Bytes) })
+	if len(list) > limit {
+		list = list[:limit]
+	}
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		out = append(out, fmt.Sprintf("%s (%s)", filepath.Base(x.Path), humanBytes(x.Bytes)))
+	}
+	return out
+}
+
+func humanBytes(n int64) string {
+	const (
+		kb = 1024
+		mb = 1024 * kb
+		gb = 1024 * mb
+	)
+	switch {
+	case n >= gb:
+		return fmt.Sprintf("%.2f GB", float64(n)/float64(gb))
+	case n >= mb:
+		return fmt.Sprintf("%.1f MB", float64(n)/float64(mb))
+	case n >= kb:
+		return fmt.Sprintf("%.0f KB", float64(n)/float64(kb))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
 func (inv Inventory) Clean(ctx context.Context, kind string, unlinked func(string) bool) error {
-	for _, x := range inv.files[kind] {
+	targets := inv.files[kind]
+	if kind == "unreferenced_links" {
+		targets = append(slices.Clone(targets), inv.files["unreferenced_links_meta"]...)
+	}
+	for _, x := range targets {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -189,7 +291,7 @@ func (inv Inventory) Clean(ctx context.Context, kind string, unlinked func(strin
 			return err
 		}
 		name := filepath.Base(x.Path)
-		if kind == "links" {
+		if x.Info.IsDir() {
 			err = root.RemoveAll(name)
 		} else {
 			err = root.Remove(name)

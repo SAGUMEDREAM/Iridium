@@ -1449,6 +1449,26 @@ func (s *Server) upgradeArchiveOrphanChannelAgents() error {
 		row, ok := vis.Row("", ch)
 		return !ok || row.Shown
 	}
+	// Pre-index visible rows by session ID once so the loop never scans the full visibility map.
+	visBySession := make(map[string][]store.HideItem)
+	for vk, row := range vis {
+		if row.Shown {
+			visBySession[vk[1]] = append(visBySession[vk[1]], store.HideItem{Agent: vk[0], Session: vk[1], Size: row.Size})
+		}
+	}
+	var list []api.Session
+	var byID map[string]api.Session
+	if s.m != nil {
+		list, err = s.m.List(context.Background())
+		if err != nil {
+			return err
+		}
+		byID = make(map[string]api.Session, len(list))
+		for _, row := range list {
+			byID[row.ID] = row
+		}
+	}
+	var archiveRoots []string
 	var hide []store.HideItem
 	var refreshed []string
 	archived := 0
@@ -1467,31 +1487,19 @@ func (s *Server) upgradeArchiveOrphanChannelAgents() error {
 		}
 		did := false
 		if s.m != nil {
-			if st, err := s.m.State(id); err == nil {
-				if !st.Archived {
-					if err := s.m.ArchiveTree(context.Background(), id, true); err != nil {
-						return err
-					}
+			if row, ok := byID[id]; ok {
+				if !row.Archived {
+					archiveRoots = append(archiveRoots, id)
 					did = true
 				}
-			} else {
-				for vk, row := range vis {
-					if vk[1] == id && row.Shown {
-						hide = append(hide, store.HideItem{Agent: vk[0], Session: vk[1], Size: row.Size})
-						did = true
-					}
-				}
-				if did {
-					refreshed = append(refreshed, id)
-				}
+			} else if items := visBySession[id]; len(items) > 0 {
+				hide = append(hide, items...)
+				refreshed = append(refreshed, id)
+				did = true
 			}
-		} else {
-			for vk, row := range vis {
-				if vk[1] == id && row.Shown {
-					hide = append(hide, store.HideItem{Agent: vk[0], Session: vk[1], Size: row.Size})
-					did = true
-				}
-			}
+		} else if items := visBySession[id]; len(items) > 0 {
+			hide = append(hide, items...)
+			did = true
 		}
 		// Clean up memberships in already-archived channels so they remain recoverable there.
 		for _, ch := range chs {
@@ -1505,6 +1513,12 @@ func (s *Server) upgradeArchiveOrphanChannelAgents() error {
 		}
 		if did {
 			archived++
+		}
+	}
+	if len(archiveRoots) > 0 {
+		ids := session.ArchiveIDs(list, archiveRoots, true)
+		if err := s.m.ArchiveBatch(context.Background(), ids, true); err != nil {
+			return err
 		}
 	}
 	if len(hide) > 0 {

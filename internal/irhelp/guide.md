@@ -64,4 +64,16 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 | Phone / remote browser access | `ir start --headless` + tunnel/proxy/`0.0.0.0` + invite | `ir public cloudflare` / `ir public url` + `ir invite` |
 | Pass API key / password safely | Store in **Credentials**, run with `ir run --secret` | `Settings › Credentials` or `<button type="secret">` |
 | Push code / open PR on GitHub | Bind GitHub on user's account page | `Settings › <your name>` (`ir github`) |
+| Check or clean disk / SQLite bloat | Scan first, then run chosen items from manual cleanup queue | `Settings › Server storage` (`ir api help storage`) |
 | Hit 403 permission refusal | Explain required right & grant location; stop & wait | Check 403 text: `Settings › Members` / `Link` / `Lite Bash` / `Credentials` |
+
+## 9. Storage & Cleanup Queue (`Settings › Server storage / 服务器存储`)
+- **Auto vs Manual boundary**:
+  - **Auto (transient buffer only)**: Satori `outbox` enforces a 24h TTL and a 10,000-row SQLite cap (`KeepMax`) without inline base64 avatars in persisted rows; expired approval cards and pairing codes auto-expire. Historical backups, logs, attachments, and archived sessions are **never** auto-deleted, so nodes kept for debugging or stress testing stay intact.
+  - **Manual queue (`GET/POST internal/storage`)**: Available to a **Host Member** or an agent inside a Host Member's turn. Every write action requires the `plan` token from the latest `scan` (valid 15 minutes; invalidated when filters change or after any write).
+- **Risk tiers**:
+  - **L1 Safe (`tier: "safe"`)**: `disk:backups_legacy` (`greeted.bak`, `own.bak`, `v*.bak.<n>`, `bak-*`, `*.own.txt`), `disk:backups_excess` (regular `v*.bak` beyond `keep`), `disk:released`, `disk:thumbs`, `disk:logs_stacks` (`stacks-*.txt` + >7d debug logs), `db:transient_and_legacy` (`outbox`, expired/inactive `inputs(sent)`, `calls(open=0)`, retired `permissions`/`session_at`).
+  - **L2 Optional (`tier: "caution"`)**: `disk:hold_outlog` (archived, stopped sessions with verified native transcripts only; active sessions and Agy-only records are protected), `disk:links_unreferenced` (orphan copies with zero references in `channel_messages`), `db:injections_archived`, `db:fts_archived` (clears FTS5 index for archived channels while keeping `channel_messages` untouched), `disk:remote_dsh`.
+  - **L3 Separate (`action: "purge"`)**: Permanently deletes local hosted sessions archived longer than `days` (default 30) plus verified native Claude/Codex/Pi transcripts. No manual text input required—bound to the reviewed `plan` snapshot.
+- **SQLite compaction**: Deleting DB rows moves pages into `freelist`; pass `vacuumAfter:=true` on `apply` or call `action="vacuum"` separately (requires free disk space >= 2× current DB size).
+- **Agent convention**: Never clean on your own initiative. Run `action="scan"`, summarize reclaimable items by tier and `freelist`, and present clickable `<button>` choices before executing `apply` or `purge`.

@@ -1,8 +1,8 @@
 // Settings › 导览's handbook content (kumo #318, #320, #324, #336, #361, #394, #396, #398):
 // written purely for users in a clear, approachable tone. Agents read internal/irhelp/guide.md via `ir api help guide`.
 
-export type GuideChapterId = "home" | "setup" | "node" | "access" | "computer" | "link" | "secrets";
-export type GuideScenarioId = "q-share" | "q-where" | "q-computer" | "q-multiagent" | "q-remote" | "q-secrets";
+export type GuideChapterId = "home" | "setup" | "node" | "access" | "computer" | "link" | "secrets" | "storage";
+export type GuideScenarioId = "q-share" | "q-where" | "q-computer" | "q-multiagent" | "q-remote" | "q-secrets" | "q-storage";
 export type GuideTopicId = GuideChapterId | GuideScenarioId;
 
 export type GuidePoint = {
@@ -23,7 +23,7 @@ export type GuideSection = {
   callouts?: GuideCallout[];
 };
 
-export type GuideActionTarget = "me" | "ir" | "roles" | "computers" | "new:link" | "secrets" | "members";
+export type GuideActionTarget = "me" | "ir" | "roles" | "computers" | "new:link" | "secrets" | "members" | "storage";
 
 export type GuideAction = {
   target: GuideActionTarget;
@@ -252,6 +252,35 @@ const zh: GuideContent = {
               detail: "Agent 通过 ir run --secret 把凭据注入命令环境，如果命令输出里不小心打印了密钥明文，系统会自动打码后再回传；GitHub 推送则推荐在个人账号页完成绑定，git / gh 会自动以你的身份运行。",
             },
           ],
+        },
+      ],
+    },
+    {
+      id: "q-storage",
+      title: "磁盘越占越大，想安全瘦身又不想误删历史？",
+      tag: "常见场景",
+      summary: "先分析存储生成快照，再按安全/按需分级勾选手动清理队列。",
+      lead: "Iridium 默认不自动删除历史备份、日志与归档会话。需要释放空间时，在「设置 › 服务器存储」先分析生成 15 分钟有效快照，再按项勾选清理。",
+      related: "storage",
+      actions: [{ target: "storage", label: "前往 设置 › 服务器存储" }],
+      sections: [
+        {
+          title: "三步安全瘦身",
+          points: [
+            {
+              title: "第一步：只读分析存储",
+              detail: "选好过滤天数与保留备份数后点「分析存储」，系统只读统计磁盘目录、SQLite 空闲页（freelist）和各类冗余条目，不改动任何文件。",
+            },
+            {
+              title: "第二步：优先勾「安全可清理」",
+              detail: "旧迁移备份、超出保留份数的常规备份、released/ 遗留目录、缩略图、堆栈转储以及库内瞬态/废弃行可一键「全选安全项」清理；如需立即缩小数据库文件，顺便勾选 VACUUM。",
+            },
+            {
+              title: "第三步：按需勾选日志/孤儿附件或清理旧归档会话",
+              detail: "已归档会话的 out.log、无消息引用的 links/ 附件或超过 N 天的已归档主会话，均可展开样本核对后再确认清理。",
+            },
+          ],
+          callouts: [{ code: "ir api POST internal/storage action=scan days:=30 keep:=3", note: "也可在频道里让 Agent 先只读扫描并汇总可清理项" }],
         },
       ],
     },
@@ -575,6 +604,58 @@ const zh: GuideContent = {
         },
       ],
     },
+    {
+      id: "storage",
+      title: "存储与清理队列",
+      tag: "运维维护",
+      summary: "自动止血仅限瞬态缓冲，历史备份、日志与库内冗余全部走手动勾选队列。",
+      highlights: ["默认不自动删历史数据", "安全项 / 按需项分级勾选", "支持 Agent 只读扫描与受控执行"],
+      lead: "在「设置 › 服务器存储」，你可以先做只读分析拿到快照，再按风险分级挑选要释放的磁盘目录与数据库冗余行。",
+      actions: [{ target: "storage", label: "前往 设置 › 服务器存储" }],
+      sections: [
+        {
+          title: "自动清理 vs 手动清理",
+          points: [
+            {
+              title: "自动止血（仅限瞬态缓冲）",
+              tag: "自动",
+              detail: "Satori 断线重连队列 outbox 保持 24 小时 TTL 与 10,000 条落库上限，且状态事件不再内嵌 base64 头像；过期审批卡与配对码自动过期。其余历史数据绝不自动删，便于保留排查或压测样本。",
+            },
+            {
+              title: "安全可清理（L1）",
+              tag: "手动",
+              detail: "包含旧命名迁移备份（greeted.bak / own.bak / v*.bak.<数字>）、超出保留份数的常规备份、released/、thumbs/、stacks-*.txt 与旧调试日志，以及库内 outbox / 已发 inputs / 已关闭 calls / 废弃旧表残留。支持一键「全选安全项」。",
+            },
+            {
+              title: "按需清理（L2）",
+              tag: "手动",
+              detail: "包含已归档且已有原生主记录会话的 out.log（活跃会话与 Agy 自有记录受保护）、消息零引用的 links/ 附件、过期/归档 injections、已归档频道 channel_fts 索引（保留原文）以及 remote-dsh/ 缓存，需逐项手动勾选。",
+            },
+            {
+              title: "永久删除已归档主会话（L3）",
+              tag: "独立区",
+              detail: "独立展示超过设定天数的本地托管已归档会话；预览列表核对后点击两次确认按钮即可永久删除，无需手动输入文字。",
+            },
+          ],
+        },
+        {
+          title: "SQLite 空闲页（freelist）与 VACUUM",
+          text: [
+            "清理数据库行后，旧数据页会先转为空闲页（freelist）供后续写入复用，不会立刻缩小 iridium.db 文件体积。需要立刻落盘释放空间时，可在批量清理时勾选「清理后顺便压缩数据库」，或在维护区单独点「压缩数据库」（需磁盘至少预留 2 倍当前数据库体积的空闲空间）。",
+          ],
+        },
+        {
+          title: "让 Agent 协助排查与清理",
+          text: [
+            "本机 Member 本人回合内的 Agent 可以调用 GET/POST internal/storage。约定上 Agent 默认只做扫描与汇总，列出可清理项后等你确认再执行 apply 或 purge。",
+          ],
+          callouts: [
+            { code: "ir api help storage", note: "查看存储扫描与清理队列 API 参数" },
+            { code: "ir api POST internal/storage action=scan days:=30 keep:=3", note: "触发只读扫描并签发 15 分钟有效快照" },
+          ],
+        },
+      ],
+    },
   ],
   compare: [
     { dim: "接入", computer: "在目标机运行脚本", link: "桌面应用或独立节点" },
@@ -778,6 +859,35 @@ const en: GuideContent = {
               detail: "Agents inject credentials into commands via ir run --secret and matching output is masked automatically; for GitHub pushes, bind your GitHub account on your personal page so git and gh act as you directly.",
             },
           ],
+        },
+      ],
+    },
+    {
+      id: "q-storage",
+      title: "Disk usage keeps growing—how do I clean safely without losing history?",
+      tag: "Scenario",
+      summary: "Analyze storage first to capture a snapshot, then pick items from the manual cleanup queue.",
+      lead: "Iridium never auto-deletes historical backups, logs, or archived sessions. Open Settings › Server storage to run a read-only scan, then clean selected items.",
+      related: "storage",
+      actions: [{ target: "storage", label: "Open Settings › Server storage" }],
+      sections: [
+        {
+          title: "Three steps to reclaim space safely",
+          points: [
+            {
+              title: "Step 1: Run a read-only storage scan",
+              detail: "Choose archive days and backups to keep, then click Analyze storage. It inspects directories, SQLite freelist, and database bloat without modifying anything.",
+            },
+            {
+              title: "Step 2: Start with Safe to clean",
+              detail: "Use Select safe items for legacy migration backups, excess regular backups, released/, thumbnails, stack dumps, and transient/retired DB rows. Check VACUUM to shrink the SQLite file immediately.",
+            },
+            {
+              title: "Step 3: Optionally clean logs, orphan attachments, or old archived sessions",
+              detail: "Inspect samples for archived out.log files, unreferenced links/, or archived sessions older than N days before confirming.",
+            },
+          ],
+          callouts: [{ code: "ir api POST internal/storage action=scan days:=30 keep:=3", note: "Or ask an agent to run a read-only scan and report reclaimable items" }],
         },
       ],
     },
@@ -1097,6 +1207,58 @@ const en: GuideContent = {
             },
           ],
           callouts: [{ code: "ir github", note: "List bound GitHub accounts and the active identity for this turn" }],
+        },
+      ],
+    },
+    {
+      id: "storage",
+      title: "Storage & Cleanup Queue",
+      tag: "Maintenance",
+      summary: "Auto-trim applies only to transient buffers; backups, logs, and DB bloat stay in a manual queue.",
+      highlights: ["No auto-deletion of history", "Safe vs optional tiered queue", "Agent read-only scan & confirmed apply"],
+      lead: "In Settings › Server storage, run a read-only scan to capture a 15-minute plan snapshot, then clean selected disk directories and database rows on demand.",
+      actions: [{ target: "storage", label: "Open Settings › Server storage" }],
+      sections: [
+        {
+          title: "Automatic vs manual cleanup",
+          points: [
+            {
+              title: "Automatic (transient buffers only)",
+              tag: "Auto",
+              detail: "The Satori reconnect outbox keeps a 24h TTL and a 10,000-row SQLite cap without inline base64 avatars; expired approval cards and pairing codes expire automatically. Historical files and records are never auto-deleted.",
+            },
+            {
+              title: "Safe to clean (L1)",
+              tag: "Manual",
+              detail: "Legacy migration backups (greeted.bak, own.bak, v*.bak.<num>), excess regular backups, released/, thumbnails, stack dumps & old debug logs, and transient/retired DB rows (outbox, sent inputs, closed calls, permissions, session_at). Can be selected together with Select safe items.",
+            },
+            {
+              title: "Optional cleanup (L2)",
+              tag: "Manual",
+              detail: "Archived stopped out.log files with verified native transcripts (active sessions and Agy-only records stay protected), unreferenced links/, archived/old injections, archived-channel channel_fts entries (messages preserved), and remote-dsh/ mirrors. Must be checked individually.",
+            },
+            {
+              title: "Permanently delete archived sessions (L3)",
+              tag: "Separate",
+              detail: "Lists local hosted sessions archived longer than the configured days. Review the candidate list and confirm with the two-step button—no manual text input required.",
+            },
+          ],
+        },
+        {
+          title: "SQLite freelist & VACUUM",
+          text: [
+            "Deleting database rows turns old pages into reusable SQLite freelist space rather than shrinking iridium.db immediately. Check Compact database (VACUUM) after DB row cleanup or click Vacuum database separately (requires free disk space of at least 2× the current DB size).",
+          ],
+        },
+        {
+          title: "Using agents for storage checks",
+          text: [
+            "Agents acting inside a Host Member's turn can call GET/POST internal/storage. By convention, agents only scan and report reclaimable items first, waiting for your confirmation before running apply or purge.",
+          ],
+          callouts: [
+            { code: "ir api help storage", note: "Read storage scan and cleanup queue API reference" },
+            { code: "ir api POST internal/storage action=scan days:=30 keep:=3", note: "Run a read-only scan and issue a 15-minute plan token" },
+          ],
         },
       ],
     },

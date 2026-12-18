@@ -294,7 +294,9 @@ func (k satoriKeeper) Kept(since time.Time, visit func([]byte) bool) error {
 	return k.st.VisitOutbox("satori", since, visit)
 }
 
-func (k satoriKeeper) Drop(before time.Time) error { return k.st.PruneOutbox(time.Since(before)) }
+func (k satoriKeeper) Drop(before time.Time) error {
+	return k.st.PruneOutboxCap("satori", time.Since(before), satori.KeepMax)
+}
 
 // watchList gives Satori the session list and the folder groups as they change, for its channel
 // and guild events, till ctx ends.

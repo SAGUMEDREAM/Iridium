@@ -1667,3 +1667,19 @@ func (s *Store) PruneOutbox(keep time.Duration) error {
 	_, err := s.db.Exec(`DELETE FROM outbox WHERE at < ?`, now()-keep.Milliseconds())
 	return err
 }
+
+// PruneOutboxCap drops events older than keep and trims plugin's rows above maxRows (keeping newest).
+func (s *Store) PruneOutboxCap(plugin string, keep time.Duration, maxRows int) error {
+	if err := s.PruneOutbox(keep); err != nil {
+		return err
+	}
+	if maxRows <= 0 {
+		return nil
+	}
+	_, err := s.db.Exec(`
+		DELETE FROM outbox
+		WHERE plugin = ?
+		  AND seq <= (SELECT seq FROM outbox WHERE plugin = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`,
+		plugin, plugin, maxRows)
+	return err
+}

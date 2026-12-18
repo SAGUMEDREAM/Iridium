@@ -732,6 +732,7 @@ export function SettingsWindow({
     createLink: bash,
     secrets: seesSecrets,
     members: manages,
+    storage: bash,
   };
   const openGuideTopic = (id: GuideTopicId) => {
     setBack(false);
