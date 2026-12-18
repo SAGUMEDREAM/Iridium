@@ -1609,12 +1609,26 @@ type remotePending struct {
 // remotes are what each Iridium linked here shares with this one, as last known (remoteNode),
 // by its app's ID; kept across a restart ("remote:<app>"), deduplicated by SHA-256 and coalesced.
 type remotes struct {
-	mu      sync.Mutex
-	nodes   map[string]*remoteNode
-	saved   map[string][32]byte
-	pending map[string]*remotePending
-	closed  bool
-	wg      sync.WaitGroup
+	mu        sync.Mutex
+	nodes     map[string]*remoteNode
+	saved     map[string][32]byte
+	lastWrite map[string]time.Time
+	pending   map[string]*remotePending
+	closed    bool
+	wg        sync.WaitGroup
+}
+
+func (r *remotes) flush(apps ...string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, app := range apps {
+		if p := r.pending[app]; p != nil {
+			if p.t != nil && p.t.Stop() {
+				r.wg.Done()
+			}
+			r.flushLocked(app, p)
+		}
+	}
 }
 
 func (r *remotes) close() {
@@ -1662,7 +1676,11 @@ func (r *remotes) flushLocked(app string, p *remotePending) {
 	if r.saved == nil {
 		r.saved = map[string][32]byte{}
 	}
+	if r.lastWrite == nil {
+		r.lastWrite = map[string]time.Time{}
+	}
 	r.saved[app] = p.sum
+	r.lastWrite[app] = time.Now()
 }
 
 // remoteNode is what one Iridium linked here shares, as last known: its channels and groups as
@@ -1764,13 +1782,18 @@ func (r *remotes) updateIf(s *Server, app string, changed func(*remoteNode) bool
 		p.s, p.raw, p.sum = s, now, sum
 		return
 	}
+	p := &remotePending{s: s, raw: now, sum: sum}
+	since := time.Since(r.lastWrite[app])
+	if since >= remoteSaveDelay {
+		r.flushLocked(app, p)
+		return
+	}
 	if r.pending == nil {
 		r.pending = map[string]*remotePending{}
 	}
-	p := &remotePending{s: s, raw: now, sum: sum}
 	r.pending[app] = p
 	r.wg.Add(1)
-	p.t = time.AfterFunc(remoteSaveDelay, func() {
+	p.t = time.AfterFunc(remoteSaveDelay-since, func() {
 		defer r.wg.Done()
 		r.mu.Lock()
 		defer r.mu.Unlock()

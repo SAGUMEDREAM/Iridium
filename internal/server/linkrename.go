@@ -53,6 +53,7 @@ func (s *Server) renameApp(old, next string) error {
 	if s.links != nil {
 		s.links.Stop(old)
 	}
+	s.remotes.flush(old)
 	rows, err := s.st.RenameApp(old, next)
 	if err == nil {
 		err = g.Reload()
@@ -114,6 +115,7 @@ func (r *remotes) forget(apps ...string) {
 	for _, a := range apps {
 		r.dropPendingLocked(a)
 		delete(r.saved, a)
+		delete(r.lastWrite, a)
 		delete(r.nodes, a)
 	}
 }

@@ -17,6 +17,7 @@ import (
 // own), its links stopped: its records, the gate's, links.json's, nothing of node kept in memory.
 func oldApp(t *testing.T, l *live, node, old string) {
 	t.Helper()
+	l.s.remotes.flush(node)
 	if _, err := l.s.st.RenameApp(node, old); err != nil {
 		t.Fatal(err)
 	}
