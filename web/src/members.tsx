@@ -135,11 +135,14 @@ export function KindChip({ kind, on, onClick, disabled }: { kind: string; on: bo
 /** The chips of a list with 全部: kinds or groups. all: 全部 picked (each of them drawn picked);
  *  options: what may be picked here; set: none, read only. */
 function Chips<T extends string | number>({ label, options, all, picked, set, chip }: { label: string; options: T[]; all: boolean; picked: T[]; set?: (all: boolean, picked: T[]) => void; chip: (x: T | typeof ALL, on: boolean, onClick?: () => void) => ReactNode }) {
-  const toggle = (x: T) => set?.(false, picked.includes(x) ? picked.filter((y) => y !== x) : [...picked, x]);
+  // Every chip may be pressed (kumo #897, #900): 全部 is every one or none, lit too when each is
+  // picked; with it on, one pressed is all but it.
+  const every = all || (options.length > 0 && options.every((x) => picked.includes(x)));
+  const toggle = (x: T) => set?.(false, every ? options.filter((y) => y !== x) : picked.includes(x) ? picked.filter((y) => y !== x) : [...picked, x]);
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-      {chip(ALL, all, set && (() => set(!all, all ? options.slice() : [])))}
-      {options.map((x) => chip(x, all || picked.includes(x), set && !all ? () => toggle(x) : undefined))}
+      {chip(ALL, every, set && (() => set(!every, [])))}
+      {options.map((x) => chip(x, every || picked.includes(x), set && (() => toggle(x))))}
     </div>
   );
 }
