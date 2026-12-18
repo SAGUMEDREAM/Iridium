@@ -93,6 +93,8 @@ func (in *winInput) Hold(mods []Modifier) { in.mods = mods }
 
 func (in *winInput) Done() {}
 
+func (in *winInput) LastInputMethod() string { return "post_message" }
+
 func (in *winInput) keys() uintptr {
 	k := in.buttons
 	for _, m := range in.mods {
@@ -139,6 +141,9 @@ func (in *winInput) childAt(pt FloatPoint) (windows.HWND, int32, int32, error) {
 
 func post(h windows.HWND, msg uint32, w, l uintptr) error {
 	if r, _, err := procPostMessageW.Call(uintptr(h), uintptr(msg), w, l); r == 0 {
+		if err == windows.ERROR_ACCESS_DENIED {
+			return fmt.Errorf("target window is elevated (UAC/UIPI); run icu with matching privilege")
+		}
 		return fmt.Errorf("PostMessage %#x: %v", msg, err)
 	}
 	return nil

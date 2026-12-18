@@ -264,8 +264,9 @@ func processName(pid uint32) string {
 	return strings.TrimSuffix(filepath.Base(windows.UTF16ToString(buf[:n])), ".exe")
 }
 
-// CaptureWindow renders one window into a bitmap with PrintWindow, so a
-// covered window comes out whole. A minimized window has nothing to render.
+// CaptureWindow renders one window without raising it. Prefers Windows.Graphics.Capture
+// (DWM composition) for non-minimized windows so occluded GPU/Chromium windows render
+// cleanly, falling back to PrintWindow(PW_RENDERFULLCONTENT) when WGC is unavailable.
 func (b *winBackend) CaptureWindow(ctx context.Context, w Window) (image.Image, error) {
 	var img *image.RGBA
 	var err error
@@ -278,12 +279,16 @@ func (b *winBackend) CaptureWindow(ctx context.Context, w Window) (image.Image, 
 		var full winRect
 		procGetWindowRect.Call(uintptr(h), uintptr(unsafe.Pointer(&full)))
 		vis, _ := frame(h)
-		img, err = blit(int(full.w()), int(full.h()), func(dc uintptr) bool {
-			r, _, _ := procPrintWindow.Call(uintptr(h), dc, pwRenderFull)
-			return r != 0
-		})
-		if err != nil {
-			return
+		if wgcImg, werr := captureWindowWGC(h); werr == nil && wgcImg != nil {
+			img = wgcImg
+		} else {
+			img, err = blit(int(full.w()), int(full.h()), func(dc uintptr) bool {
+				r, _, _ := procPrintWindow.Call(uintptr(h), dc, pwRenderFull)
+				return r != 0
+			})
+			if err != nil {
+				return
+			}
 		}
 		crop := image.Rect(int(vis.Left-full.Left), int(vis.Top-full.Top), int(vis.Right-full.Left), int(vis.Bottom-full.Top)).Intersect(img.Bounds())
 		if !crop.Empty() && crop != img.Bounds() {

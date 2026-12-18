@@ -82,10 +82,16 @@ var msaaControlRoles = map[int32]bool{
 // editable text places the caret, which only a mouse message does.
 var msaaWholeRoles = map[int32]bool{9: true, 10: true, 14: true, 15: true, 16: true, 42: true}
 
-// Press performs the default action of the control under pt in the bound
-// window, found by hit-testing the window's own accessible object, so a
-// covered window works the same. False: no control there.
-func (in *winInput) Press(pt FloatPoint) (pressed bool, err error) {
+// Press performs the default action of the control under pt via UIA3 first,
+// falling back to MSAA. Implements Presser for backward compatibility.
+func (in *winInput) Press(pt FloatPoint) (bool, error) {
+	_, ok, err := in.PressNamed(pt)
+	return ok, err
+}
+
+// pressMSAA performs the MSAA default action of the control under pt in the
+// bound window, hit-testing the window's own accessible object (covered or not).
+func (in *winInput) pressMSAA(pt FloatPoint) (pressed bool, err error) {
 	physical(func() {
 		if hr, _, _ := procCoInitializeEx.Call(0, 0); hr == 0 || hr == 1 {
 			defer procCoUninitialize.Call()
