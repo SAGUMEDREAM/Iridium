@@ -179,11 +179,29 @@ func gui() int {
 	go u.sideSync()
 	stopWatching := watchAccessibility()
 	defer stopWatching()
+	if c, err := loadConfig(); err == nil {
+		mygo.Theme.SetSource(themeSource(c.Theme))
+	}
 	if err := mygo.App.Run(); err != nil {
 		logf("%v", err)
 		return 1
 	}
 	return 0
+}
+
+// themeSource is the look the app's windows and every page in them have from its first paint
+// (WebView2's and WebKit's prefers-color-scheme): the theme chosen (Config.Theme), none chosen
+// the system's. ?theme= (themed) reaches only the loads the app makes: a page loaded again by
+// itself (a reload, an update, a login's way back) drew the system's light on Windows, the dark
+// chosen coming only later (Daiyousei, 2026-12-18).
+func themeSource(theme string) mygo.ThemeSource {
+	switch theme {
+	case "dark":
+		return mygo.ThemeDark
+	case "light":
+		return mygo.ThemeLight
+	}
+	return mygo.ThemeSystem
 }
 
 // themed is address with the theme chosen on an Iridium's page (Config.Theme) for its first
@@ -568,6 +586,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			if _, err := updateConfig(func(c *Config) { c.Theme = arg }); err != nil {
 				logf("theme %s: %v", arg, err)
 			}
+			mygo.Theme.SetSource(themeSource(arg))
 			u.railRefresh()
 			go u.tellTheme(p, arg)
 			go u.paintPaper()
