@@ -55,7 +55,8 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 
 | 键 | 值 |
 |---|---|
-| `list` | `Session[]` |
+| `list` | `Session[]`：全部 |
+| `live`、`archived` | `Session[]`：`list` 拆成两份，没归档的、归档的，各按 `list` 的顺序。页面订这两份、自己合成 `list`：归档的占大半又很少变，其余的一变不用连它整份再发（kumo，2026-12-18：主实例 2336 个里 1567 个归档，每次 1.6 MB） |
 | `guilds` | `Guilds`：文件夹组（按拖成的顺序，没拖过的随后）和文件夹的标记（`FolderMark`：颜色、置顶、拖到的位置），2026-11-11 取代 `workspaces`、`places`、`colors` |
 | `session:<id>` | `SessionState`：状态、提问（带 `card`）、后台任务、模型（`model` 在用的，`pick` 设的）、审批模式、思考强度（`effort` 设的，`effortNow` agent 说在用的）、可选的模型/模式/强度、`ultracode`（只 Claude）、`attached`（挂在页面上的元素，见“会话设置”）、待发队列、上下文总数、`tokens`（会话累计的输入：未缓存、读缓存、写缓存，和用量同一批记录；页面在上下文弹窗里算缓存命中率）、等额度到几点、`tail`（块带 `files`）、`end`、`proc`、出错原因、`next`（Claude 自己清空了：对话接着在这个会话里，页面跟过去）、`commands`（给输入框的命令面板：人人都有的 `clear`、`compact`、`context`、`usage`、`model`、`effort`、`mode`，不带说明，页面按语言写；再接 agent 握手报的） |
 | `context:<id>` | `Context`：上下文用了多少、分项。回合结束、压缩后，回合中调用工具时最多 30 秒一次更新；存在托管目录，没进程时也有 |
@@ -125,7 +126,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 - 人开的和挂着的（2026-11-10，`exec.md`“远端工作区”）：`Session.own` 由服务端算，是“人开的”的唯一依据。有 `launcher` 的：手动放过（拖出来、`detach`）才算；没有的：托管、且经创建开的（`openers` 表有它：网页“+”、终端里的 `ir new`、应用开的、`/clear`）。子代理、接管的（发消息接过来的）、发现的都不算。有 `launcher`、不是子代理、不是 `own` 的属于拉起者（2026-11-15 起：拉起即进频道，见 `docs/channels.md`“拉起”，`own` 不再用来分挂靠）。
 - 页面会列的会话：本机的、`own` 的、有 `launcher` 的（挂着的；拉起者不在、归档了、是子代理或没列出就当人开的）、所在组列出来的（组里有没归档的人开会话，或本机的会话），子代理随父会话。远端没人开过的组里的会话不列。服务端和页面用同一套规则（`session.standOf` 与 `tree.ts` 的 `standing`，共用 `internal/session/testdata/standing.json`，2026-11-10）。
 - 状态：`hosted` 托管；`elsewhere` 在别处运行，只读（能看状态和消息页，发消息回 409）；其余是磁盘上空闲的。别处退出后，发消息就接成托管会话（`--resume`），前提是没有别的进程在用（Claude：`sessions/` 里没有活着的同 ID 进程；dsh：`session.lock` 能拿到 flock；Codex：写锁）。现在只能接 Claude 的。
-- 列表变了（新会话、记录长了、进程起停、改了覆盖层）攒 200ms 发一次 `list` 整份，变了的会话另发 `session:<id>`。
+- 列表变了（新会话、记录长了、进程起停、改了覆盖层）攒 200ms 发一次 `list` 整份（`live`、`archived` 只发变了的那份），变了的会话另发 `session:<id>`。
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|

@@ -1020,12 +1020,38 @@ func (m *Manager) Full(id, at string) (string, error) {
 	return f.Full(at)
 }
 
+// The list as the pages carry it (kumo, 2026-12-18): in two, the sessions archived apart. They
+// are most of it (1 567 of 2 336 on the main instance) and seldom change, and a state is sent
+// whole as it changes: the whole list again at each line an agent wrote. "list" stays whole, for
+// what reads it here.
+const (
+	LiveKey     = "live"
+	ArchivedKey = "archived"
+)
+
+// SplitArchived is l in two: those not archived, those archived, each in its order.
+func SplitArchived(l []api.Session) (live, archived []api.Session) {
+	live, archived = make([]api.Session, 0, len(l)), []api.Session{}
+	for _, s := range l {
+		if s.Archived {
+			archived = append(archived, s)
+		} else {
+			live = append(live, s)
+		}
+	}
+	return live, archived
+}
+
 // provide makes a state the hub has not been given yet.
 func (m *Manager) provide(key string) (any, bool) {
 	switch {
-	case key == "list":
+	case key == "list", key == LiveKey, key == ArchivedKey:
 		l, err := m.List(m.ctx)
-		return l, err == nil
+		if err != nil {
+			return nil, false
+		}
+		live, archived := SplitArchived(l)
+		return map[string][]api.Session{"list": l, LiveKey: live, ArchivedKey: archived}[key], true
 	case strings.HasPrefix(key, "session:"):
 		s, err := m.State(strings.TrimPrefix(key, "session:"))
 		if err != nil {
@@ -1130,6 +1156,9 @@ func (m *Manager) buildLists() {
 		} else {
 			m.listed.Store(&l)
 			m.o.Hub.Set("list", l)
+			live, archived := SplitArchived(l)
+			m.o.Hub.Set(LiveKey, live)
+			m.o.Hub.Set(ArchivedKey, archived) // the same bytes as before: not sent again
 		}
 		m.listMu.Lock()
 		m.listBuilt, m.listEnded = asked, time.Now()

@@ -495,7 +495,7 @@ func (s *Server) stateFilter(c caller) func(key string, v []byte) []byte {
 			g.Order = nil
 			b, _ := json.Marshal(g)
 			return b
-		case key == "list":
+		case key == "list" || key == session.LiveKey || key == session.ArchivedKey:
 			var l []api.Session
 			if json.Unmarshal(v, &l) != nil {
 				return v
