@@ -221,8 +221,8 @@ type Server struct {
 	listNotifying bool
 	// sideUrgent wakes watchSide immediately (e.g., need-user status toggled).
 	sideUrgent chan struct{}
-	// unreadDue: the unread is to be told again shortly (unreadSoon, unread.go).
-	unreadDue atomic.Bool
+	// unread: cached unread counts and pending dirty channels (unreadSoon, unread.go).
+	unread unreadState
 	// closed: Close was called; what was to be told later is not (unreadSoon).
 	closed atomic.Bool
 	// rolesSeq: the state "roles", up by one when a role changes.
@@ -263,6 +263,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		logf = log.Printf
 	}
 	s := &Server{linkFeed: hub.New(), cfg: cfg, m: m, hub: h, st: m.Store(), logf: logf, terms: term.NewRegistry(), sideUrgent: make(chan struct{}, 1)}
+	s.watching.onChange = func() { s.unreadSoon() }
 	s.self = s.st.Node()
 	s.used.Store(time.Now().UnixMilli())
 	s.ir = linkIr{s: s, hello: &sync.Map{}}
@@ -452,6 +453,7 @@ func (s *Server) Close() {
 	s.links.Close()
 	s.relay.Close()
 	s.sat.Close()
+	s.terms.CloseLocal(3 * time.Second)
 }
 
 // Handler is the API. local: requests come from the unix socket, from the local ir.
@@ -500,6 +502,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.updateRoutes(mux)
 	if local {
 		mux.HandleFunc("POST /v1/internal/update/runtime", s.runtimeUpdate)
+		s.pprofRoutes(mux)
 	}
 	s.settingsRoutes(mux)
 	s.namePoolRoutes(mux)

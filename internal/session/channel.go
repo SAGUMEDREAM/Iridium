@@ -196,6 +196,17 @@ func (x host) RunOnce(ctx context.Context, r harness.Run) ([]byte, []byte, error
 		return nil, nil, err
 	}
 	defer os.RemoveAll(dir)
+	m.probeMu.Lock()
+	if m.probing == nil {
+		m.probing = map[string]bool{}
+	}
+	m.probing[unit] = true
+	m.probeMu.Unlock()
+	defer func() {
+		m.probeMu.Lock()
+		delete(m.probing, unit)
+		m.probeMu.Unlock()
+	}()
 	launcher := m.o.Launcher
 	spec := hold.Spec{Argv: r.Argv, Env: r.Env, Cwd: r.Cwd, StopGraceMS: 1000}
 	if err := hold.Prepare(dir, spec); err != nil {

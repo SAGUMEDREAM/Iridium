@@ -110,6 +110,7 @@ func (s *Store) NoOwn(d OwnDefaults, newID func() string, isSession, hasRow func
 		return rep, err
 	}
 	defer tx.Rollback()
+	defer s.msgs.changedAll()
 	if data {
 		if err := noOwn(tx, rep, ids, people, d, newID, isSession, hasRow, info); err != nil {
 			return rep, err

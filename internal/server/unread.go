@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"maps"
 	"math"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
@@ -20,6 +22,18 @@ import (
 // unreadDelay: how long unreadSoon gathers.
 const unreadDelay = 300 * time.Millisecond
 
+type unreadState struct {
+	// Guarded by Server.unreadMu: initialized on cold start and incrementally patched per channel.
+	cache   map[string]api.ChannelUnreads
+	persons map[string]bool
+
+	// Gathers dirty channel IDs (or all=true for a full refresh) over unreadDelay.
+	mu        sync.Mutex
+	scheduled bool
+	all       bool
+	channels  map[string]struct{}
+}
+
 // personOf is c as a login whose words and places are kept (readerOf's member).
 func (s *Server) personOf(c caller) person {
 	id := ""
@@ -27,6 +41,16 @@ func (s *Server) personOf(c caller) person {
 		id = s.loginID(c.App, c.Login)
 	}
 	return person{member: s.readerOf(c), app: c.App, login: c.Login, id: id, name: c.Name, local: c.Local}
+}
+
+func personMine(p person) []string {
+	var mine []string
+	for _, a := range []string{p.login, p.id} {
+		if a != "" && a != p.member {
+			mine = append(mine, a)
+		}
+	}
+	return mine
 }
 
 // unreadOf is p's unread, by channel: those it still sees.
@@ -43,17 +67,10 @@ func (s *Server) listedRows() map[string]api.Session {
 }
 
 // unreadIn is p's unread, by channel: those it still sees, as rows (listedRows) say them; a
-// channel no row is (made since, or none of the list's) as Where says it. Not each channel's
-// state: made for every channel a login read, each time words came anywhere, that was 83% of
-// what the daemon did while one channel took a message each half second (2026-12-05).
+// channel no row is (made since, or none of the list's) as Where says it.
 func (s *Server) unreadIn(p person, rows map[string]api.Session) api.ChannelUnreads {
 	out := api.ChannelUnreads{}
-	var mine []string
-	for _, a := range []string{p.login, p.id} {
-		if a != "" && a != p.member {
-			mine = append(mine, a)
-		}
-	}
+	mine := personMine(p)
 	reads, err := s.st.UnreadOf(p.member, mine...)
 	if err != nil {
 		s.logf("server: unread of %s: %v", p.member, err)
@@ -82,29 +99,160 @@ func (s *Server) unreadIn(p person, rows map[string]api.Session) api.ChannelUnre
 	return out
 }
 
-// unreadChanged tells the pages every login's unread (the carried state "unread").
+func cloneAllUnreads(src map[string]api.ChannelUnreads) map[string]api.ChannelUnreads {
+	out := make(map[string]api.ChannelUnreads, len(src))
+	for member, m := range src {
+		if len(m) > 0 {
+			out[member] = maps.Clone(m)
+		}
+	}
+	return out
+}
+
+// unreadChanged tells the pages every login's unread (the carried state "unread"), initializing
+// or refreshing the full in-memory map.
 func (s *Server) unreadChanged() {
 	s.unreadMu.Lock()
 	defer s.unreadMu.Unlock()
+	s.unreadChangedAllLocked()
+}
+
+func (s *Server) unreadChangedAllLocked() {
 	all := map[string]api.ChannelUnreads{}
+	known := map[string]bool{}
 	rows := s.listedRows()
 	for _, p := range s.persons() {
+		known[p.member] = true
 		if u := s.unreadIn(p, rows); len(u) > 0 {
 			all[p.member] = u
 		}
 	}
-	s.hub.Set("unread", all)
+	s.unread.cache = all
+	s.unread.persons = known
+	s.hub.Set("unread", cloneAllUnreads(all))
 }
 
-// unreadSoon tells them in a moment, once for all asked for meanwhile.
-func (s *Server) unreadSoon() {
-	if s.unreadDue.Swap(true) {
+// unreadChangedChannels incrementally recomputes only the specified channel IDs across known
+// logins, keeping all other channels' unread entries in memory untouched.
+func (s *Server) unreadChangedChannels(channels []string) {
+	s.unreadMu.Lock()
+	defer s.unreadMu.Unlock()
+	if s.unread.cache == nil {
+		s.unreadChangedAllLocked()
 		return
 	}
+	people := s.persons()
+	if len(people) != len(s.unread.persons) {
+		s.unreadChangedAllLocked()
+		return
+	}
+	for _, p := range people {
+		if !s.unread.persons[p.member] {
+			s.unreadChangedAllLocked()
+			return
+		}
+	}
+	rows := s.listedRows()
+	for _, ch := range channels {
+		app, _, isRemote := s.remoteID(ch)
+		var st api.Session
+		var hasLocal bool
+		if !isRemote {
+			st, hasLocal = rows[ch]
+			if !hasLocal {
+				st, hasLocal = s.ss.Where(ch)
+			}
+		}
+		for _, p := range people {
+			mine := personMine(p)
+			r, hasRead, err := s.st.UnreadChannel(ch, p.member, mine...)
+			if err != nil {
+				s.logf("server: unread of %s in %s: %v", p.member, ch, err)
+				continue
+			}
+			if !hasRead {
+				if cur := s.unread.cache[p.member]; cur != nil {
+					delete(cur, ch)
+					if len(cur) == 0 {
+						delete(s.unread.cache, p.member)
+					}
+				}
+				continue
+			}
+			c := s.personCaller(p)
+			var u api.ChannelUnread
+			keep := false
+			if isRemote {
+				if s.remoteVisible(c, app, ch) {
+					u, keep = s.remoteUnread(app, ch, r.Read, append(mine, p.member))
+				}
+			} else if hasLocal && s.seenBy(c, st) {
+				u = api.ChannelUnread{Read: min(r.Read, r.End), End: r.End, N: r.N, Mine: r.Mine}
+				keep = true
+			}
+			if keep {
+				cur := s.unread.cache[p.member]
+				if cur == nil {
+					cur = api.ChannelUnreads{}
+					s.unread.cache[p.member] = cur
+				}
+				cur[ch] = u
+			} else if cur := s.unread.cache[p.member]; cur != nil {
+				delete(cur, ch)
+				if len(cur) == 0 {
+					delete(s.unread.cache, p.member)
+				}
+			}
+		}
+	}
+	s.hub.Set("unread", cloneAllUnreads(s.unread.cache))
+}
+
+// unreadSoon gathers unread updates for unreadDelay before publishing. Passing one or more
+// channel IDs refreshes only those channels incrementally; passing none schedules a full refresh.
+func (s *Server) unreadSoon(channels ...string) {
+	s.unread.mu.Lock()
+	if len(channels) == 0 {
+		s.unread.all = true
+	} else if !s.unread.all {
+		if s.unread.channels == nil {
+			s.unread.channels = map[string]struct{}{}
+		}
+		for _, ch := range channels {
+			if ch != "" {
+				s.unread.channels[ch] = struct{}{}
+			}
+		}
+	}
+	if s.unread.scheduled {
+		s.unread.mu.Unlock()
+		return
+	}
+	s.unread.scheduled = true
+	s.unread.mu.Unlock()
+
 	time.AfterFunc(unreadDelay, func() {
-		s.unreadDue.Store(false)
-		if !s.closed.Load() { // a server closed meanwhile (its store may be too) tells nothing
+		s.unread.mu.Lock()
+		all := s.unread.all
+		var chs []string
+		if !all && len(s.unread.channels) > 0 {
+			chs = make([]string, 0, len(s.unread.channels))
+			for ch := range s.unread.channels {
+				chs = append(chs, ch)
+			}
+		}
+		s.unread.all = false
+		s.unread.channels = nil
+		s.unread.scheduled = false
+		s.unread.mu.Unlock()
+
+		if s.closed.Load() { // a server closed meanwhile (its store may be too) tells nothing
+			return
+		}
+		if all {
 			s.unreadChanged()
+		} else if len(chs) > 0 {
+			s.unreadChangedChannels(chs)
 		}
 	})
 }
@@ -161,7 +309,9 @@ func (s *Server) readsPost(w http.ResponseWriter, r *http.Request) {
 	if had {
 		s.atsChanged()
 	}
-	s.unreadChanged()
+	if len(moved) > 0 {
+		s.unreadChangedChannels(moved)
+	}
 	if moved == nil {
 		moved = []string{}
 	}

@@ -3,6 +3,7 @@
 package handoff
 
 import (
+	"errors"
 	"net"
 	"os"
 	"strconv"
@@ -28,6 +29,7 @@ func inherit() {
 			return
 		}
 		os.Unsetenv(Env)
+		reapInherited()
 		for _, part := range strings.Split(v, ",") {
 			name, num, ok := strings.Cut(part, "=")
 			n, err := strconv.Atoi(num)
@@ -79,4 +81,41 @@ func without(env []string, name string) []string {
 		}
 	}
 	return out
+}
+
+// reapInherited reaps child processes inherited across syscall.Exec (e.g. PTY shells exiting from
+// O_CLOEXEC hangup). Runs once during package init before main() starts any os/exec children.
+func reapInherited() {
+	for {
+		pid, err := unix.Wait4(-1, nil, unix.WNOHANG, nil)
+		if pid <= 0 && !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	tasks, err := os.ReadDir("/proc/self/task")
+	if err != nil {
+		return
+	}
+	seen := map[int]bool{}
+	for _, t := range tasks {
+		b, err := os.ReadFile("/proc/self/task/" + t.Name() + "/children")
+		if err != nil {
+			continue
+		}
+		for _, tok := range strings.Fields(string(b)) {
+			pid, err := strconv.Atoi(tok)
+			if err != nil || pid <= 1 || seen[pid] {
+				continue
+			}
+			seen[pid] = true
+			go func(p int) {
+				for {
+					_, err := unix.Wait4(p, nil, 0, nil)
+					if !errors.Is(err, syscall.EINTR) {
+						return
+					}
+				}
+			}(pid)
+		}
+	}
 }

@@ -512,6 +512,43 @@ func (r *Registry) ended(t *Terminal) {
 // Drop forgets a terminal immediately, cancelling any pending expiry.
 func (r *Registry) Drop(id string) { r.drop(id, nil) }
 
+// CloseLocal stops all local PTY terminals in r and waits (up to timeout) for their OS child
+// processes to be reaped by Wait, preventing orphaned zombie processes across in-place exec handoff.
+func (r *Registry) CloseLocal(timeout time.Duration) {
+	if r == nil {
+		return
+	}
+	type waiter interface {
+		Backend
+		waitDone() <-chan struct{}
+	}
+	r.mu.Lock()
+	var waits []<-chan struct{}
+	for _, t := range r.terms {
+		if t.expiry != nil {
+			t.expiry.Stop()
+		}
+		be := t.Backend()
+		if w, ok := be.(waiter); ok {
+			w.Stop()
+			waits = append(waits, w.waitDone())
+		}
+	}
+	r.mu.Unlock()
+	if len(waits) == 0 || timeout <= 0 {
+		return
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for _, ch := range waits {
+		select {
+		case <-ch:
+		case <-timer.C:
+			return
+		}
+	}
+}
+
 func (r *Registry) drop(id string, want *Terminal) bool {
 	id = strings.ToLower(id)
 	r.mu.Lock()
