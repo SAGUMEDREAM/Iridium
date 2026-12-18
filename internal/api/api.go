@@ -18,14 +18,11 @@ const (
 	AgentAgy    Agent = "agy"
 )
 
+// Agents are the kinds.
+var Agents = []Agent{AgentClaude, AgentCodex, AgentPi, AgentDsh, AgentAgy}
+
 // Known: a is one of the kinds.
-func (a Agent) Known() bool {
-	switch a {
-	case AgentClaude, AgentCodex, AgentPi, AgentDsh, AgentAgy:
-		return true
-	}
-	return false
-}
+func (a Agent) Known() bool { return slices.Contains(Agents, a) }
 
 // AgentInfo is what an agent Iridium hosts can do (GET /v1/internal/agents).
 type AgentInfo struct {

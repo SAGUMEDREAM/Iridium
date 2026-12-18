@@ -117,17 +117,34 @@ func TestAgentRoster(t *testing.T) {
 		t.Fatalf("offers taken off: %d", code)
 	}
 
-	// Use: everyone here by the seeded row; taken, only the Master starts one.
-	if code := grant(admin, "claude", everyone, nil); code != 200 {
-		t.Fatalf("an Admin takes everyone's Use: %d", code)
+	// Use: everyone here by the seeded row, which the Master alone takes; taken, only the Master
+	// starts one or calls one.
+	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	call := func(login string) int {
+		t.Helper()
+		return l.satAs(login, "message.create", map[string]any{"channel_id": ch, "content": `<at name="claude"/> hi`}, nil)
+	}
+	if code := call(admin); code != 200 {
+		t.Fatalf("called with Use: %d", code)
+	}
+	if code := grant(admin, "claude", everyone, nil); code != 403 {
+		t.Fatalf("an Admin takes everyone's Use: %d, want 403", code)
+	}
+	if code := grant(master, "claude", everyone, nil); code != 200 {
+		t.Fatalf("the Master takes everyone's Use: %d", code)
 	}
 	if code := l.satAs(admin, "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}), nil); code != 403 {
 		t.Fatalf("started without Use: %d, want 403", code)
 	}
+	if code := call(admin); code != 403 {
+		t.Fatalf("called without Use: %d, want 403", code)
+	}
+	if code := call(master); code != 200 {
+		t.Fatalf("the Master calls it: %d", code)
+	}
 	if code := grant(admin, "claude", l.s.personID(admin), useG); code != 403 {
 		t.Fatalf("an Admin without Use gives Use: %d, want 403", code)
 	}
-	l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
 	if code := l.satAs(master, "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}), nil); code != 200 {
 		t.Fatalf("the Master starts it: %d", code)
 	}

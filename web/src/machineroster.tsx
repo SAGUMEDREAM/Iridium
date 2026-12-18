@@ -342,7 +342,8 @@ export function MachineRoster({ machine, manage }: { machine: string; manage: bo
     name: t("link.localEveryone"),
     line: t("roster.hereEveryoneLine"),
     ...(wildGrant ? { grant: wildGrant } : {}),
-    editable: manage,
+    // An agent kind's: its Master's alone (Members do not change one another's).
+    editable: manage && (use !== "agent" || isMaster(me)),
     wildcard: true,
   };
   // Its Master sees its own row's key: given to another login here (docs/access.md).

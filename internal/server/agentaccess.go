@@ -18,7 +18,7 @@ func (s *Server) seedAgentAccess() {
 		return
 	}
 	var kinds []string
-	for _, a := range []api.Agent{api.AgentClaude, api.AgentCodex, api.AgentPi, api.AgentDsh, api.AgentAgy} {
+	for _, a := range api.Agents {
 		kinds = append(kinds, string(a))
 	}
 	if err := s.st.SeedAgentAccess(kinds); err != nil {
@@ -70,6 +70,18 @@ func (s *Server) mayStart(c caller, kind api.Agent) error {
 		return &access.Denied{What: "starting " + string(kind) + " on " + s.ownName(), Need: access.NeedRule, Rule: "it needs Use of " + string(kind) + " on " + s.ownName() + " (Settings › Harness)"}
 	}
 	return nil
+}
+
+// mayWakeKind is nil when c may wake session t's agent, one of this node's (its kind's Use).
+func (s *Server) mayWakeKind(c caller, t string) error {
+	if _, _, remote := s.remoteID(t); remote {
+		return nil
+	}
+	st, err := s.ss.State(t)
+	if err != nil || st.Channel {
+		return nil
+	}
+	return s.mayStart(c, st.Session.Agent)
 }
 
 // mayOffer is nil when c may offer each kind of offers over a Link: those offered already (was)

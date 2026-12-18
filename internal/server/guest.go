@@ -137,11 +137,13 @@ func coverOf(id string) string {
 // as it may use t's session; anyone else, an agent of a channel it sees (mayWake).
 func (s *Server) wakeCheck(c caller, ch, t string) error {
 	if s.nonGuest(c) {
-		_, err := s.using(c, t)
-		return err
+		if _, err := s.using(c, t); err != nil {
+			return err
+		}
+		return s.mayWakeKind(c, t)
 	}
 	if s.mayWake(c, ch, t) {
-		return nil
+		return s.mayWakeKind(c, t)
 	}
 	return errGuest
 }

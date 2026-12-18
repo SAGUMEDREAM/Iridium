@@ -50,8 +50,9 @@ func (s *Server) canManageAccess(c caller, machine, user string, list store.Mach
 		return false
 	}
 	if store.IsAgentMachine(machine) {
-		// An Admin here that uses it gives and takes Use; Link is the Master's to give (kumo #335).
-		return own || grant.Admin && !list.Users[user].Admin && s.can(c.Identity, machine).Bash
+		// An Admin here that uses it gives and takes Use of one login; Link, and everyone's row,
+		// are the Master's (kumo #335, #307: Members do not change one another's).
+		return own || grant.Admin && !list.Users[user].Admin && user != ident.People(s.self) && s.can(c.Identity, machine).Bash
 	}
 	return own || grant.Admin && (useRoster(machine) || !list.Users[user].Admin)
 }
