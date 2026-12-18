@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"cmp"
 	"fmt"
+	"net/url"
 	"runtime"
 	"slices"
 	"sync"
@@ -32,7 +34,12 @@ type mainWin struct {
 	home  *pane            // the app's own page
 	panes map[string]*pane // each Iridium's page here, by address
 	shown string           // the Iridium shown; "": the home
-	view  string           // the home's part: who, add, local, grant:<address>
+	view  string           // the home's part: who, add, console
+	// hiddenAt, lastURL, evictTimer: background server WebView LRU eviction (u.mu's).
+	hiddenAt   map[string]time.Time
+	lastURL    map[string]string
+	evictTimer *time.Timer
+	closed     bool
 	// incoming: the Iridium coming in, its page drawn under the one shown till it has drawn
 	// what it is to show (bringIn); settled: told so.
 	incoming string
@@ -188,6 +195,11 @@ func (u *ui) newMain(f Frame) *mainWin {
 	w.OnClosed(func() {
 		u.mu.Lock()
 		defer u.mu.Unlock()
+		m.closed = true
+		if m.evictTimer != nil {
+			m.evictTimer.Stop()
+			m.evictTimer = nil
+		}
 		u.wins = slices.DeleteFunc(u.wins, func(x *mygo.Window) bool { return x == w })
 		for _, x := range u.panes {
 			if x.win == w {
@@ -354,10 +366,15 @@ func (u *ui) showServerThen(address, link string, before func(*mygo.Page)) {
 func (u *ui) showServerIn(m *mainWin, address, link string, before func(*mygo.Page)) {
 	u.mu.Lock()
 	p := m.panes[address]
+	savedURL := m.lastURL[address]
 	u.mu.Unlock()
 	if p == nil {
 		if link == "" {
-			link = address + "/"
+			if savedURL != "" {
+				link = savedURL
+			} else {
+				link = address + "/"
+			}
 		}
 		p = &pane{}
 		if err := u.newPane(p, m.win, address, link); err != nil {
@@ -366,8 +383,18 @@ func (u *ui) showServerIn(m *mainWin, address, link string, before func(*mygo.Pa
 		}
 		u.mu.Lock()
 		m.panes[address] = p
+		if m.lastURL == nil {
+			m.lastURL = map[string]string{}
+		}
+		m.lastURL[address] = cleanPaneURL(link, address+"/")
 		u.mu.Unlock()
 	} else if link != "" {
+		u.mu.Lock()
+		if m.lastURL == nil {
+			m.lastURL = map[string]string{}
+		}
+		m.lastURL[address] = cleanPaneURL(link, address+"/")
+		u.mu.Unlock()
 		_ = p.page().LoadURL(themed(link))
 	} else {
 		u.mu.Lock()
@@ -401,8 +428,14 @@ func (u *ui) showServerIn(m *mainWin, address, link string, before func(*mygo.Pa
 func (u *ui) showPane(m *mainWin, address string, p *pane) {
 	u.mu.Lock()
 	m.seq++ // a switch still waiting is overtaken
+	prev := m.shown
 	m.shown = address
+	delete(m.hiddenAt, address)
+	if prev != "" && prev != address {
+		u.markHiddenLocked(m, prev)
+	}
 	u.mu.Unlock()
+	u.evictHiddenPanes(m)
 	_, _ = updateConfig(func(c *Config) { c.Current = address })
 	u.keepWindows()
 	c, _ := loadConfig()
@@ -419,7 +452,19 @@ func (u *ui) showPane(m *mainWin, address string, p *pane) {
 	u.redraw()
 }
 
-// showHome shows the app's own page in the window used last, at part view (who, add).
+// openConsole opens the local console (#console) in the window used last.
+func (u *ui) openConsole() {
+	if m := u.mainWindow(); m != nil {
+		u.openConsoleIn(m)
+	}
+}
+
+// openConsoleIn shows #console in m with first-frame ConsoleState pre-injected.
+func (u *ui) openConsoleIn(m *mainWin) {
+	u.showHomeIn(m, "console")
+}
+
+// showHome shows the app's own page in the window used last, at part view (who, add, console).
 func (u *ui) showHome(view string) {
 	if m := u.mainWindow(); m != nil {
 		u.showHomeIn(m, view)
@@ -430,18 +475,157 @@ func (u *ui) showHome(view string) {
 func (u *ui) showHomeIn(m *mainWin, view string) {
 	u.mu.Lock()
 	m.seq++ // a switch still waiting is overtaken
+	prev := m.shown
 	m.shown, m.view = "", view
+	if prev != "" {
+		u.markHiddenLocked(m, prev)
+	}
 	u.mu.Unlock()
+	u.evictHiddenPanes(m)
 	go u.keepWindows()
-	reply(m.home.page(), map[string]any{"view": view})
+	c, _ := loadConfig()
+	msg := map[string]any{"view": view, "theme": c.Theme, "lang": c.Lang}
+	if view == "console" {
+		msg["console"] = u.consoleState(c)
+	}
+	reply(m.home.page(), msg)
 	m.win.SetTitle("Iridium")
 	u.railRefresh()
 	m.win.Restore()
 	m.win.Show()
 	m.win.Focus()
 	m.home.view.Load().Focus()
-	c, _ := loadConfig()
-	reply(m.home.page(), u.pageState(c))
+	if view != "console" {
+		reply(m.home.page(), u.pageState(c))
+	}
+}
+
+const (
+	// maxHiddenPanes: keep at most the 2 most recently hidden background server WebViews per window.
+	maxHiddenPanes = 2
+	// hiddenPaneTTL: destroy any hidden background server WebView after 5 minutes out of sight.
+	hiddenPaneTTL = 5 * time.Minute
+)
+
+// markHiddenLocked records address as hidden now in m (u.mu held).
+func (u *ui) markHiddenLocked(m *mainWin, address string) {
+	if address == "" || m.panes[address] == nil {
+		return
+	}
+	if m.hiddenAt == nil {
+		m.hiddenAt = map[string]time.Time{}
+	}
+	m.hiddenAt[address] = time.Now()
+}
+
+// cleanPaneURL strips app-injected look query params while keeping the server's path and hash.
+func cleanPaneURL(raw, fallback string) string {
+	if raw == "" || originOf(raw) != originOf(fallback) {
+		return fallback
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return fallback
+	}
+	q := parsed.Query()
+	q.Del("theme")
+	q.Del("fun")
+	q.Del("lang")
+	q.Del("sw")
+	parsed.RawQuery = q.Encode()
+	return parsed.String()
+}
+
+// evictHiddenPanes enforces the background server WebView LRU cap (maxHiddenPanes) and TTL
+// (hiddenPaneTTL) for m, scheduling a single on-demand timer for the next earliest expiry.
+func (u *ui) evictHiddenPanes(m *mainWin) {
+	type victim struct {
+		addr string
+		p    *pane
+	}
+	type hiddenEntry struct {
+		addr string
+		at   time.Time
+	}
+
+	now := time.Now()
+	var victims []victim
+
+	u.mu.Lock()
+	if m.closed {
+		if m.evictTimer != nil {
+			m.evictTimer.Stop()
+			m.evictTimer = nil
+		}
+		u.mu.Unlock()
+		return
+	}
+	for addr := range m.hiddenAt {
+		if addr == m.shown || addr == m.incoming || m.panes[addr] == nil {
+			delete(m.hiddenAt, addr)
+		}
+	}
+	var hidden []hiddenEntry
+	for addr := range m.panes {
+		if addr == m.shown || addr == m.incoming {
+			continue
+		}
+		at, ok := m.hiddenAt[addr]
+		if !ok {
+			if m.hiddenAt == nil {
+				m.hiddenAt = map[string]time.Time{}
+			}
+			at = now
+			m.hiddenAt[addr] = at
+		}
+		hidden = append(hidden, hiddenEntry{addr: addr, at: at})
+	}
+	slices.SortFunc(hidden, func(a, b hiddenEntry) int {
+		if c := a.at.Compare(b.at); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.addr, b.addr)
+	})
+	var kept []hiddenEntry
+	for i, h := range hidden {
+		expired := now.Sub(h.at) >= hiddenPaneTTL
+		overCap := len(hidden)-i > maxHiddenPanes
+		if expired || overCap {
+			if p := m.panes[h.addr]; p != nil {
+				victims = append(victims, victim{addr: h.addr, p: p})
+				delete(m.panes, h.addr)
+			}
+			delete(m.hiddenAt, h.addr)
+		} else {
+			kept = append(kept, h)
+		}
+	}
+	if m.evictTimer != nil {
+		m.evictTimer.Stop()
+		m.evictTimer = nil
+	}
+	if len(kept) > 0 {
+		wait := max(hiddenPaneTTL-now.Sub(kept[0].at), time.Millisecond)
+		m.evictTimer = time.AfterFunc(wait, func() { u.evictHiddenPanes(m) })
+	}
+	u.mu.Unlock()
+
+	for _, v := range victims {
+		if wv := v.p.view.Load(); wv != nil {
+			if pg := wv.Page(); pg != nil {
+				cur := cleanPaneURL(pg.URL(), v.addr+"/")
+				u.mu.Lock()
+				if m.panes[v.addr] == nil {
+					if m.lastURL == nil {
+						m.lastURL = map[string]string{}
+					}
+					m.lastURL[v.addr] = cur
+				}
+				u.mu.Unlock()
+			}
+		}
+		u.dropPane(v.p)
+	}
 }
 
 // homePage is the app's own page in the window used last; nil: no window.
@@ -507,12 +691,17 @@ func (u *ui) newPane(p *pane, w *mygo.Window, address, link string) error {
 
 // dropPane forgets p and closes its page (its window stays).
 func (u *ui) dropPane(p *pane) {
+	v := p.view.Load()
 	u.mu.Lock()
 	u.panes = slices.DeleteFunc(u.panes, func(x *pane) bool { return x == p })
 	delete(u.shows, p.name)
-	delete(u.names, p.page())
+	if v != nil {
+		delete(u.names, v.Page())
+	}
 	u.mu.Unlock()
-	p.view.Load().Destroy()
+	if v != nil {
+		v.Destroy()
+	}
 }
 
 // pagesIn are the pages in w: its home's and every pane's.
@@ -543,6 +732,8 @@ func (u *ui) leave(address string) {
 		u.mu.Lock()
 		p := m.panes[address]
 		delete(m.panes, address)
+		delete(m.hiddenAt, address)
+		delete(m.lastURL, address)
 		shown := m.shown == address
 		u.mu.Unlock()
 		if shown {
@@ -551,6 +742,8 @@ func (u *ui) leave(address string) {
 			} else {
 				u.showHomeIn(m, "add")
 			}
+		} else {
+			u.evictHiddenPanes(m)
 		}
 		if p != nil {
 			u.dropPane(p)

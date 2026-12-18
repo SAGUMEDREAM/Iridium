@@ -148,7 +148,9 @@ func (u *ui) openOutOfSight(server string) {
 	}
 	u.mu.Lock()
 	m.panes[server] = p
+	u.markHiddenLocked(m, server)
 	u.mu.Unlock()
+	u.evictHiddenPanes(m)
 }
 
 // chatLink is the address of a chat on server.

@@ -245,6 +245,7 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		if len(c.Servers) > 0 {
 			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
 			rail.tint, rail.frame = previewed(c.railTint(), c.FaceRim)
+			setRailTintCache(c.railTint())
 			if c.railTint() == "wave" {
 				u.waveRail()
 			}
@@ -802,13 +803,9 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 		m.railKey(c.Key("add"), u, r, iconPlus, say("添加服务器"), "add")
 		mui.Spacer(c).Grow(1)
 		m.railHubKey(c.Key("hub"), u, r)
-		m.railActionKey(c.Key("settings"), r, iconSettings, say("APP 设置"), false, func() {
-			go func() {
-				intent := map[string]any{"tab": "app", "toggle": true}
-				if !m.sendToShown(u, r.shown, map[string]any{"openSettings": intent}) {
-					u.openAppSettings("")
-				}
-			}()
+		onConsole := r.shown == "" && r.view == "console"
+		m.railActionKey(c.Key("console"), r, iconSettings, say("本机控制台"), onConsole, func() {
+			go u.openConsoleIn(m)
 		})
 	})
 	if r.at == "top" {
@@ -1261,6 +1258,7 @@ func (u *ui) setLook(from *mygo.Page, verb, arg string) {
 		v = arg
 	case verb == "railtint" && validTint(arg):
 		_, _ = updateConfig(func(c *Config) { c.RailTint = arg })
+		setRailTintCache(arg)
 		v = arg
 		u.railRefresh()
 	case verb == "frame" && (arg == "" || validTint(arg) && arg != "ink" && arg != "wave"):

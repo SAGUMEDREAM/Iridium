@@ -84,10 +84,10 @@ function partOf(v: string): Part | null {
 
 const FADE = 160; // ms, out then in
 
-export function Login() {
+export function Login({ initialView }: { initialView?: Part }) {
   useWords();
   const [st, setSt] = useState<State | null>(null);
-  const [part, setPart] = useState<Part | null>(partOf(location.hash.replace(/^#/, "")));
+  const [part, setPart] = useState<Part | null>(initialView ?? partOf(location.hash.replace(/^#/, "")));
   const [full, setFull] = useState(false); // the window maximised or full screen
   // Where the window's keys go and the room its own take at the top bar's left end
   // (internal/desktop/chrome.go pageChrome); null: an app of before (the keys at the right).
