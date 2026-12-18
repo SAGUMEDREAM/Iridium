@@ -271,7 +271,6 @@ type darwinInput struct {
 	showCursor bool
 	flags      uint64
 	last       FloatPoint
-	sl         *darwinSL
 	primed     bool // the gesture's activation primer is out
 	keyed      bool // keyWithoutRaise made the window key; Done undoes it
 	dragging   bool
@@ -293,7 +292,7 @@ func (b *darwinBackend) Input(w Window, showCursor bool) (Input, error) {
 	}
 	for _, live := range wins {
 		if sameFrame(live, w) {
-			return &darwinInput{darwinBackend: b, window: live, showCursor: showCursor && !live.Offscreen, group: time.Now().UnixNano(), sl: loadSL()}, nil
+			return &darwinInput{darwinBackend: b, window: live, showCursor: showCursor && !live.Offscreen, group: time.Now().UnixNano()}, nil
 		}
 	}
 	return nil, fmt.Errorf("window %d moved or closed; take a fresh screenshot", w.ID)
@@ -311,20 +310,20 @@ func (b *darwinInput) Hold(mods []Modifier) { b.flags = modifierFlags(mods) }
 func (b *darwinInput) Done() {
 	if b.keyed {
 		b.keyed = false
-		b.sl.release(b.window.ID)
+		b.postActivation(false)
 	}
 }
 
-// prime readies a background window for its first press, as Cua Driver's
-// background click does: the window becomes key inside its own app, unraised,
-// then one off-screen press at (-1,-1) passes Chromium's user-activation gate
-// without touching the page.
+// prime readies a background window for its first press: the window becomes
+// key inside its own app, unraised, then one off-screen press at (-1,-1)
+// (Cua Driver's primer) passes Chromium's user-activation gate without
+// touching the page.
 func (b *darwinInput) prime() {
 	if b.primed {
 		return
 	}
 	b.primed = true
-	b.keyed = b.sl.keyWithoutRaise(b.window.ID)
+	b.keyed = b.keyWithoutRaise()
 	for i, kind := range []uint32{cgEventLeftMouseDown, cgEventLeftMouseUp} {
 		ev := b.cg.eventCreateMouseEvent(0, kind, cgPoint{X: -1, Y: -1}, cgMouseButtonLeft)
 		if ev == 0 {
@@ -391,10 +390,6 @@ func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 
 func (b *darwinInput) post(ev uintptr) {
 	b.cg.eventSetIntField(ev, 40, int64(b.window.PID)) // kCGEventTargetUnixProcessID
-	if b.sl.postToPid != nil {
-		b.sl.postToPid(b.window.PID, ev)
-		return
-	}
 	b.cg.eventPostToPID(b.window.PID, ev)
 }
 
