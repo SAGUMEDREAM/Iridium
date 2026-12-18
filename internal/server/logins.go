@@ -205,7 +205,8 @@ func (s *Server) appManagedLogins(info gate.EndpointInfo) bool {
 
 func (s *Server) setAppManagedLogins(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if c.byAgent() || c.script != "" || !s.manager(c) {
+	appID := r.PathValue("id")
+	if c.byAgent() || c.script != "" || (!s.manager(c) && !s.ownBot(c, appID)) {
 		s.forbid(w, r, errManageApps)
 		return
 	}
@@ -221,11 +222,11 @@ func (s *Server) setAppManagedLogins(w http.ResponseWriter, r *http.Request) {
 	}
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
-	if !s.manager(c) {
+	if !s.manager(c) && !s.ownBot(c, appID) {
 		s.forbid(w, r, errManageApps)
 		return
 	}
-	info, ok := s.appRef(r.PathValue("id"))
+	info, ok := s.appRef(appID)
 	if !ok || !s.appMayManageLogins(info) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app")
 		return

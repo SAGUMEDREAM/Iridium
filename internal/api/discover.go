@@ -152,13 +152,15 @@ type ActorList struct {
 
 // ActorInfo describes one bot login, script, or cron trigger without secrets or script source.
 type ActorInfo struct {
-	Who     string  `json:"who"`
-	Name    string  `json:"name"`
-	App     string  `json:"app,omitempty"`
-	Channel string  `json:"channel,omitempty"`
-	Cron    string  `json:"cron,omitempty"`
-	Enabled bool    `json:"enabled"`
-	Admin   bool    `json:"admin,omitempty"`
-	All     bool    `json:"all,omitempty"`
-	Guilds  []int64 `json:"guilds,omitempty"`
+	Who     string     `json:"who"`
+	Name    string     `json:"name"`
+	App     string     `json:"app,omitempty"`
+	Channel string     `json:"channel,omitempty"`
+	Cron    string     `json:"cron,omitempty"`
+	Enabled bool       `json:"enabled"`
+	Admin   bool       `json:"admin,omitempty"`
+	All     bool       `json:"all,omitempty"`
+	Guilds  []int64    `json:"guilds,omitempty"`
+	Owner   *RunHolder `json:"owner,omitempty"`
+	RunAs   *RunHolder `json:"runAs,omitempty"`
 }

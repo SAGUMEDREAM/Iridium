@@ -205,6 +205,7 @@ type Server struct {
 	// "scripts", up by one at each change of a script or a run of one.
 	scripts    scriptRuns
 	scriptsSeq atomic.Int64
+	botRuns    botRunTracker
 	// avatarsSeq: the state "avatars", up by one at each change of a face.
 	avatarsSeq atomic.Int64
 	// faceSeen: the version of each session's face as last looked at (faceFollows); faceMu guards it.

@@ -21,7 +21,7 @@ import { showSecret } from "./secrets";
 import { useList } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { isMaster, useMe } from "./data";
-import { Avatar, Switch, TerminalIcon, titleOf } from "./ui";
+import { AGENTS, agentName, Avatar, Logo, Switch, TerminalIcon, titleOf } from "./ui";
 
 export { confirmTitle, confirmName, ConfirmIcon };
 
@@ -37,7 +37,130 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
   if (c.kind === "login_join") return <AppNeedCard c={c} />;
   if (c.kind === "invite") return <InviteNeedCard c={c} at={here} />;
   if (c.kind === "link_bind") return <BindNeedCard c={c} />;
+  if (c.kind === "link_access") return <LinkAccessNeedCard c={c} />;
+  if (c.kind === "link_offer") return <LinkOfferNeedCard c={c} />;
   return null;
+}
+
+function LinkAccessNeedCard({ c }: { c: Need }) {
+  const ask = c.linkAccess;
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  if (!ask) return null;
+  const answer = async (allow: boolean) => {
+    setBusy(allow ? "allow" : "deny");
+    try {
+      const r = await api.answerConfirm(c.id, allow);
+      setLeaving(true);
+      if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
+      else {
+        toast(allow ? t("toast.allowed") : t("toast.denied"));
+        void qc.invalidateQueries({ queryKey: ["apps"] });
+      }
+    } catch (e) {
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const title = t("need.linkAccess");
+  const kinds = (ask.harness ?? []).includes("*") ? [...AGENTS] : (ask.harness ?? []).filter((k): k is (typeof AGENTS)[number] => AGENTS.includes(k as (typeof AGENTS)[number]));
+  return (
+    <CardFrame label={title} leaving={leaving}>
+      <CardHead
+        icon={<ConfirmIcon c={c} size={16} />}
+        title={`${ask.whoName || c.name || ask.who}${ask.node ? ` · ${ask.node}` : ""}`}
+        tag={title}
+        keys={
+          <>
+            <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
+              {t("ask.deny")}
+            </SecondKey>
+            <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
+              {t("confirm.allow")}
+            </MainKey>
+          </>
+        }
+        extra={
+          <div className="flex flex-col gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ask.admin && <span className="g-tag rounded-full px-2.5 py-0.5 text-xs font-medium text-ink">{t("members.adminTag")}</span>}
+              {kinds.map((k) => (
+                <span key={k} className="g-tag inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs text-ink">
+                  <Logo agent={k} size={13} />
+                  {agentName(k)}
+                </span>
+              ))}
+              {ask.groups && <span className="g-tag rounded-full px-2.5 py-0.5 text-xs text-ink">{t("members.allGroups")}</span>}
+            </div>
+            {ask.note && <p className="m-0 text-xs text-ink-2">{ask.note}</p>}
+          </div>
+        }
+      />
+    </CardFrame>
+  );
+}
+
+function LinkOfferNeedCard({ c }: { c: Need }) {
+  const offer = c.linkOffer;
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  if (!offer) return null;
+  const answer = async (allow: boolean) => {
+    setBusy(allow ? "allow" : "deny");
+    try {
+      const r = await api.answerConfirm(c.id, allow);
+      setLeaving(true);
+      if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
+      else {
+        toast(allow ? t("toast.allowed") : t("toast.denied"));
+        void qc.invalidateQueries({ queryKey: ["apps"] });
+      }
+    } catch (e) {
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const title = t("need.linkOffer");
+  const kinds = (offer.harness ?? []).includes("*") ? [...AGENTS] : (offer.harness ?? []).filter((k): k is (typeof AGENTS)[number] => AGENTS.includes(k as (typeof AGENTS)[number]));
+  return (
+    <CardFrame label={title} leaving={leaving}>
+      <CardHead
+        icon={<ConfirmIcon c={c} size={16} />}
+        title={offer.node || c.name || offer.peer}
+        tag={title}
+        summary={offer.whoName || undefined}
+        keys={
+          <>
+            <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
+              {t("ask.deny")}
+            </SecondKey>
+            <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
+              {t("confirm.allow")}
+            </MainKey>
+          </>
+        }
+        extra={
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            {kinds.map((k) => (
+              <span key={k} className="g-tag inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs text-ink">
+                <Logo agent={k} size={13} />
+                {agentName(k)}
+              </span>
+            ))}
+            {offer.all ? (
+              <span className="g-tag rounded-full px-2.5 py-0.5 text-xs text-ink">{t("members.allGroups")}</span>
+            ) : offer.groups?.length ? (
+              <span className="g-tag rounded-full px-2.5 py-0.5 text-xs text-ink">{t("members.groupCount", { n: offer.groups.length })}</span>
+            ) : null}
+          </div>
+        }
+      />
+    </CardFrame>
+  );
 }
 
 /** A tier as the server names it (access.Tier), as the page writes it. */

@@ -52,7 +52,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/nodes/{node}/avatar", s.nodeAvatarGet)                // linknode.go
 	mux.HandleFunc("POST /v1/internal/nodes/{node}/guilds/{guild}/decline", s.nodeDecline) // linknode.go
 	s.passkeyRoutes(mux)
-	mux.HandleFunc("DELETE /v1/internal/apps/{id}", s.approverOr(s.owns("id"), s.revoke))
+	mux.HandleFunc("DELETE /v1/internal/apps/{id}", s.approverOr(s.ownsApp("id"), s.revoke))
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}/logins/{login}", s.admin(s.removeLogin))
 	mux.HandleFunc("PUT /v1/internal/apps/{id}/managed-logins", s.setAppManagedLogins)
 	// The face of another app's login (this node's are the gate's: PUT apps/{id}/profile): a non-guest
@@ -379,6 +379,10 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		}
 		if a.Type == linkAppType && (c.Web() || c.Host()) {
 			s.receivedView(c, &a)
+			a.PendingAsk = s.pendingLinkAskOf(c, a.ID)
+			if manages {
+				a.PendingOffer = s.pendingLinkOfferOf(a.ID)
+			}
 		}
 		visible = append(visible, a)
 	}
@@ -457,19 +461,24 @@ func (s *Server) allApps() (api.Apps, error) {
 				app.Type = api.TypeComputer
 			}
 		}
-		// Whose computer it is (its Master), and whom its roster shares it with.
-		if o, ok := s.gate().Endpoint(e.Owner); ok && e.Owner != "" && o.Kind == gate.KindPanel && app.Type == api.TypeComputer {
+		// Whose computer or Bot it is, and whom a computer's roster shares it with.
+		if o, ok := s.gate().Endpoint(e.Owner); ok && e.Owner != "" && o.Kind == gate.KindPanel && (app.Type == api.TypeComputer || s.appMayManageLogins(e)) {
 			app.Owner = &api.AppOwner{ID: o.ID, Name: o.Name}
-			grants, err := s.st.AccessList(e.ID)
-			if err != nil {
-				return api.Apps{}, err
-			}
-			for who := range grants.Users {
-				if login, ok := strings.CutPrefix(who, s.self+"/"); ok {
-					app.Users = append(app.Users, login)
+			if app.Type == api.TypeComputer {
+				grants, err := s.st.AccessList(e.ID)
+				if err != nil {
+					return api.Apps{}, err
 				}
+				for who := range grants.Users {
+					if login, ok := strings.CutPrefix(who, s.self+"/"); ok {
+						app.Users = append(app.Users, login)
+					}
+				}
+				slices.Sort(app.Users)
 			}
-			slices.Sort(app.Users)
+		}
+		if s.appMayManageLogins(e) {
+			app.RunAs = s.botRunAsOf(e.ID)
 		}
 		if app.Type == linkAppType {
 			// Reached as the links say (nodeOnline: their connection, whichever side dialed it), not by
@@ -592,7 +601,8 @@ func publicApps(in api.Apps, self string) api.Apps {
 	for _, a := range in.Apps {
 		out.Apps = append(out.Apps, api.App{ID: a.ID, Name: a.Name, Type: a.Type, Avatar: a.Avatar, Host: a.Host, Web: a.Web,
 			Online: a.Online, Connections: a.Connections, LastSeenAt: a.LastSeenAt, Device: a.Device, Computer: a.Computer, Owner: a.Owner, Users: a.Users,
-			Version: a.Version, Old: a.Old, Received: a.Received, LinkGrant: a.LinkGrant})
+			ManagedLogins: a.ManagedLogins, RunAs: a.RunAs,
+			Version: a.Version, Old: a.Old, Received: a.Received, LinkGrant: a.LinkGrant, PendingAsk: a.PendingAsk, PendingOffer: a.PendingOffer})
 	}
 	for _, l := range in.Logins {
 		if l.ApprovedAt == 0 && l.App != self {
@@ -890,6 +900,14 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if strings.HasPrefix(id, "bind:") {
 		s.answerBind(w, r, c, id, a.Allow) // binds.go
+		return
+	}
+	if strings.HasPrefix(id, "link_access:") {
+		s.answerLinkAccess(w, r, c, id, a.Allow) // linkasks.go
+		return
+	}
+	if strings.HasPrefix(id, "link_offer:") {
+		s.answerLinkOffer(w, r, c, id, a.Allow) // linkasks.go
 		return
 	}
 	// Credential writes share the same lock as roster changes. Recheck

@@ -12,7 +12,7 @@ import { Block, PartLabel } from "./rows";
 
 export const actorsQ = (node?: string) => ({
   queryKey: ["actors", node ?? ""] as const,
-  queryFn: (): Promise<ActorList | null> => (node ? api.actors(node).catch(() => null) : api.actors()),
+  queryFn: (): Promise<ActorList | null> => api.actors(node).catch(() => null),
   staleTime: 10_000,
   retry: false,
   meta: { inside: true },

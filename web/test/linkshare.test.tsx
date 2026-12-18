@@ -60,16 +60,38 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("a Link's 共享", () => {
-  test("none shared at first: the groups flat as chips, 全部 first, every group unpicked; pressed, sent at once", async () => {
-    const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, all: false, groups: [1] });
-    const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={[]} />);
-    expect(chips(el).map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([[t("members.all"), "false"], ["proj", "false"], ["side", "false"]]);
-    await click(chipOf(el, "proj"));
-    expect(patch).toHaveBeenLastCalledWith("l1", { all: false, groups: [1] });
-    expect(chipOf(el, "proj")!.getAttribute("aria-checked")).toBe("true");
-    await click(chipOf(el, t("members.all")));
-    expect(patch).toHaveBeenLastCalledWith("l1", { all: true, groups: [] });
+const PEER_LOGINS = [
+  { id: "alice", app: "ir_bee", name: "Alice", online: true, approvedAt: 1 },
+  { id: "bob", app: "ir_bee", name: "Bob", online: false, approvedAt: 1 },
+] as never[];
+
+describe("a Link's per-person sharing & batch set (Plan 1, #1022)", () => {
+  test("no ceiling/default rule cards; per-person group chips write at once, and header 批量设置 writes every peer member", async () => {
+    const setAccess = vi.spyOn(api, "setAccess").mockImplementation(async (_m, who, g) => ({ who, admin: !!g.admin, bash: !!g.admin, ...g }));
+    const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={PEER_LOGINS} />);
+    expect(el.textContent).not.toContain(t("members.openScope"));
+    expect(el.textContent).not.toContain(t("members.defaultAccess"));
+    expect(el.querySelector('[data-member="scope"]')).toBeNull();
+    expect(el.querySelector('[data-member="ir_bee/*"]')).toBeNull();
+
+    // Unfold Alice's card -> all groups start unpicked.
+    const aliceCard = el.querySelector<HTMLElement>('[data-member="ir_bee/alice"]')!;
+    await click(aliceCard.querySelector('[role="button"]'));
+    expect(chips(aliceCard).map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([[t("members.all"), "false"], ["proj", "false"], ["side", "false"]]);
+    await click(chipOf(aliceCard, "proj"));
+    expect(setAccess).toHaveBeenLastCalledWith("link:l1", "ir_bee/alice", expect.objectContaining({ all: false, guilds: [1] }));
+    expect(chipOf(aliceCard, "proj")!.getAttribute("aria-checked")).toBe("true");
+    await click(chipOf(aliceCard, t("members.all")));
+    expect(setAccess).toHaveBeenLastCalledWith("link:l1", "ir_bee/alice", expect.objectContaining({ all: true, guilds: [] }));
+
+    // Header 批量设置 applies chosen rights to both Alice and Bob.
+    await click(keyOf(el, t("members.batchSet")));
+    const batchPanel = el.querySelector<HTMLElement>("[data-batch-panel]")!;
+    expect(batchPanel).not.toBeNull();
+    await click(chipOf(batchPanel, "side"));
+    await click(keyOf(batchPanel, t("members.batchApply", { n: 2 })));
+    expect(setAccess).toHaveBeenCalledWith("link:l1", "ir_bee/alice", expect.objectContaining({ all: false, guilds: [2] }));
+    expect(setAccess).toHaveBeenCalledWith("link:l1", "ir_bee/bob", expect.objectContaining({ all: false, guilds: [2] }));
   });
 
   test("group chips show custom group avatar and folder colour tags via FolderMark", async () => {
@@ -80,9 +102,11 @@ describe("a Link's 共享", () => {
       ],
       folders: [{ path: "/s", color: "blue" }],
     });
-    const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={[]} />);
-    const projRow = chipOf(el, "proj")!;
-    const sideRow = chipOf(el, "side")!;
+    const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={PEER_LOGINS} />);
+    const aliceCard = el.querySelector<HTMLElement>('[data-member="ir_bee/alice"]')!;
+    await click(aliceCard.querySelector('[role="button"]'));
+    const projRow = chipOf(aliceCard, "proj")!;
+    const sideRow = chipOf(aliceCard, "side")!;
     expect(projRow.querySelector<HTMLImageElement>("img")?.getAttribute("src")).toBe("/v1/internal/guilds/1/avatar?v=1");
     expect(sideRow.querySelector("img")).toBeNull();
     expect(sideRow.querySelector<HTMLElement>(".g-swap")?.style.color).toBe("var(--tag-blue)");

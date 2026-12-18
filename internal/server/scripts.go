@@ -187,7 +187,6 @@ func (s *Server) scriptAdd(w http.ResponseWriter, r *http.Request) {
 		s.fault(w, r, err)
 		return
 	}
-	s.seedActorAccess(s.scriptAccessID(ch, x.Name), c)
 	s.tellMembers(c, ch, fmt.Sprintf("添加了命令「%s」", x.Name), channel.Event{Type: "script", Name: x.Name, What: []string{"add"}})
 	s.scriptsChanged(ch)
 	x, _, _ = s.st.Script(ch, x.Name)
@@ -274,7 +273,6 @@ func (s *Server) scriptPatch(w http.ResponseWriter, r *http.Request) {
 		s.fault(w, r, err)
 		return
 	}
-	s.renameScriptAccess(ch, was.Name, x.Name)
 	text := fmt.Sprintf("修改了命令「%s」", x.Name)
 	switch {
 	case slices.Equal(what, []string{"enabled"}):
@@ -355,7 +353,7 @@ func (s *Server) scriptTry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := s.satoriUser(c)
-	run := s.runScript(x, scriptJob{trigger: "hand", text: req.Text, member: s.readerOf(c), name: who.Name, lk: s.relay.Chain.Of(ch, "")})
+	run := s.runScript(x, scriptJob{trigger: "hand", text: req.Text, member: s.readerOf(c), name: who.Name, lk: s.relay.Chain.Of(ch, ""), caller: &c})
 	reply(w, http.StatusOK, runOut(run))
 }
 
@@ -481,17 +479,20 @@ type scriptJob struct {
 	args    string
 	event   *channel.Event
 	lk      relay.Link
+	caller  *caller
 }
 
 // scriptRuns keeps one run of a script at a time, and at most one waiting behind it: the
 // latest (the ones between are dropped). links: the run each script running now goes on.
 type scriptRuns struct {
-	active map[string]map[*scriptJob]context.CancelFunc
-	mu     sync.Mutex
-	busy   map[string]bool
-	next   map[string]*scriptJob
-	links  map[string]relay.Link
-	cron   map[string]time.Time // the minute each script's cron last fired
+	active  map[string]map[*scriptJob]context.CancelFunc
+	mu      sync.Mutex
+	busy    map[string]bool
+	next    map[string]*scriptJob
+	links   map[string]relay.Link
+	running map[string]caller // scriptKey -> active caller whose permissions this run uses
+	woken   map[string]string // woken agent sessionID -> scriptKey
+	cron    map[string]time.Time // the minute each script's cron last fired
 }
 
 func scriptKey(ch, name string) string { return ch + "\x00" + strings.ToLower(name) }
@@ -560,17 +561,29 @@ func (s *Server) runScript(x store.Script, j scriptJob) store.ScriptRun {
 		run.Code, run.Err = -1, errScriptAway.Error()
 		return keep()
 	}
+	holder := s.scriptJobCaller(x, j)
+	if !s.mayRunHostScript(holder) {
+		run.Code, run.Err = -1, "no host shell permission"
+		return keep()
+	}
 	k := scriptKey(x.Channel, x.Name)
 	s.scripts.mu.Lock()
 	if s.scripts.links == nil {
 		s.scripts.links = map[string]relay.Link{}
 	}
+	if s.scripts.running == nil {
+		s.scripts.running = map[string]caller{}
+	}
 	s.scripts.links[k] = j.lk
+	s.scripts.running[k] = holder
 	s.scripts.mu.Unlock()
+	s.scriptsChanged(x.Channel)
 	defer func() {
 		s.scripts.mu.Lock()
 		delete(s.scripts.links, k)
+		delete(s.scripts.running, k)
 		s.scripts.mu.Unlock()
+		s.scriptsChanged(x.Channel)
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), ScriptTimeout)
 	s.scripts.mu.Lock()
@@ -712,15 +725,22 @@ func (s *Server) scriptSay(x store.Script, text string, lk relay.Link, quote int
 		before, _, _, _ := s.relay.Wakes(cause.text, deliver.From{Member: cause.member, Session: s.sessionOfMember(cause.member)}, relay.Link{}, list)
 		wake = slices.DeleteFunc(wake, func(t string) bool { return slices.Contains(before, t) })
 	}
-	c, _ := s.scriptActorCaller(x)
+	c := s.activeScriptCaller(x)
 	o := c.Identity
 	from := session.From(api.SystemID, x.Name)
+	k := scriptKey(x.Channel, x.Name)
 	for _, t := range wake {
 		if _, err := s.using(c, t); err != nil {
 			nick := s.ch.Shown(t)
 			s.sat.Happened(ch, satori.User{}, fmt.Sprintf("未送达 #%d → @%s：命令「%s」无权叫起它", seq, nick, x.Name), lk.Origin, &channel.Event{Type: "undelivered", Seq: seq, Nick: nick})
 			continue
 		}
+		s.scripts.mu.Lock()
+		if s.scripts.woken == nil {
+			s.scripts.woken = map[string]string{}
+		}
+		s.scripts.woken[t] = k
+		s.scripts.mu.Unlock()
 		go func(t string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()

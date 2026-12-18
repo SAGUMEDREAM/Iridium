@@ -7,7 +7,7 @@ import type { Me, MemberCard, Role } from "../src/api/types.gen";
 import { PersonCard } from "../src/chat/channel/person";
 import { t } from "../src/i18n";
 import { HostRoster, linkAccessQ } from "../src/machineroster";
-import { SettingsWindow } from "../src/manage";
+import { LoginDetail, SettingsWindow } from "../src/manage";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
 import { setCarried } from "../src/store";
@@ -129,36 +129,33 @@ test("Settings members' cards apply at once, and LoginDetail's tier menu never t
     ],
   });
   const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/rin", admin: true, bash: true, all: true });
+  const revokeAccess = vi.spyOn(api, "revokeAccess").mockResolvedValue({ ok: true });
   const setMaster = vi.spyOn(api, "setMaster").mockResolvedValue({ ok: true });
 
   const el = await draw(<SettingsWindow fullPage tab="members" theme="auto" setTheme={() => {}} />);
 
-  // 本机: a card a member (members.tsx); the Master's crowned and fixed; another's 管理成员 applies at once.
+  // Drill from 成员 overview into 本机: Master crowned and fixed; unconfigured sora starts at empty Harness, 设为管理员 applies at once.
+  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:local"]')!.click());
   const card = (who: string) => el.querySelector<HTMLElement>(`[data-member="${who}"]`)!;
+  await act(async () => card("home/k1").querySelector<HTMLElement>('[role="button"]')!.click());
   expect(card("home/k1").querySelectorAll('[role="switch"]:not([disabled])').length).toBe(0);
   await act(async () => card("home/u1").querySelector<HTMLElement>('[role="button"]')!.click());
   await act(async () => card("home/u1").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
-  expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, all: false, guilds: [], harness: ["*"], shareLink: false });
+  expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, all: false, guilds: [], harness: [], shareLink: true });
 
-  // The Otae Link's page: its 全部账号 first; rin, with no row, has the default; a group taken from it is its own row.
-  const otaeNav = el.querySelector<HTMLElement>('[data-flip="settings:m:lk1"]')!;
-  await act(async () => otaeNav.click());
-  expect(el.textContent).toContain(t("members.everyone", { node: "Otae" }));
+  // Return to 成员 overview -> Otae Link's page: pure per-person cards (no 全部账号 rule card), retiring legacy peer/* on edit.
+  await act(async () => el.querySelector<HTMLElement>('[data-flip="settings:members"]')!.click());
+  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:lk1"]')!.click());
   expect(el.textContent).toContain("otae");
-  expect(card("peer/rin").textContent).toContain(t("members.default"));
   expect(el.textContent).not.toContain("·");
   await act(async () => card("peer/rin").querySelector<HTMLElement>('[role="button"]')!.click());
   await act(async () => card("peer/rin").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
-  expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, all: true, guilds: [], harness: ["*"], shareLink: false });
+  expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "peer/*");
+  expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, all: true, guilds: [], harness: [], shareLink: false });
 
-  // Switch back to 本机 and open sora's LoginDetail (its card's 账号详情), where ownership is also outside the tier menu.
-  await act(async () => el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!.click());
-  const soraCard = el.querySelector<HTMLElement>('[data-member="home/u1"]')!;
-  if (soraCard.querySelector('[aria-expanded="false"]')) await act(async () => soraCard.querySelector<HTMLElement>('[role="button"]')!.click());
-  const soraRow = [...soraCard.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("members.detail")))!;
-  await act(async () => soraRow.click());
-
-  const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes(t("access.user")))!;
+  // LoginDetail's tier menu never offers Master ownership transfer.
+  const detailEl = await draw(<LoginDetail l={{ id: "u1", app: "home", name: "sora", admin: false, bash: false, all: true, online: true, approvedAt: 1 } as never} />);
+  const detailTierBtn = [...detailEl.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes(t("access.user")))!;
   await act(async () => detailTierBtn.click());
   const tiers = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')];
   expect(tiers.some((b) => b.textContent?.includes(t("access.admin")))).toBe(true);
@@ -218,13 +215,9 @@ for (const pointerType of ["mouse", "touch"] as const) {
       expect(menuOpen()).toBe(false);
     };
 
-    const el = await draw(<SettingsWindow fullPage tab="members" theme="auto" setTheme={() => {}} />);
+    const el = await draw(<LoginDetail l={{ id: "u1", app: "home", name: "sora", admin: false, bash: false, all: true, online: true, approvedAt: 1 } as never} />);
 
-    // 3. LoginDetail's LoginAccess Field (from sora's card, 账号详情) toggles cleanly.
-    const soraCard = el.querySelector<HTMLElement>('[data-member="home/u1"]')!;
-    await act(async () => soraCard.querySelector<HTMLElement>('[role="button"]')!.click());
-    const soraRow = [...soraCard.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("members.detail")))!;
-    await act(async () => soraRow.click());
+    // 3. LoginDetail's LoginAccess Field toggles cleanly.
     const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes(t("access.user")))!;
     await assertToggle(detailTierBtn);
 

@@ -105,6 +105,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/link/access":                       {},
 	"GET internal/link/github":                       {},                                              // bare Link token, single-hop lookup
 	"POST internal/link/binds":                       {who: "LKR"},              // another Iridium's own: of its logins
+	"POST internal/link/asks":                        {who: "LKR"},              // another Iridium's own: permission asks and reverse offers
 	"POST internal/binds":                            {who: "HMSGN"},           // a person of this node
 	"DELETE internal/binds":                          {who: "HMSGN", nf: true}, // no pair: 404
 	"PUT internal/binds/looks":                       {who: "HMSGN", nf: true}, // no pair: 404
@@ -336,6 +337,10 @@ var accessTable = map[string]accessRow{
 	"GET internal/face":                                 {who: "HMSGNAPLKR", nf: true},
 	"GET internal/nodes/{node}/avatar":                  {who: "HMSLKR", nf: true}, // no such node: a 422 of its own; another Iridium's person too: a face of a node this one links, its + of a channel here lists it (rule one)
 	"POST internal/nodes/{node}/guilds/{guild}/decline": {who: "HMS", nf: true},    // no such node: a 422 of its own
+	"POST internal/nodes/{node}/ask-access":             {who: "HMSGN", nf: true},  // no such node: a 422 of its own
+	"DELETE internal/nodes/{node}/ask-access":           {who: "HMSGN", nf: true},  // no such node: a 422 of its own
+	"POST internal/nodes/{node}/offer-link":             {who: "HMS", nf: true},    // no such node: a 422 of its own
+	"DELETE internal/nodes/{node}/offer-link":           {who: "HMS", nf: true},    // no such node: a 422 of its own
 	"PUT internal/face":                                 {who: "HMS"},
 	"DELETE internal/face":                              {who: "HMS"},
 	"PUT internal/name":                                 {who: "HMS", body: `{"name":"x"}`, skip: true}, // renames the node: the table's own name for it changed

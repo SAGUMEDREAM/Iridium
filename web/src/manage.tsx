@@ -7,12 +7,15 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
+  Bot,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   Cpu,
   Database,
+  FileCode2,
   HardDrive,
   Inbox,
   KeyRound,
@@ -22,10 +25,10 @@ import {
   MonitorSmartphone,
   Palette,
   PencilLine,
-  Plug,
   Plus,
   RefreshCw,
   Server,
+  ShieldCheck,
   Trash2,
   type LucideIcon,
   Users,
@@ -40,7 +43,7 @@ import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, 
 import { setFrame, useFrame } from "./frame";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
-import type { Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, MachineMember, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
+import type { ActorInfo, ActorList, Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, MachineMember, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
@@ -67,7 +70,6 @@ import { ProgramRow, programNewer, programSource, usePrograms } from "./programr
 import type { Program } from "./programs";
 import { planName, useQuota } from "./quota";
 import { StorageRows, storageQ } from "./storage";
-import { BotSettings, botWorkAhead } from "./botwork";
 import { ahead, useAhead } from "./prefetch";
 import { openHome, type SettingsTab } from "./route";
 import { rolePeers, rolesBoardAhead, useRoles } from "./roles";
@@ -79,9 +81,9 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
-import { actorsQ, PeerActors } from "./actors";
-import { ActorMembers, FoldCard, KindChip, LinkMembers, LocalMembers, rowOf, Summary } from "./members";
+import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
+import { actorsQ } from "./actors";
+import { Chips, FoldCard, KindChip, LinkMembers, LocalMembers, offeredKinds, rowOf, RunPill, Summary } from "./members";
 import { ComputerFace } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -192,6 +194,8 @@ export function SettingsWindow({
   const kinds = useAgents().data ?? [];
   const held = useSecret()?.at === NEED_HERE;
   const installHow = useInstall();
+  const actorsData = useQuery({ ...actorsQ(), enabled: manages }).data;
+  const scriptsCount = (actorsData?.scripts?.length ?? 0) + (actorsData?.crons?.length ?? 0);
 
   const hasAll = canUseAll(me);
   const seesRoles = hasAll || (me?.guilds?.length ?? 0) > 0;
@@ -202,27 +206,29 @@ export function SettingsWindow({
     linkOrder,
     (l) => l.app || l.id,
   );
+  const rawBoundPeers: { peer: App; url?: string }[] = [];
+  const seenBound = new Set<string>();
+  for (const l of data?.links ?? []) {
+    const p = peerOf(l, allApps);
+    if (p && !l.pairing && !seenBound.has(p.id)) {
+      seenBound.add(p.id);
+      rawBoundPeers.push({ peer: p, url: l.url });
+    }
+  }
+  for (const a of allApps) {
+    if (a.type === "iridium" && !seenBound.has(a.id)) {
+      seenBound.add(a.id);
+      rawBoundPeers.push({ peer: a });
+    }
+  }
+  const boundPeers = orderByLink(rawBoundPeers, linkOrder, (x) => x.peer.id).map(({ peer, url }) => ({
+    peer,
+    people: appLogins(peer.id),
+    ...(url ? { url } : {}),
+  }));
+
   const hasLocalDesktopServer = !!(appState && (appState.hasLocal || appState.servers.some((s) => s.local)));
   const seesIr = manages || bash || hasLocalDesktopServer;
-  const seesMembersGroup = manages || bash;
-  const firstHarnessKey = (kinds.find((x) => !x.missing) ?? kinds[0]) ? "h:" + (kinds.find((x) => !x.missing) ?? kinds[0])!.agent : "";
-
-  const tops: string[] = ["me", "looks", "fun", "cache", "guide", "app"];
-  if (seesIr) tops.push("ir");
-  if (bash) tops.push("storage");
-  if (seesRoles) {
-    tops.push("r:local", ...rolePeerList.map((p) => "r:" + p.id));
-  }
-  if (bash) tops.push(...kinds.map((x) => "h:" + x.agent));
-  if (manages) {
-    tops.push("m:local", ...pairedLinks.map((l) => "m:" + l.id));
-  }
-  if (bash || manages) {
-    tops.push("m:bot");
-    if (needs.length || held) tops.push("requests");
-  }
-  if (seesSecrets) tops.push("secrets");
-  if (me) tops.push("computers");
 
   // Merge outgoing and incoming Links for the same peer node into a single entry showing the peer's
   // circular PeerFace avatar, name, and a bottom-right corner badge for one-way links.
@@ -235,7 +241,7 @@ export function SettingsWindow({
     if (inOn) return { dir: "in", tip: t("link.dirIn", { name }) };
     return { dir: "none" };
   };
-  const rawLinkRows: { key: string; peerId: string; name: string; avatar?: string; online?: boolean; dir: LinkDir; tip?: string; prefetch?: () => void }[] = [];
+  const rawLinkRows: LinkRowEntry[] = [];
   for (const l of links) {
     const p = peerOf(l, allApps);
     const { dir, tip } = linkDir(l, p);
@@ -247,13 +253,9 @@ export function SettingsWindow({
       online: l.on !== false && (!!l.connected || !!p?.online),
       dir,
       tip,
-      prefetch:
-        (l.app && !l.pairing) || (p && p.online && manages)
-          ? () => {
-              if (l.app && !l.pairing) void qc.prefetchQuery(linkAccessQ(l.id));
-              if (p && p.online && manages) void qc.prefetchQuery(actorsQ(p.id));
-            }
-          : undefined,
+      link: l,
+      peer: p,
+      prefetch: l.app && !l.pairing ? () => void qc.prefetchQuery(linkAccessQ(l.id)) : undefined,
     });
   }
   for (const a of incomingPeers) {
@@ -266,73 +268,72 @@ export function SettingsWindow({
       online: !!a.online,
       dir,
       tip,
-      prefetch: a.online && manages ? () => void qc.prefetchQuery(actorsQ(a.id)) : undefined,
+      peer: a,
     });
   }
   const linkRows = orderByLink(rawLinkRows, linkOrder, (r) => r.peerId);
-  const linkListRef = useRef<HTMLDivElement>(null);
-  const linkMoves = useMoves(linkListRef);
-  const linkRowOrder = linkRows.map((r) => r.peerId).join(",");
   const canReorderLinks = bash && linkRows.length > 1;
-  const reorderLink = (fromId: string, toId: string, edge: Edge) => {
-    if (!canReorderLinks || fromId === toId) return;
-    const shown = linkRows.map((r) => r.peerId);
-    const next = placeLink(linkOrder ?? [], shown, fromId, toId, edge);
-    linkMoves(next.join(","));
-    void saveLinkOrder(qc, next);
-  };
-  linkMoves(linkRowOrder);
+  const showLinks = linkRows.length > 0 || bash;
 
-  tops.push(...linkRows.map((m) => m.key));
-  if (bash) tops.push(NEW_LINK);
-  const resolveTarget = (x: string): string => {
-    if (x === "roles") return seesRoles ? "r:local" : "";
-    if (x === "members") return manages ? "m:local" : bash ? "m:bot" : "";
-    if (x === "apps") return bash || manages ? "m:bot" : "";
-    if (x === "agents") return bash && firstHarnessKey ? firstHarnessKey : "";
-    if (x === "machines" || x === "computers") return me ? "computers" : "me";
-    if (x === "links") return linkRows[0]?.key ?? (bash ? NEW_LINK : "");
-    return x;
+  const tops: string[] = ["me", "looks", "fun", "cache", "guide", "app"];
+  if (seesIr) tops.push("ir");
+  if (bash) tops.push("harness", "storage");
+  if (seesRoles) tops.push("roles");
+  if (manages) tops.push("scripts", "members");
+  if (bash || manages) {
+    tops.push("bots");
+    if (needs.length || held) tops.push("requests");
+  }
+  if (showLinks) tops.push("links");
+  if (seesSecrets) tops.push("secrets");
+  if (me) tops.push("computers");
+
+  const resolvePath = (x: string): string[] => {
+    if (x === "agents" || x === "harness") return bash ? ["harness"] : [];
+    if (x.startsWith("h:")) return bash ? ["harness", x] : [];
+    if (x === "roles") return seesRoles ? (roleShown() ? ["roles", "r:local"] : ["roles"]) : [];
+    if (x.startsWith("r:")) return seesRoles ? ["roles", x] : [];
+    if (x === "scripts") return manages ? ["scripts"] : [];
+    if (x === "members") return manages ? ["members"] : bash ? ["bots"] : [];
+    if (x === "m:local") return manages ? ["members", "m:local"] : [];
+    if (x === "m:bot" || x === "apps" || x === "bots") return bash || manages ? ["bots"] : [];
+    if (x.startsWith("m:")) return manages ? ["members", x] : [];
+    if (x === "links" || x.startsWith("k:")) return showLinks ? ["links"] : [];
+    if (x.startsWith("p:")) {
+      const targetApp = allApps.find((a) => a.id === x.slice(2));
+      if (targetApp?.type === "iridium") return showLinks ? ["links"] : [];
+      return bash || manages ? ["bots"] : [];
+    }
+    if (x === NEW_LINK) return bash ? ["links", NEW_LINK] : [];
+    if (x === NEW_APP) return manages ? ["bots", NEW_APP] : [];
+    if (x === "machines" || x === "computers") return me ? ["computers"] : ["me"];
+    return tops.includes(x) ? [x] : [];
   };
-  const pathOf = (x?: SettingsTab): string[] => {
-    if (!x) return [];
-    const r = resolveTarget(x);
-    return r && tops.includes(r) ? [r] : [];
-  };
+  const pathOf = (x?: SettingsTab): string[] => (x ? resolvePath(x) : []);
   const [path, setPath] = useState<string[] | null>(() => desktopPath(takeAppSettingsTarget()));
+  const [focusLink, setFocusLink] = useState("");
+  const [focusBot, setFocusBot] = useState("");
   const [was, setWas] = useState(tab);
-  if (tab !== was) (setWas(tab), setPath(null));
-  const [fold, setFold] = useState<{ harness: boolean; roles: boolean; members: boolean; link: boolean; looks: boolean }>({
-    harness: tab === "agents",
-    roles: tab === "roles",
-    members: true,
-    link: true,
-    looks: true,
-  });
-  const toggleFold = (g: keyof typeof fold) => setFold((f) => ({ ...f, [g]: !f[g] }));
-  const ensureFoldFor = (x: string) => {
-    if (x.startsWith("h:")) setFold((f) => (f.harness ? f : { ...f, harness: true }));
-    else if (x.startsWith("r:")) setFold((f) => (f.roles ? f : { ...f, roles: true }));
-    else if (x.startsWith("m:")) setFold((f) => (f.members ? f : { ...f, members: true }));
-    else if (x.startsWith("k:") || x.startsWith("p:") || x === NEW_LINK) setFold((f) => (f.link ? f : { ...f, link: true }));
-    else if (x === "looks" || x === "fun") setFold((f) => (f.looks ? f : { ...f, looks: true }));
-  };
+  if (tab !== was) {
+    setWas(tab);
+    setPath(null);
+    setFocusLink("");
+    setFocusBot("");
+  }
   useEffect(
     () =>
       onAppSettingsOpen((intent) => {
         // Consume the pending target so a remount does not replay it.
         takeAppSettingsTarget();
         setBack(false);
+        setFocusLink("");
+        setFocusBot("");
         const target = desktopPath(intent);
         if (target) {
-          ensureFoldFor(target[0] ?? "");
           setPath(target);
         } else if (intent.tab) {
-          const r = resolveTarget(intent.tab);
-          if (r) {
-            ensureFoldFor(r);
-            setPath([r]);
-          }
+          const r = resolvePath(intent.tab);
+          if (r.length) setPath(r);
         }
         setWas(intent.tab as SettingsTab);
       }),
@@ -342,8 +343,7 @@ export function SettingsWindow({
     () =>
       onRolesOpen(() => {
         setBack(false);
-        setFold((f) => (f.roles ? f : { ...f, roles: true }));
-        setPath(["r:local"]);
+        setPath(["roles", "r:local"]);
       }),
     [],
   );
@@ -370,13 +370,9 @@ export function SettingsWindow({
         ? manages
           ? "local"
           : undefined
-        : id === "bot"
-          ? bash || manages
-            ? "bot"
-            : undefined
-          : manages
-            ? pairedLinks.find((l) => l.id === id)
-            : undefined
+        : manages
+          ? pairedLinks.find((l) => l.id === id)
+          : undefined
       : undefined;
   // A credential's page stays while the credentials are still being read.
   if (
@@ -402,37 +398,46 @@ export function SettingsWindow({
     } else if (!wide) {
       setPath([]);
     } else {
-      // Never fall back to "me" after deleting a top-level Link (avoids landing on SignOut).
-      const nextLink = linkRows.find((r) => r.key !== NEW_LINK && r.key !== cur)?.key;
-      const fallback = k === "k" || k === "p" ? (nextLink ?? "looks") : k === "m" ? (manages ? "m:local" : "looks") : "looks";
-      setPath([fallback]);
+      setPath(["looks"]);
     }
   } else if (path?.length && me && !tops.includes(path[0])) setPath([]);
 
   const [back, setBack] = useState(false);
   const pick = (raw: string) => {
-    const x = resolveTarget(raw);
-    if (!x) return;
-    if (x.startsWith("r:") || cur.startsWith("r:")) showRole("");
-    ensureFoldFor(x);
+    if (raw === "roles" || raw.startsWith("r:") || cur.startsWith("r:")) showRole("");
+    const next = resolvePath(raw);
+    if (!next.length) return;
+    if (raw.startsWith("k:")) setFocusLink(raw);
+    else if (raw.startsWith("p:")) {
+      const targetApp = allApps.find((a) => a.id === raw.slice(2));
+      if (targetApp?.type === "iridium") setFocusLink(raw);
+      else setFocusBot(raw.slice(2));
+    } else {
+      setFocusLink("");
+      setFocusBot("");
+    }
     setBack(false);
-    setPath([x]);
+    setPath(next);
   };
   const open = (x: string) => (setBack(false), setPath([...at, x]));
-  const made = (x?: string) => (setBack(false), setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1)));
+  const made = (x?: string) => {
+    setBack(false);
+    if (x?.startsWith("k:")) {
+      setFocusLink(x);
+      setPath(["links"]);
+    } else if (x?.startsWith("p:")) {
+      setFocusBot(x.slice(2));
+      setPath(["bots"]);
+    } else {
+      setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1));
+    }
+  };
   const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
   const installedKinds = kinds.filter((x) => !x.missing);
   const remoteComputers = computers.filter((a) => !a.host);
   const n = (v: number) => (v ? String(v) : undefined);
 
-  const row = (
-    x: string,
-    iconEl: ReactNode,
-    label: string,
-    end?: ReactNode,
-    more?: () => void,
-    opts?: { child?: boolean; faint?: boolean },
-  ) => {
+  const row = (x: string, iconEl: ReactNode, label: string, end?: ReactNode, more?: () => void) => {
     const selected = lit === x;
     return (
       <NavRow
@@ -441,8 +446,6 @@ export function SettingsWindow({
         icon={iconEl}
         label={label}
         aria={label}
-        child={opts?.child}
-        faint={opts?.faint}
         end={
           end && (
             <span className="flex shrink-0 items-center gap-1 pr-0.5 text-xs text-ink-3 tabular-nums">
@@ -457,232 +460,75 @@ export function SettingsWindow({
     );
   };
 
-  /** Pure expand/collapse group row aligned with main sidebar groups (kumo #772: no mixed "view all" page). */
-  const foldRow = (
-    key: keyof typeof fold,
-    iconEl: ReactNode,
-    label: string,
-    hasActiveChild: boolean,
-    opts?: { end?: ReactNode; extraBtn?: ReactNode; more?: () => void },
-  ) => {
-    const open = fold[key];
-    return (
-      <NavRow
-        flip={`settings:group:${key}`}
-        icon={iconEl}
-        label={label}
-        aria={label}
-        selected={!open && hasActiveChild}
-        expanded={open}
-        onClick={() => toggleFold(key)}
-        extraBtn={opts?.extraBtn}
-        end={
-          opts?.end && (
-            <span className="flex shrink-0 items-center gap-1 pr-0.5 text-xs text-ink-3 tabular-nums">
-              {opts.end}
-            </span>
-          )
-        }
-        extra={opts?.more ? ahead(opts.more) : undefined}
-      />
-    );
-  };
-
   const icon = (I: LucideIcon, active: boolean, size = 16) => (
     <I size={size} strokeWidth={1.75} className={cn("shrink-0 transition-colors", active ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />
   );
 
-  const showLinks = linkRows.length > 0 || bash;
-  const hasFooterMe = wide && fullPage && !!onClose && !appState;
   const hasHeaderGuide = (wide && fullPage) || !wide;
-  const hasWorkGroup = bash || seesRoles;
-  const hasCollabGroup = seesMembersGroup || showLinks || !!me;
+  const hasWorkGroup = bash || seesRoles || manages;
+  const hasCollabGroup = manages || bash || showLinks || !!me;
   const hasNodeGroup = seesIr || seesSecrets || bash;
   const ownName = data?.ownName;
 
-  // Shared navigation tree: 4 balanced groups (工作台, 协作与互联, 节点, 本设备) aligned with
-  // the main sidebar's Group (15px) -> Channel (14px, 18px indent) hierarchy; expandable rows
-  // only fold/unfold their focused child pages (kumo #747, #749, #769, #772).
+  // Single-line flat navigation sidebar (kumo #971, #981, #994, #995, #1008): 4 balanced groups
+  // (工作台, 协作与互联, 节点, 本设备) with zero expandable child trees in the left rail and a
+  // single account entry at the top.
   const list = (
     <div className="flex flex-col pb-4">
-      {(!hasFooterMe || needs.length > 0 || held) && (
-        <Group first>
-          {!hasFooterMe && (
-            <button
-              type="button"
-              role="treeitem"
-              data-flip="settings:me"
-              aria-selected={lit === "me"}
-              aria-label={me?.name || t("nav.me")}
-              onClick={() => pick("me")}
-              className={cn(
-                "group relative mb-0.5 flex h-9.5 w-full cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11",
-                lit === "me" ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
-              )}
-            >
-              <Avatar src={me?.avatar} name={me?.name ?? ""} size={24} pattern={me?.id} />
-              <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{me?.name}</span>
-            </button>
+      <Group first>
+        <button
+          type="button"
+          role="treeitem"
+          data-flip="settings:me"
+          aria-selected={lit === "me"}
+          aria-label={me?.name || t("nav.me")}
+          onClick={() => pick("me")}
+          className={cn(
+            "group relative mb-0.5 flex h-9.5 w-full cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11",
+            lit === "me" ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
           )}
-          {(needs.length > 0 || held) &&
-            row(
-              "requests",
-              icon(Inbox, lit === "requests"),
-              t("manage.requests"),
-              needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
-            )}
-        </Group>
-      )}
+        >
+          <Avatar src={me?.avatar} name={me?.name ?? ""} size={24} pattern={me?.id} />
+          <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{me?.name}</span>
+        </button>
+        {(bash || manages) &&
+          (needs.length > 0 || held) &&
+          row(
+            "requests",
+            icon(Inbox, lit === "requests"),
+            t("manage.requests"),
+            needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
+          )}
+      </Group>
       {hasWorkGroup && (
-        <Group first={hasFooterMe && needs.length === 0 && !held} title={t("settings.group.work")}>
-          {bash && (
-            <div role="group" aria-label="Harness">
-              {foldRow("harness", icon(Cpu, !fold.harness && lit.startsWith("h:")), "Harness", lit.startsWith("h:"), {
-                end: n(installedKinds.length),
-              })}
-              <NavFold open={fold.harness}>
-                {kinds.map((x) =>
-                  row(
-                    `h:${x.agent}`,
-                    <span className={cn("grid place-items-center", x.missing && "opacity-50 grayscale")}>
-                      <Logo agent={x.agent} size={15} />
-                    </span>,
-                    agentName(x.agent),
-                    x.missing ? t("home.notInstalled") : undefined,
-                    undefined,
-                    { child: true, faint: !!x.missing },
-                  ),
-                )}
-              </NavFold>
-            </div>
-          )}
-          {seesRoles && (
-            <div role="group" aria-label={t("settings.roles")}>
-              {foldRow("roles", icon(VenetianMask, !fold.roles && lit.startsWith("r:")), t("settings.roles"), lit.startsWith("r:"), {
-                end: n(roles.length),
-                more: rolesBoardAhead,
-              })}
-              <NavFold open={fold.roles}>
-                {row("r:local", <ServerFace size={16} />, ownName || t("settings.local"), n(roles.length), rolesBoardAhead, { child: true })}
-                {rolePeerList.map((p) =>
-                  row(
-                    `r:${p.id}`,
-                    <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !p.online && "opacity-50 grayscale")}>
-                      <PeerFace src={p.avatar} id={p.id} name={p.name} size={16} />
-                    </span>,
-                    p.name,
-                    !p.linkGrant?.admin ? <span className="g-tag rounded-sm px-1 text-[10.5px] text-ink-3">{t("role.readOnly")}</span> : undefined,
-                    rolesBoardAhead,
-                    { child: true, faint: !p.online },
-                  ),
-                )}
-              </NavFold>
-            </div>
-          )}
+        <Group title={t("settings.group.work")}>
+          {bash && row("harness", icon(Cpu, lit === "harness"), "Harness", n(installedKinds.length))}
+          {seesRoles && row("roles", icon(VenetianMask, lit === "roles"), t("settings.roles"), n(roles.length), rolesBoardAhead)}
+          {manages && row("scripts", icon(FileCode2, lit === "scripts"), t("settings.scripts"), n(scriptsCount), () => void qc.prefetchQuery(actorsQ()))}
         </Group>
       )}
       {hasCollabGroup && (
         <Group title={t("settings.group.collab")}>
-          {seesMembersGroup && (
-            <div role="group" aria-label={t("settings.membersAndBots")}>
-              {foldRow("members", icon(Users, !fold.members && lit.startsWith("m:")), t("settings.membersAndBots"), lit.startsWith("m:"), {
-                more: () => {
-                  links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id)));
-                  if (manages) void qc.prefetchQuery(accessQ("host"));
-                  if (adminBash(me)) botWorkAhead(me!.id);
-                  if (manages) void qc.prefetchQuery(actorsQ());
-                },
-              })}
-              <NavFold open={fold.members}>
-                {manages && row("m:local", <ServerFace size={16} />, t("settings.local"), n(logins.length), () => void qc.prefetchQuery(accessQ("host")), { child: true })}
-                {row(
-                  "m:bot",
-                  icon(Plug, lit === "m:bot", 14),
-                  t("settings.botAndScripts"),
-                  n(apps.length),
-                  () => {
-                    if (adminBash(me)) botWorkAhead(me!.id);
-                    if (manages) void Promise.all([qc.prefetchQuery(actorsQ()), qc.prefetchQuery(accessQ("host"))]);
-                  },
-                  { child: true },
-                )}
-                {manages &&
-                  pairedLinks.map((l) => {
-                    const p = peerOf(l, allApps);
-                    const name = p?.name || l.name;
-                    const on = l.on !== false && (!!l.connected || !!p?.online);
-                    return row(
-                      `m:${l.id}`,
-                      <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !on && "opacity-50 grayscale")}>
-                        <PeerFace src={p?.avatar} id={p?.id || l.app || l.id} name={name} size={16} />
-                      </span>,
-                      name,
-                      on ? <span className="size-1.5 rounded-full bg-run" aria-hidden /> : undefined,
-                      () => void qc.prefetchQuery(linkAccessQ(l.id)),
-                      { child: true, faint: !on },
-                    );
-                  })}
-              </NavFold>
-            </div>
-          )}
-          {showLinks && (
-            <section aria-label="Link">
-              {foldRow("link", icon(Link2, !fold.link && (lit.startsWith("k:") || lit.startsWith("p:") || lit === NEW_LINK)), "Link", lit.startsWith("k:") || lit.startsWith("p:") || lit === NEW_LINK, {
-                end: n(linkRows.length),
-                extraBtn: (
-                  <span className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
-                    {bash && (
-                      <Tip label={t("link.add")}>
-                        <button
-                          type="button"
-                          aria-label={t("link.add")}
-                          onClick={() => pick(NEW_LINK)}
-                          className={cn(
-                            "g-press grid size-5.5 place-items-center rounded-md transition-colors hover:g-picked-in",
-                            lit === NEW_LINK ? "g-picked-in g-tint-accent" : "text-ink-3 hover:text-ink",
-                          )}
-                        >
-                          <Plus size={13} strokeWidth={2} />
-                        </button>
-                      </Tip>
-                    )}
-                    <ConceptHint compact title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => openGuideTopic("link")} />
-                  </span>
-                ),
-              })}
-              <NavFold open={fold.link}>
-                <div ref={linkListRef} className="relative flex flex-col" {...(canReorderLinks ? listDrop() : undefined)}>
-                  {canReorderLinks && <LinkDropLine list={linkListRef} />}
-                  {linkRows.map((m) => (
-                    <DraggableLinkRow
-                      key={m.key}
-                      rowKey={m.key}
-                      peerId={m.peerId}
-                      name={m.name}
-                      selected={lit === m.key}
-                      faint={!m.online || m.dir === "none"}
-                      movable={canReorderLinks}
-                      icon={
-                        m.tip ? (
-                          <Tip label={m.tip}>
-                            <span className="inline-flex shrink-0" aria-label={m.tip}>
-                              <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} online={!!m.online} selected={lit === m.key} />
-                            </span>
-                          </Tip>
-                        ) : (
-                          <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} online={!!m.online} selected={lit === m.key} />
-                        )
-                      }
-                      end={m.online ? <span className="size-1.5 rounded-full bg-run" aria-hidden /> : undefined}
-                      prefetch={m.prefetch}
-                      onSelect={() => pick(m.key)}
-                      onReorder={reorderLink}
-                    />
-                  ))}
-                </div>
-              </NavFold>
-            </section>
-          )}
+          {manages &&
+            row(
+              "members",
+              icon(Users, lit === "members"),
+              t("settings.members"),
+              n(1 + pairedLinks.length),
+              () => {
+                void qc.prefetchQuery(accessQ("host"));
+                links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id)));
+              },
+            )}
+          {(manages || bash) && row("bots", icon(Bot, lit === "bots"), t("settings.bots"), n(apps.length))}
+          {showLinks &&
+            row(
+              "links",
+              icon(Link2, lit === "links"),
+              "Link",
+              n(linkRows.length),
+              () => linkRows.forEach((m) => m.prefetch?.()),
+            )}
           {me && row("computers", icon(Monitor, lit === "computers"), t("manage.computers"), n(remoteComputers.length), joinCodeAhead)}
         </Group>
       )}
@@ -701,13 +547,8 @@ export function SettingsWindow({
         </Group>
       )}
       <Group title={t("settings.group.device")}>
-        <div role="group" aria-label={t("settings.looksAndFlavor")}>
-          {foldRow("looks", icon(Palette, !fold.looks && (lit === "looks" || lit === "fun")), t("settings.looksAndFlavor"), lit === "looks" || lit === "fun")}
-          <NavFold open={fold.looks}>
-            {row("looks", icon(Palette, lit === "looks", 14), t("settings.looks"), undefined, undefined, { child: true })}
-            {row("fun", icon(Leaf, lit === "fun", 14), t("me.fun"), undefined, undefined, { child: true })}
-          </NavFold>
-        </div>
+        {row("looks", icon(Palette, lit === "looks"), t("settings.looks"))}
+        {row("fun", icon(Leaf, lit === "fun"), t("me.fun"))}
         {row(
           "app",
           icon(MonitorSmartphone, lit === "app"),
@@ -737,7 +578,7 @@ export function SettingsWindow({
 
   const page =
     cur === "me" ? (
-      <MeDetail own={own} />
+      <MeDetail own={own} boundPeers={boundPeers} />
     ) : cur === "computers" ? (
       <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} canAdd={!!own} />
     ) : cur === "guide" ? (
@@ -758,20 +599,30 @@ export function SettingsWindow({
       )
     ) : cur === "ir" ? (
       <IrPage host={computers.find((a) => a.host)} />
+    ) : cur === "harness" ? (
+      <HarnessOverviewPage kinds={kinds} computers={all} />
     ) : harnessKind ? (
       <HarnessPage key={harnessKind.agent} kind={harnessKind} computers={all} />
+    ) : cur === "roles" ? (
+      <RolesOverviewPage ownName={ownName} rolesCount={roles.length} peers={rolePeerList} />
     ) : roleNode ? (
       <RolesNodePage key={roleNode === "local" ? "local" : roleNode.id} peer={roleNode === "local" ? undefined : roleNode} ownName={ownName} links={links} />
+    ) : cur === "scripts" ? (
+      <ScriptsPage />
     ) : cur === "requests" ? (
       <RequestsList needs={needs} />
     ) : cur === "secrets" ? (
       <SecretsList />
+    ) : cur === "members" ? (
+      <MembersOverviewPage loginsCount={logins.length} pairedLinks={pairedLinks} apps={allApps} />
     ) : memberScope === "local" ? (
-      <LocalMembersPage logins={logins} invites={invites} invite={!!me?.public} links={links} apps={allApps} appLogins={appLogins} />
-    ) : memberScope === "bot" ? (
-      <AppsList apps={apps} />
+      <LocalMembersPage logins={logins} invites={invites} invite={!!me?.public} />
     ) : memberScope ? (
       <LinkMembersPage key={memberScope.id} l={memberScope} peer={peerOf(memberScope, allApps)} peerLogins={memberScope.app ? appLogins(memberScope.app) : []} />
+    ) : cur === "bots" ? (
+      <BotsPage apps={apps} appLogins={appLogins} focusBot={focusBot} />
+    ) : cur === "links" ? (
+      <LinksPage linkRows={linkRows} linkOrder={linkOrder} canReorder={canReorderLinks} focusKey={focusLink} />
     ) : cur === NEW_APP ? (
       <NewApp done={(x) => made(x || undefined)} />
     ) : cur === NEW_LINK ? (
@@ -845,7 +696,12 @@ export function SettingsWindow({
             <aside className="relative flex w-[max(220px,var(--sidebar-w,292px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
               <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 px-2.5">
                 {onClose && (
-                  <IconKey label={t("nav.back")} onClick={onClose} className="size-8 shrink-0">
+                  <IconKey
+                    label={appState ? t("nav.home") : t("nav.back")}
+                    onClick={appState ? openHome : onClose}
+                    data-settings-return=""
+                    className="size-8 shrink-0"
+                  >
                     <ChevronLeft size={17} />
                   </IconKey>
                 )}
@@ -859,36 +715,6 @@ export function SettingsWindow({
                 </IconKey>
               </div>
               <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-0.5">{list}</div>
-              {onClose && (
-                <div className="flex h-14 shrink-0 items-center px-2 pointer-coarse:h-16">
-                  <div className="relative flex w-full min-w-0">
-                    <button
-                      type="button"
-                      aria-label={appState ? t("nav.home") : undefined}
-                      onClick={appState ? openHome : () => pick("me")}
-                      className={cn(
-                        "g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pr-11 pl-1.5 text-left pointer-coarse:h-12 pointer-coarse:pl-2",
-                        !appState && lit === "me" ? "g-picked" : "hover:g-picked",
-                      )}
-                    >
-                      <Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />
-                      <span className="min-w-0 flex-1 truncate text-md text-ink">{me?.name}</span>
-                    </button>
-                    {appState ? (
-                      <ChevronLeft size={17} aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-ink-3" />
-                    ) : (
-                      <IconKey
-                        label={t("nav.back")}
-                        onClick={onClose}
-                        data-settings-return=""
-                        className="absolute top-1/2 right-1.5 size-8 -translate-y-1/2 text-ink-3 hover:text-ink pointer-coarse:size-9"
-                      >
-                        <ChevronLeft size={17} />
-                      </IconKey>
-                    )}
-                  </div>
-                </div>
-              )}
             </aside>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
               {pane}
@@ -932,19 +758,26 @@ export function SettingsWindow({
 
 type LinkDir = "both" | "out" | "in" | "none";
 
-/** A single-line settings sidebar row aligned with sidebar.tsx: top-level rows match WsRow
- *  (30px height, 15px text-md, 18px icon), child rows match channel rows (18px STEP indent, 14px
- *  text-base, 16px icon), and expandable parent rows carry a smoothly rotating chevron. */
+type LinkRowEntry = {
+  key: string;
+  peerId: string;
+  name: string;
+  avatar?: string;
+  online?: boolean;
+  dir: LinkDir;
+  tip?: string;
+  link?: ServerLink;
+  peer?: App;
+  prefetch?: () => void;
+};
+
+/** A single-line settings sidebar row aligned with sidebar.tsx (30px height, 15px text-md, 18px icon). */
 function NavRow({
   flip,
   icon,
   label,
   end,
   selected,
-  expanded,
-  child,
-  faint,
-  extraBtn,
   onClick,
   aria,
   extra,
@@ -954,10 +787,6 @@ function NavRow({
   label: string;
   end?: ReactNode;
   selected: boolean;
-  expanded?: boolean;
-  child?: boolean;
-  faint?: boolean;
-  extraBtn?: ReactNode;
   onClick: () => void;
   aria: string;
   extra?: Record<string, unknown>;
@@ -967,7 +796,6 @@ function NavRow({
       data-flip={flip}
       role="treeitem"
       aria-selected={selected}
-      aria-expanded={expanded}
       aria-label={aria}
       tabIndex={0}
       onClick={onClick}
@@ -976,113 +804,19 @@ function NavRow({
         if (e.key === "Enter" || e.key === " ") (e.preventDefault(), onClick());
       }}
       className={cn(
-        "group relative flex h-7.5 cursor-default items-center gap-2 rounded-md pr-1.5 text-ink transition-colors select-none pointer-coarse:h-10",
-        child ? "pl-[26px]" : "pl-2",
+        "group relative flex h-7.5 cursor-default items-center gap-2 rounded-md pr-1.5 pl-2 text-ink transition-colors select-none pointer-coarse:h-10",
         selected ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
-        faint && "opacity-55",
       )}
       {...extra}
     >
-      <span className={cn("grid shrink-0 place-items-center", child ? "size-4" : "size-4.5")}>{icon}</span>
-      <span className={cn("min-w-0 flex-1 truncate text-ink", child ? "text-base leading-5" : "text-md leading-[23px]")}>{label}</span>
+      <span className="grid size-4.5 shrink-0 place-items-center">{icon}</span>
+      <span className="min-w-0 flex-1 truncate text-md leading-[23px] text-ink">{label}</span>
       {end}
-      {extraBtn}
-      {expanded !== undefined && (
-        <ChevronRight
-          size={13}
-          strokeWidth={2}
-          aria-hidden
-          className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out) group-hover:text-ink-2", expanded && "rotate-90")}
-        />
-      )}
-    </div>
-  );
-}
-
-/** Smooth height fold for child channel rows under an expandable Settings group. */
-function NavFold({ open, children }: { open: boolean; children: ReactNode }) {
-  return (
-    <div
-      aria-hidden={!open || undefined}
-      inert={!open || undefined}
-      className={cn("grid transition-[grid-template-rows,opacity] duration-(--dur-2) ease-(--ease-out)", open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}
-    >
-      <div className="-mx-1 min-h-0 overflow-hidden px-1">
-        <div className={cn("flex flex-col", open && "pb-1.5")}>{children}</div>
-      </div>
     </div>
   );
 }
 
 const LINK_DRAG_LANE = "settings-links";
-
-/** Drag-to-reorder child row under Settings › Link (mouse drag + touch long-press drag). */
-function DraggableLinkRow({
-  rowKey,
-  peerId,
-  name,
-  icon,
-  end,
-  selected,
-  faint,
-  movable,
-  prefetch,
-  onSelect,
-  onReorder,
-}: {
-  rowKey: string;
-  peerId: string;
-  name: string;
-  icon: ReactNode;
-  end?: ReactNode;
-  selected: boolean;
-  faint?: boolean;
-  movable: boolean;
-  prefetch?: () => void;
-  onSelect: () => void;
-  onReorder: (fromId: string, toId: string, edge: Edge) => void;
-}) {
-  const dragging = useDragged("link", peerId);
-  const lp = useLongPress(() => {}, {
-    onHeldMove: movable ? (el, from, pid) => touchDrag({ kind: "link", id: peerId, lane: LINK_DRAG_LANE }, el, from, pid) : undefined,
-  });
-  const pref = prefetch ? ahead(prefetch) : undefined;
-  const target = movable ? dropTarget("link", peerId, LINK_DRAG_LANE, (d, edge) => onReorder(d.id, peerId, edge)) : undefined;
-  const extra: Record<string, unknown> = {
-    ...(pref ?? {}),
-    ...(movable ? lp : {}),
-    ...(target ?? {}),
-    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      pref?.onPointerDown?.();
-      if (movable) lp.onPointerDown(e);
-    },
-    ...(movable
-      ? {
-          draggable: true,
-          onDragStart: (e: React.DragEvent<HTMLElement>) => {
-            e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setData("text/plain", peerId);
-            startDrag({ kind: "link", id: peerId, lane: LINK_DRAG_LANE }, e.currentTarget);
-          },
-          onDragEnd: endDrag,
-        }
-      : {}),
-  };
-  return (
-    <NavRow
-      flip={`settings:${rowKey}`}
-      icon={icon}
-      label={name}
-      aria={name}
-      selected={selected}
-      child
-      faint={faint || dragging}
-      end={end && <span className="flex shrink-0 items-center gap-1 pr-0.5 text-xs text-ink-3 tabular-nums">{end}</span>}
-      onClick={onSelect}
-      extra={extra}
-    />
-  );
-}
 
 /** Insertion indicator gliding across the Settings › Link list during drag-to-reorder. */
 function LinkDropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
@@ -1112,7 +846,7 @@ function LinkDropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
 function OneWayBadgeSvg({ dir }: { dir: Exclude<LinkDir, "both"> }) {
   if (dir === "out") {
     return (
-      <svg viewBox="0 0 12 12" width="7.5" height="7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg viewBox="0 0 12 12" width="8.5" height="8.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M3.2 8.8 8.8 3.2" />
         <path d="M4.3 3.2h4.5v4.5" />
       </svg>
@@ -1120,39 +854,37 @@ function OneWayBadgeSvg({ dir }: { dir: Exclude<LinkDir, "both"> }) {
   }
   if (dir === "in") {
     return (
-      <svg viewBox="0 0 12 12" width="7.5" height="7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg viewBox="0 0 12 12" width="8.5" height="8.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M8.8 3.2 3.2 8.8" />
         <path d="M7.7 8.8H3.2V4.3" />
       </svg>
     );
   }
   return (
-    <svg viewBox="0 0 12 12" width="7.5" height="7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
+    <svg viewBox="0 0 12 12" width="8.5" height="8.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
       <path d="M3.2 6h5.6" />
     </svg>
   );
 }
 
-/** Link peer avatar (18px round PeerFace) with a 10.5px bottom-right corner badge for one-way or
- *  paused Links; two-way Links stay clean without a corner badge. */
-function LinkPeerIcon({ id, avatar, name, dir, online, selected }: { id: string; avatar?: string; name: string; dir: LinkDir; online: boolean; selected: boolean }) {
+/** Link peer avatar (36px round PeerFace) with a bottom-right corner badge for one-way or paused
+ *  Links; two-way Links stay clean without a corner badge. */
+function LinkPeerAvatar({ id, avatar, name, dir, online, size = FACE }: { id: string; avatar?: string; name: string; dir: LinkDir; online: boolean; size?: number }) {
   const off = !online || dir === "none";
   return (
     <span className="relative inline-flex shrink-0">
       <span className={cn("inline-flex rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")}>
-        <PeerFace src={avatar} id={id} name={name} size={18} />
+        <PeerFace src={avatar} id={id} name={name} size={size} />
       </span>
       {dir !== "both" && (
         <span
           className={cn(
-            "absolute -right-[2px] -bottom-[2px] grid size-[10.5px] place-items-center rounded-full ring-[1.5px] ring-(--row-bg) transition-colors",
+            "absolute -right-[2px] -bottom-[2px] grid size-3.5 place-items-center rounded-full ring-2 ring-paper transition-colors",
             off
               ? "bg-disc text-ink-4 shadow-[inset_0_0_0_0.5px_var(--disc-edge)]"
               : dir === "out"
-                ? selected
-                  ? "bg-(--wave-deep) text-(--wave-on)"
-                  : "bg-ink text-on-ink"
-                : cn("bg-disc shadow-[inset_0_0_0_0.5px_var(--disc-edge)]", selected ? "g-tint-accent" : "text-ink-2"),
+                ? "bg-ink text-on-ink"
+                : "bg-disc text-ink-2 shadow-[inset_0_0_0_0.5px_var(--disc-edge)]",
           )}
         >
           <OneWayBadgeSvg dir={dir} />
@@ -1262,7 +994,50 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   );
 }
 
-/** 角色卡 (one node per page under the expandable 角色卡 sidebar group, kumo #747 & #772). */
+/** 角色卡一级列表：本机与各互联节点（单行侧栏收拢后在右侧面板平铺展示，kumo #971）。 */
+function RolesOverviewPage({ ownName, rolesCount, peers }: { ownName?: string; rolesCount: number; peers: App[] }) {
+  const nav = useContext(Nav);
+  return (
+    <div className="flex flex-col">
+      <Head name={t("settings.roles")} />
+      <Block>
+        <ItemRow
+          id="r:local"
+          face={<ServerFace size={FACE} />}
+          name={<span className="truncate">{ownName || t("settings.local")}</span>}
+          line={<span>{t("manage.count", { n: rolesCount })}</span>}
+          end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
+          onClick={() => nav.open("r:local")}
+          extra={ahead(rolesBoardAhead)}
+        />
+        {peers.map((p) => (
+          <ItemRow
+            key={p.id}
+            id={`r:${p.id}`}
+            faded={!p.online}
+            face={
+              <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !p.online && "opacity-50 grayscale")}>
+                <PeerFace src={p.avatar} id={p.id} name={p.name} size={FACE} />
+              </span>
+            }
+            name={<span className={cn("truncate", !p.online && "text-ink-3")}>{p.name}</span>}
+            line={<PeerSeen a={p} />}
+            end={
+              <>
+                {!p.linkGrant?.admin && <span className="g-tag rounded-sm px-1.5 text-[11px] text-ink-3">{t("role.readOnly")}</span>}
+                <ChevronRight size={15} className="shrink-0 text-ink-4" />
+              </>
+            }
+            onClick={() => nav.open(`r:${p.id}`)}
+            extra={ahead(rolesBoardAhead)}
+          />
+        ))}
+      </Block>
+    </div>
+  );
+}
+
+/** 角色卡二级详情（单节点 RoleBoard）。 */
 function RolesNodePage({ peer, ownName, links }: { peer?: App; ownName?: string; links: ServerLink[] }) {
   const me = useMe().data;
   const nav = useContext(Nav);
@@ -1306,8 +1081,69 @@ function RolesNodePage({ peer, ownName, links }: { peer?: App; ownName?: string;
 const IDLE = ["0", "30m", "1h", "4h"] as const;
 const idleName = (v: string) => (v === "0" ? t("manage.off") : v === "30m" ? t("manage.minutes", { n: 30 }) : v.endsWith("h") ? t("manage.hours", { n: Number(v.slice(0, -1)) }) : v);
 
-/** Single Harness page under the expandable Harness sidebar group (kumo #747): version, source,
- *  approval mode, sync/path config, package actions, and a jump to Members & Bots for access. */
+/** Harness 一级列表：空闲停止与本机各 Harness 入口（kumo #971）。 */
+function HarnessOverviewPage({ kinds, computers }: { kinds: { agent: Agent; missing?: boolean; modes: string[] }[]; computers: App[] }) {
+  const qc = useQueryClient();
+  const me = useMe().data;
+  const bash = adminBash(me);
+  const nav = useContext(Nav);
+  const s = useSettings().data;
+  const host = computers.find((a) => a.host)?.computer?.agents;
+  const programs = usePrograms(bash);
+  const quota = useQuota();
+  const idle = s?.idleReap ?? "1h";
+  const setIdle = (v: string) =>
+    void api.putSettings({ idleReap: v }).then(
+      (got) => qc.setQueryData(["settings"], got),
+      (e) => toast(t("manage.idle"), { error: true, description: errText(e) }),
+    );
+  return (
+    <div className="flex flex-col">
+      <Head name="Harness" />
+      {me?.bash && s && (
+        <Block>
+          <Field label={t("manage.idle")}>
+            <Pills wrap label={t("manage.idle")} value={idle} onChange={setIdle} options={[...new Set([...IDLE, idle])].map((v) => ({ value: v, label: idleName(v) }))} />
+          </Field>
+        </Block>
+      )}
+      <Block>
+        {kinds.map((kind) => {
+          const program = programs?.find((p) => p.agent === kind.agent);
+          const at = host?.find((y) => y.agent === kind.agent);
+          const read = quota?.agents.find((q) => q.agent === kind.agent && (q.plan || q.planType || q.account));
+          const installed = kind.agent !== "dsh" && program?.source ? !!program.path : !kind.missing;
+          const version = kind.agent !== "dsh" && program?.source ? program.version || "" : at?.version || program?.version || "";
+          const plan = planName(read);
+          return (
+            <ItemRow
+              key={kind.agent}
+              id={`h:${kind.agent}`}
+              faded={!installed}
+              face={
+                <span className={cn("grid size-9 shrink-0 place-items-center rounded-full g-disc", !installed && "opacity-50 grayscale")}>
+                  <Logo agent={kind.agent} size={20} />
+                </span>
+              }
+              name={<span className={cn("truncate", !installed && "text-ink-3")}>{agentName(kind.agent)}</span>}
+              line={
+                <>
+                  {plan && <span>{plan}</span>}
+                  {!!program?.busy && <span className="text-need">{t("pkg.busy", { n: program.busy })}</span>}
+                  <span className="font-mono">{installed ? version || t("home.installed") : t("home.notInstalled")}</span>
+                </>
+              }
+              end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
+              onClick={() => nav.open(`h:${kind.agent}`)}
+            />
+          );
+        })}
+      </Block>
+    </div>
+  );
+}
+
+/** Single Harness detail page (Level 2 under Harness): version, source, approval mode, sync/path config, package actions. */
 function HarnessPage({ kind, computers }: { kind: { agent: Agent; missing?: boolean; modes: string[] }; computers: App[] }) {
   const me = useMe().data;
   const bash = adminBash(me);
@@ -1345,9 +1181,9 @@ function HarnessPage({ kind, computers }: { kind: { agent: Agent; missing?: bool
         }
       />
       <AgentKind program={program} a={kind.agent} missing={kind.missing} modes={kind.modes} at={at} read={read} hideTitle />
-      {(manages || bash) && nav.jump && (
+      {manages && nav.jump && (
         <Block>
-          <Field label={t("harness.usageAccess")} onClick={() => nav.jump?.(manages ? "m:local" : "m:bot")}>
+          <Field label={t("harness.usageAccess")} onClick={() => nav.jump?.("m:local")}>
             <span className="truncate text-ink-3">{t("harness.inMembers")}</span>
           </Field>
         </Block>
@@ -1661,12 +1497,13 @@ function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures
 
 /** 你: one's own login as a member's detail draws it (its face and name changed there, its
  *  devices, passkeys, authenticator, GitHub); script connections live under Settings › Lite Bash. */
-function MeDetail({ own }: { own?: Login }) {
+function MeDetail({ own, boundPeers }: { own?: Login; boundPeers: { peer: App; url?: string; people: Login[] }[] }) {
   const got = useMe().data;
   const me = got ?? NO_ME;
   return (
     <div className="flex flex-col">
       {own ? <LoginDetail key={own.id} l={own} /> : <Head name={me.name} />}
+      <MyAccounts peers={boundPeers} />
       {/* Keep SignOut out of the bottom-right foot danger zone so rapid clicks never hit it by accident. */}
       {got && (!got.local || !!got.login) && (
         <div className="flex justify-start pt-4">
@@ -1806,72 +1643,130 @@ function SecretDetail({ s }: { s: SecretInfo }) {
   );
 }
 
-/** Bot 和脚本 (child page under 成员与 Bot, kumo #769 & #774). */
-function AppsList({ apps }: { apps: App[] }) {
-  const me = useMe().data;
-  const manages = managesApps(me);
-  const warm = adminBash(me) ? () => botWorkAhead(me!.id) : undefined;
-  useAhead(warm, [me?.id]);
-  const nav = useContext(Nav);
+/** 脚本与定时（工作台单页列表，kumo #995, #1006, #1008）：无静态权限，展示频道、cron、创建者与实时运行持有人。 */
+function ScriptsPage() {
+  const { data } = useQuery<ActorList | null>({ ...actorsQ(), refetchInterval: 4_000 });
+  const scripts = data?.scripts ?? [];
+  const crons = data?.crons ?? [];
   return (
     <div className="flex flex-col">
-      <Head
-        name={t("settings.botAndScripts")}
-        keys={
-          manages && (
-            <IconKey label={t("manage.new")} onClick={() => nav.open(NEW_APP)} className="size-8">
-              <Plus size={16} />
-            </IconKey>
-          )
-        }
-      />
-      <Block title="Bot" note={apps.length}>
-        <ActorMembers part="bots" apps={apps} openApp={(id) => nav.open(`p:${id}`)} />
-      </Block>
-      {manages && (
-        <Block title={t("actors.scriptsAndCrons")}>
-          <ActorMembers part="scripts" apps={apps} openApp={(id) => nav.open(`p:${id}`)} />
+      <Head name={t("settings.scripts")} />
+      {scripts.length === 0 && crons.length === 0 ? (
+        <Block>
+          <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
         </Block>
+      ) : (
+        <>
+          {scripts.length > 0 && (
+            <Block title={t("actors.scripts")} note={scripts.length}>
+              {scripts.map((a) => (
+                <ScriptActorRow key={a.who} a={a} kind="script" />
+              ))}
+            </Block>
+          )}
+          {crons.length > 0 && (
+            <Block title={t("actors.crons")} note={crons.length}>
+              {crons.map((a) => (
+                <ScriptActorRow key={a.who} a={a} kind="cron" />
+              ))}
+            </Block>
+          )}
+        </>
       )}
     </div>
   );
 }
 
-/** 本机成员 (child page under 成员与 Bot, kumo #739, #772, #774): account bindings at the top,
- *  followed by this Iridium's local members and pending invites. */
+function ScriptActorRow({ a, kind }: { a: ActorInfo; kind: "script" | "cron" }) {
+  const off = !a.enabled && !a.runAs;
+  return (
+    <ItemRow
+      id={`actor:${a.who}`}
+      faded={off}
+      face={
+        <span className={cn("inline-flex shrink-0", off && "opacity-50 grayscale")}>
+          <Disc>{kind === "script" ? <FileCode2 size={16} /> : <Clock size={16} />}</Disc>
+        </span>
+      }
+      name={<span className={cn("truncate", off && "text-ink-3")}>{a.name}</span>}
+      line={
+        <>
+          {a.channel && <span>#{a.channel}</span>}
+          {a.cron && <span className="font-mono">{a.cron}</span>}
+          {a.owner && <span>{t("actors.creator", { name: a.owner.name })}</span>}
+          {!a.enabled && <span>{t("actors.disabled")}</span>}
+        </>
+      }
+      end={<RunPill holder={a.runAs} />}
+    />
+  );
+}
+
+/** 成员一级列表：本机与已配对的出站 Link 对端（kumo #971, #994）。 */
+function MembersOverviewPage({ loginsCount, pairedLinks, apps }: { loginsCount: number; pairedLinks: ServerLink[]; apps: App[] }) {
+  const nav = useContext(Nav);
+  const qc = useQueryClient();
+  const shownGroups = useShownGroups();
+  return (
+    <div className="flex flex-col">
+      <Head
+        name={t("settings.members")}
+        keys={<ConceptHint title={t("concept.accessAsk")} body={t("concept.accessDesc")} onOpenGuide={() => nav.guide?.("access")} />}
+      />
+      <Block>
+        <ItemRow
+          id="m:local"
+          face={<ServerFace size={FACE} />}
+          name={<span className="truncate">{t("settings.local")}</span>}
+          line={<span>{t("manage.count", { n: loginsCount })}</span>}
+          end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
+          onClick={() => nav.open("m:local")}
+          extra={ahead(() => void qc.prefetchQuery(accessQ("host")))}
+        />
+        {pairedLinks.map((l) => {
+          const p = peerOf(l, apps);
+          const name = p?.name || l.name;
+          const on = l.on !== false && (!!l.connected || !!p?.online);
+          return (
+            <ItemRow
+              key={l.id}
+              id={`m:${l.id}`}
+              faded={!on}
+              face={
+                <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !on && "opacity-50 grayscale")}>
+                  <PeerFace src={p?.avatar} id={p?.id || l.app || l.id} name={name} size={FACE} />
+                </span>
+              }
+              name={<span className={cn("truncate", !on && "text-ink-3")}>{name}</span>}
+              line={<Summary row={{ admin: false, all: !!l.all, guilds: l.groups ?? [], harness: offeredKinds(l), shareLink: false }} kinds={AGENTS} groups={shownGroups.length} />}
+              end={
+                <>
+                  {on && <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />}
+                  <ChevronRight size={15} className="shrink-0 text-ink-4" />
+                </>
+              }
+              onClick={() => nav.open(`m:${l.id}`)}
+              extra={ahead(() => void qc.prefetchQuery(linkAccessQ(l.id)))}
+            />
+          );
+        })}
+      </Block>
+    </div>
+  );
+}
+
+/** 成员 › 本机（纯人类成员，默认收起展开配置，跨节点账号绑定已迁至个人页，kumo #971, #994, #995）。 */
 function LocalMembersPage({
   logins,
   invites,
   invite,
-  links,
-  apps,
-  appLogins,
 }: {
   logins: Login[];
   invites: PendingInvite[];
   invite: boolean;
-  links: ServerLink[];
-  apps: App[];
-  appLogins: (id: string) => Login[];
 }) {
   const nav = useContext(Nav);
-  const linkOrder = useSettings().data?.linkOrder;
-  const rawBoundPeers: { peer: App; url?: string }[] = [];
-  const seenPeer = new Set<string>();
-  for (const l of links) {
-    const p = peerOf(l, apps);
-    if (p && !l.pairing && !seenPeer.has(p.id)) {
-      seenPeer.add(p.id);
-      rawBoundPeers.push({ peer: p, url: l.url });
-    }
-  }
-  for (const a of apps) {
-    if (a.type === "iridium" && !seenPeer.has(a.id)) {
-      seenPeer.add(a.id);
-      rawBoundPeers.push({ peer: a });
-    }
-  }
-  const boundPeers = orderByLink(rawBoundPeers, linkOrder, (x) => x.peer.id);
+  const qc = useQueryClient();
   const pending = invites.map((i) => ({
     key: `i:${i.id}`,
     node: (
@@ -1893,9 +1788,8 @@ function LocalMembersPage({
         figures={<span>{logins.length}</span>}
         keys={<ConceptHint title={t("concept.accessAsk")} body={t("concept.accessDesc")} onOpenGuide={() => nav.guide?.("access")} />}
       />
-      <MyAccounts peers={boundPeers.map(({ peer, url }) => ({ peer, people: appLogins(peer.id), ...(url ? { url } : {}) }))} />
       <Block title={t("manage.members")} note={logins.length}>
-        <LocalMembers logins={logins} open={(id) => nav.open(`l:${id}`)} />
+        <LocalMembers logins={logins} onRemove={(l) => void revoke(qc, l.id, l.name)} />
         {pending.map((p) => (
           <Fragment key={p.key}>{p.node}</Fragment>
         ))}
@@ -1905,38 +1799,185 @@ function LocalMembersPage({
   );
 }
 
-/** One Link peer's member & sharing scope page under 成员与 Bot (kumo #772 & #774). */
+/** Bot 单页（默认收起的接入卡片，无静态权限胶囊与长期授权，运行中显示触发者权限胶囊，kumo #1000, #1006, #1008）。 */
+function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: string) => Login[]; focusBot?: string }) {
+  const me = useMe().data;
+  const manages = managesApps(me);
+  const nav = useContext(Nav);
+  return (
+    <div className="flex flex-col">
+      <Head
+        name={t("settings.bots")}
+        keys={
+          manages && (
+            <button type="button" aria-label={t("manage.new")} onClick={() => nav.open(NEW_APP)} className={cn(KEY, "h-7 gap-1 px-2.5 text-xs")}>
+              <Plus size={13} />
+              <span>{t("manage.new")}</span>
+            </button>
+          )
+        }
+      />
+      <Block>
+        {apps.length === 0 ? (
+          <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {apps.map((a) => (
+              <BotFoldCard key={a.id} a={a} logins={appLogins(a.id)} defaultOpen={focusBot === a.id} />
+            ))}
+          </div>
+        )}
+      </Block>
+    </div>
+  );
+}
+
+function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defaultOpen?: boolean }) {
+  const me = useMe().data;
+  const qc = useQueryClient();
+  const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
+  const [saving, setSaving] = useState(false);
+  const sure = useSure(() => void revoke(qc, a.id, a.name));
+  const external = !a.host && !a.web && !isComputer(a) && a.type !== "iridium";
+  const secret = useSecret();
+  const origin = usePublic()?.origin || location.origin;
+  const tok = secret && "token" in secret && secret.at === HERE && secret.token.app.id === a.id ? secret.token.token : "";
+  const renew = () =>
+    void api.renewAppToken(a.id).then(
+      (r) => showSecret({ token: { app: a, token: r.token }, at: HERE }),
+      (e) => toast(t("manage.renewToken"), { error: true, description: errText(e) }),
+    );
+  const toggleManaged = async (on: boolean) => {
+    setSaving(true);
+    try {
+      await write("PUT", "/v1/internal/apps/" + encodeURIComponent(a.id) + "/managed-logins", { on });
+      await qc.invalidateQueries({ queryKey: ["apps"] });
+    } catch (error) {
+      toast(errText(error), { error: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const off = !a.online && !a.runAs;
+  return (
+    <>
+      {face.crop}
+      {face.input}
+      <FoldCard
+        who={a.id}
+        ariaLabel={a.name}
+        defaultOpen={!!defaultOpen || !!tok}
+        bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
+        head={
+          <>
+            <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")}>
+              <Avatar src={a.avatar} name={a.name} size={FACE} />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className={cn("truncate text-sm leading-5", off && "text-ink-3")}>{a.name}</span>
+              <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
+                <PeerSeen a={a} />
+                {a.owner && <span>{t("actors.creator", { name: a.owner.name })}</span>}
+              </span>
+            </span>
+            {a.runAs ? <RunPill holder={a.runAs} /> : a.online ? <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden /> : null}
+          </>
+        }
+      >
+        {me?.admin && (
+          <div className="flex items-center gap-2.5 px-2 py-1.5">
+            <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={28} />
+            <Name id={a.id} name={a.name} />
+          </div>
+        )}
+        {a.owner && (
+          <Field label={t("actors.creatorLabel")}>
+            <span className="flex items-center gap-1.5 text-sm">
+              <Avatar src={(useApps().data?.logins ?? []).find((l) => l.id === a.owner?.id)?.avatar} name={a.owner.name} size={18} pattern={a.owner.id} />
+              <span>{a.owner.name}</span>
+            </span>
+          </Field>
+        )}
+        {a.runAs && (
+          <Field label={t("actors.runAccess")}>
+            <RunPill holder={a.runAs} showChannel />
+          </Field>
+        )}
+        {me?.admin && (
+          <>
+            <Field label={t("manage.endpoint")}>
+              <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-all">{origin}</span>
+              <CopyKey text={origin} />
+            </Field>
+            {tok ? (
+              <>
+                <CopyLine
+                  label={t("manage.token")}
+                  text={tok}
+                  secret
+                  keys={
+                    <SureKey label={t("manage.renewToken")} sure={t("manage.renewSure")} run={renew} className="size-8">
+                      <RefreshCw size={15} />
+                    </SureKey>
+                  }
+                />
+                <p className="m-0 px-2 pt-1 text-xs text-ink-3">{t("manage.once")}</p>
+              </>
+            ) : (
+              <Field label={t("manage.token")}>
+                <span className="text-ink-3">{t("manage.linkHidden")}</span>
+                <SureKey label={t("manage.renewToken")} sure={t("manage.renewSure")} run={renew} className="size-8">
+                  <RefreshCw size={15} />
+                </SureKey>
+              </Field>
+            )}
+          </>
+        )}
+        {me?.admin && external && (
+          <Field label={t("apps.managedLogins")}>
+            <Switch label={t("apps.managedLogins")} on={!!a.managedLogins} disabled={saving} onChange={(on) => void toggleManaged(on)} />
+          </Field>
+        )}
+        {me?.admin && logins.length > 1 && (
+          <div className="mt-1 flex flex-col border-t border-edge pt-1">
+            {logins.map((l) => (
+              <ItemRow
+                key={l.id}
+                id={`${a.id}/${l.id}`}
+                face={<Avatar src={l.avatar} name={l.name} size={28} pattern={personPattern(loginID(l, [a]))} />}
+                name={<span className="truncate">{l.name}</span>}
+                line={<Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />}
+                end={
+                  <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
+                    <Trash2 size={15} />
+                  </SureKey>
+                }
+              />
+            ))}
+          </div>
+        )}
+        {me?.admin && (
+          <div className="mt-2 flex justify-end border-t border-edge pt-2">
+            <button type="button" onClick={sure.press} onBlur={sure.disarm} className={cn("g-press h-7 rounded-md px-2.5 text-xs text-err hover:bg-err/10", sure.armed && "g-picked font-medium")}>
+              {sure.armed ? t("term.revokeSure") : t("apps.deleteApp")}
+            </button>
+          </div>
+        )}
+      </FoldCard>
+    </>
+  );
+}
+
+/** One Link peer's member page under 成员 (kumo #971, #1022): pure per-person cards + lightweight header 批量设置. */
 export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?: App; peerLogins: Login[] }) {
   const nav = useContext(Nav);
   const me = useMe().data;
   const manage = isMaster(me) || !!me?.admin;
-  const qc = useQueryClient();
-  const [latest, setLatest] = useState<{ source: ServerLink; value: ServerLink }>();
-  const pending = useRef(0);
-  const scope = latest?.source === l ? latest.value : l;
+  const [batchOpen, setBatchOpen] = useState(false);
   const peerName = peer?.name || l.name;
-  const patch = (p: Parameters<typeof api.patchLink>[1]) => {
-    const prev = latest;
-    const optimistic: ServerLink = { ...scope, ...p } as ServerLink;
-    setLatest({ source: l, value: optimistic });
-    pending.current += 1;
-    void api.patchLink(l.id, p).then(
-      (value) => {
-        pending.current -= 1;
-        if (pending.current === 0) {
-          setLatest({ source: l, value });
-          return qc.invalidateQueries({ queryKey: ["apps"] });
-        }
-      },
-      (e) => {
-        pending.current -= 1;
-        if (pending.current === 0) setLatest(prev);
-        toast(t("guest.failed"), { error: true, description: errText(e) });
-      },
-    );
-  };
-  const on = scope.on !== false;
+  const on = l.on !== false;
   const connected = on && (!!l.connected || !!peer?.online);
+  const hasPeople = peerLogins.some((p) => isPersonLogin(l.app ?? "", p.id));
   return (
     <div className="flex flex-col">
       <Head
@@ -1952,25 +1993,29 @@ export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?:
           </span>
         }
         keys={
-          nav.jump && (
-            <button type="button" onClick={() => nav.jump?.(`k:${l.id}`)} className={cn(KEY, "h-7 px-2 text-xs text-ink-2 hover:text-ink")}>
-              {t("link.settings")}
-            </button>
-          )
+          (manage && hasPeople) || nav.jump ? (
+            <span className="flex items-center gap-1.5">
+              {manage && hasPeople && (
+                <button
+                  type="button"
+                  aria-expanded={batchOpen}
+                  onClick={() => setBatchOpen((v) => !v)}
+                  className={cn(KEY, "h-7 px-2.5 text-xs", batchOpen ? "g-picked text-ink" : "text-ink-2 hover:text-ink")}
+                >
+                  {t("members.batchSet")}
+                </button>
+              )}
+              {nav.jump && (
+                <button type="button" onClick={() => nav.jump?.(`k:${l.id}`)} className={cn(KEY, "h-7 px-2 text-xs text-ink-2 hover:text-ink")}>
+                  {t("link.settings")}
+                </button>
+              )}
+            </span>
+          ) : undefined
         }
       />
       <div inert={!on || undefined} className={cn("flex flex-col px-3 transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
-        <LinkMembers
-          l={scope}
-          peerName={peerName}
-          peerFace={
-            <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !connected && "opacity-50 grayscale")}>
-              <PeerFace src={peer?.avatar} id={peer?.id || l.app || l.id} name={peerName} size={32} />
-            </span>
-          }
-          peerLogins={peerLogins}
-          {...(manage ? { patch } : {})}
-        />
+        <LinkMembers l={l} peerLogins={peerLogins} manage={manage} batchOpen={batchOpen} onCloseBatch={() => setBatchOpen(false)} />
       </div>
     </div>
   );
@@ -2599,9 +2644,521 @@ function CopyConfirmKey({ text }: { text: string }) {
   );
 }
 
-/** Streamlined Link page (kumo #749): connection state & controls, outbound sharing summary
- *  (linking to 成员与 Bot › <peer> for permission/default config), inbound summary (linking to
- *  角色卡 › <peer> when roles are shared), read-only peer actors, and Delete Link. */
+/** Link 单页列表（无二级页，默认收起展开展示基本数据、申请权限与反向开放，支持拖拽排序，kumo #954, #981, #987, #990, #994）。 */
+function LinksPage({
+  linkRows,
+  linkOrder,
+  canReorder,
+  focusKey,
+}: {
+  linkRows: LinkRowEntry[];
+  linkOrder?: string[];
+  canReorder: boolean;
+  focusKey?: string;
+}) {
+  const nav = useContext(Nav);
+  const qc = useQueryClient();
+  const me = useMe().data;
+  const bash = adminBash(me);
+  const listRef = useRef<HTMLDivElement>(null);
+  const moves = useMoves(listRef);
+  moves(linkRows.map((r) => r.peerId).join(","));
+  const reorderLink = (fromId: string, toId: string, edge: Edge) => {
+    if (!canReorder || fromId === toId) return;
+    const shown = linkRows.map((r) => r.peerId);
+    const next = placeLink(linkOrder ?? [], shown, fromId, toId, edge);
+    moves(next.join(","));
+    void saveLinkOrder(qc, next);
+  };
+  return (
+    <div className="flex flex-col">
+      <Head
+        name="Link"
+        keys={
+          <span className="flex items-center gap-1.5">
+            {bash && (
+              <button type="button" aria-label={t("link.add")} onClick={() => nav.open(NEW_LINK)} className={cn(KEY, "h-7 gap-1 px-2.5 text-xs")}>
+                <Plus size={13} />
+                <span>{t("link.add")}</span>
+              </button>
+            )}
+            <ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => nav.guide?.("link")} />
+          </span>
+        }
+      />
+      <section aria-label="Link">
+        {linkRows.length === 0 ? (
+          <Block>
+            <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
+          </Block>
+        ) : (
+          <div ref={listRef} className="relative flex flex-col gap-1 py-1" {...(canReorder ? listDrop() : undefined)}>
+            {canReorder && <LinkDropLine list={listRef} />}
+            {linkRows.map((m) => (
+              <LinkFoldCard key={m.key} entry={m} movable={canReorder} onReorder={reorderLink} autoOpen={focusKey === m.key || !!m.link?.pairing} />
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function LinkFoldCard({
+  entry,
+  movable,
+  onReorder,
+  autoOpen,
+}: {
+  entry: LinkRowEntry;
+  movable: boolean;
+  onReorder: (fromId: string, toId: string, edge: Edge) => void;
+  autoOpen?: boolean;
+}) {
+  const nav = useContext(Nav);
+  const me = useMe().data;
+  const bash = adminBash(me);
+  const manages = managesApps(me);
+  const qc = useQueryClient();
+  const source = useUpdate().data?.source;
+  const shownGroups = useShownGroups();
+  const kindsInfo = useAgents().data ?? [];
+  const offerableKinds = kindsInfo.filter((x) => !x.missing && x.canLink !== false).map((x) => x.agent);
+  const l = entry.link;
+  const peer = entry.peer;
+
+  const [open, setOpen] = useState(!!autoOpen);
+  const [wasAuto, setWasAuto] = useState(!!autoOpen);
+  if (!!autoOpen !== wasAuto) {
+    setWasAuto(!!autoOpen);
+    if (autoOpen) setOpen(true);
+  }
+
+  const [as, setAs] = useState(l?.as ?? "");
+  const [latest, setLatest] = useState<{ source: ServerLink; value: ServerLink }>();
+  const pendingPatch = useRef(0);
+  const scope = l ? (latest?.source === l ? latest.value : l) : undefined;
+  const peerName = peer?.name || l?.name || entry.name;
+
+  useEffect(() => {
+    if (l?.confirm) ask("confirm-link", l.id);
+  }, [l?.confirm, l?.id]);
+
+  const again = () =>
+    l &&
+    void api.pairLink(l.id, as.trim() && as.trim() !== l.as ? as.trim() : undefined).then(
+      () => qc.invalidateQueries({ queryKey: ["apps"] }),
+      (e) => toast(t("public.retry"), { error: true, description: errText(e) }),
+    );
+  const removeOutgoing = () =>
+    l &&
+    void api.removeLink(l.id).then(
+      () => qc.invalidateQueries({ queryKey: ["apps"] }),
+      (e) => toast(t("apps.delete"), { error: true, description: errText(e) }),
+    );
+  const sureDel = useSure(() => {
+    if (l) removeOutgoing();
+    else if (peer) void revoke(qc, peer.id, peer.name);
+  });
+  const patch = (p: Parameters<typeof api.patchLink>[1]) => {
+    if (!l || !scope) return;
+    const prev = latest;
+    setLatest({ source: l, value: { ...scope, ...p } as ServerLink });
+    pendingPatch.current += 1;
+    void api.patchLink(l.id, p).then(
+      (value) => {
+        pendingPatch.current -= 1;
+        if (pendingPatch.current === 0) {
+          setLatest({ source: l, value });
+          return qc.invalidateQueries({ queryKey: ["apps"] });
+        }
+      },
+      (e) => {
+        pendingPatch.current -= 1;
+        if (pendingPatch.current === 0) setLatest(prev);
+        toast(t("guest.failed"), { error: true, description: errText(e) });
+      },
+    );
+  };
+
+  // Permission request drawer state (kumo #954, #987, #990).
+  const [asking, setAsking] = useState(false);
+  const [askAdmin, setAskAdmin] = useState(false);
+  const [askKinds, setAskKinds] = useState<Agent[]>([]);
+  const [askNote, setAskNote] = useState("");
+  const [askBusy, setAskBusy] = useState(false);
+  const sendAsk = async () => {
+    if (!peer || askBusy) return;
+    setAskBusy(true);
+    try {
+      await api.askLinkAccess(peer.id, {
+        ...(askAdmin ? { admin: true } : {}),
+        ...(askKinds.length ? { harness: askKinds } : {}),
+        ...(askNote.trim() ? { note: askNote.trim() } : {}),
+      });
+      setAsking(false);
+      setAskNote("");
+      await qc.invalidateQueries({ queryKey: ["apps"] });
+    } catch (e) {
+      toast(t("link.askAccess"), { error: true, description: errText(e) });
+    } finally {
+      setAskBusy(false);
+    }
+  };
+  const withdrawAsk = async () => {
+    if (!peer || askBusy) return;
+    setAskBusy(true);
+    try {
+      await api.dropLinkAccess(peer.id);
+      await qc.invalidateQueries({ queryKey: ["apps"] });
+    } catch (e) {
+      toast(t("link.askWithdraw"), { error: true, description: errText(e) });
+    } finally {
+      setAskBusy(false);
+    }
+  };
+
+  // Reverse outbound share offer drawer state for inbound-only Links (kumo #987).
+  const [offering, setOffering] = useState(false);
+  const [offerAgents, setOfferAgents] = useState<string[]>([]);
+  const [offerAll, setOfferAll] = useState(false);
+  const [offerGroups, setOfferGroups] = useState<number[]>([]);
+  const [offerBusy, setOfferBusy] = useState(false);
+  const sendOffer = async () => {
+    if (!peer || offerBusy) return;
+    setOfferBusy(true);
+    try {
+      await api.offerReverseLink(peer.id, {
+        harness: offerAgents,
+        all: offerAll,
+        groups: offerAll ? [] : offerGroups,
+      });
+      setOffering(false);
+      await qc.invalidateQueries({ queryKey: ["apps"] });
+    } catch (e) {
+      toast(t("link.offerBack"), { error: true, description: errText(e) });
+    } finally {
+      setOfferBusy(false);
+    }
+  };
+  const withdrawOffer = async () => {
+    if (!peer || offerBusy) return;
+    setOfferBusy(true);
+    try {
+      await api.dropReverseLink(peer.id);
+      await qc.invalidateQueries({ queryKey: ["apps"] });
+    } catch (e) {
+      toast(t("link.askWithdraw"), { error: true, description: errText(e) });
+    } finally {
+      setOfferBusy(false);
+    }
+  };
+
+  const dragging = useDragged("link", entry.peerId);
+  const lp = useLongPress(() => {}, {
+    onHeldMove: movable ? (el, from, pid) => touchDrag({ kind: "link", id: entry.peerId, lane: LINK_DRAG_LANE }, el, from, pid) : undefined,
+  });
+  const pref = entry.prefetch ? ahead(entry.prefetch) : undefined;
+  const target = movable ? dropTarget("link", entry.peerId, LINK_DRAG_LANE, (d, edge) => onReorder(d.id, entry.peerId, edge)) : undefined;
+  const dragExtra: Record<string, unknown> = {
+    "data-flip": `settings:${entry.key}`,
+    ...(pref ?? {}),
+    ...(movable ? lp : {}),
+    ...(target ?? {}),
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      pref?.onPointerDown?.();
+      if (movable) lp.onPointerDown(e);
+    },
+    ...(movable
+      ? {
+          draggable: true,
+          onDragStart: (e: React.DragEvent<HTMLElement>) => {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", entry.peerId);
+            startDrag({ kind: "link", id: entry.peerId, lane: LINK_DRAG_LANE }, e.currentTarget);
+          },
+          onDragEnd: endDrag,
+        }
+      : {}),
+  };
+
+  const offered = (scope?.offered ?? []).map((o) => o.agent).filter((a): a is Agent => !!a);
+  const ended = !!l?.pairing && l.pairing !== "pending" && l.pairing !== "asking";
+  const nameConflict = l?.pairing === "refused" && (l.refusal === "name_taken" || l.refusal === "bad_name");
+  const received = peer?.received;
+  const on = scope?.on !== false;
+  const hasOutboundShares = !!l && !l.pairing && (offered.length > 0 || !!scope?.all || (scope?.groups?.length ?? 0) > 0);
+  const isInboundUnshared = (!l || (!l.url && !hasOutboundShares)) && !l?.pairing && !!peer;
+  const askKindChoices = (received?.offered?.length ? received.offered : AGENTS) as Agent[];
+  const avatarNode = (
+    <LinkPeerAvatar id={entry.peerId} avatar={entry.avatar} name={peerName} dir={entry.dir} online={!!entry.online} size={FACE} />
+  );
+
+  return (
+    <FoldCard
+      who={entry.key}
+      ariaLabel={peerName}
+      open={open}
+      onOpenChange={setOpen}
+      faint={dragging}
+      bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
+      extra={dragExtra}
+      head={
+        <>
+          {entry.tip ? (
+            <Tip label={entry.tip}>
+              <span className="inline-flex shrink-0" aria-label={entry.tip}>
+                {avatarNode}
+              </span>
+            </Tip>
+          ) : (
+            avatarNode
+          )}
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className={cn("truncate text-sm leading-5", !entry.online && "text-ink-3")}>{peerName}</span>
+            <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
+              {l ? (
+                <span className="flex items-center gap-1.5"><LinkState l={l} peer={peer} /></span>
+              ) : peer ? (
+                <span className="flex items-center gap-1.5"><PeerSeen a={peer} /></span>
+              ) : null}
+              {peer?.version && <span>{peer.version}</span>}
+            </span>
+          </span>
+          {entry.online && <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />}
+        </>
+      }
+    >
+      {l?.pairing === "pending" && (l.confirm || l.code) && (
+        <div className="mb-2 rounded-lg bg-paper/60 p-2.5 shadow-[inset_0_0_0_1px_var(--edge)]">
+          {l.confirm ? (
+            <>
+              <p className="m-0 pb-2 text-xs leading-5 text-ink-3">{t("link.pendingConfirmGuide")}</p>
+              <code className="no-bar block overflow-x-auto px-3 py-1.5 font-mono text-xs leading-5 whitespace-nowrap text-ink-2 shadow-[inset_2px_0_0_var(--edge)] select-all">
+                {l.confirm}
+              </code>
+              <div className="flex flex-wrap items-center gap-2 pt-2.5">
+                <CopyConfirmKey text={l.confirm} />
+                <a href={l.confirm} target="_blank" rel="noopener noreferrer" className={cn(KEY, "g-tag text-ink-2 hover:text-ink")}>
+                  <span>{t("link.openConfirm")}</span>
+                  <ArrowUpRight size={14} aria-hidden />
+                </a>
+              </div>
+            </>
+          ) : (
+            l.code && (
+              <>
+                <p className="m-0 pb-2 text-xs leading-5 text-ink-3">{t("link.pendingGuide")}</p>
+                <div className="flex items-center gap-3 py-1">
+                  <span className="font-mono text-2xl font-semibold tracking-[0.2em] text-ink tabular-nums select-all">{l.code}</span>
+                  <CopyKey text={l.code} />
+                </div>
+              </>
+            )
+          )}
+        </div>
+      )}
+
+      <Field label={t("manage.endpoint")}>
+        {l?.url ? (
+          <>
+            <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-all">{l.url}</span>
+            <CopyKey text={l.url} />
+          </>
+        ) : (
+          <span className="text-ink-3">{t("link.dialsIn")}</span>
+        )}
+      </Field>
+
+      {l && (
+        <Unfold open={ended}>
+          <Field label={t("manage.pairing")}>
+            <LinkState l={l} peer={peer} />
+            {bash && (
+              <IconKey label={t("public.retry")} onClick={again} className="size-8">
+                <RefreshCw size={15} />
+              </IconKey>
+            )}
+          </Field>
+          {bash && nameConflict && (
+            <Field label={t("link.as")}>
+              <AsBox value={as} set={setAs} hint={l.as} />
+            </Field>
+          )}
+          {l.pairing === "refused" && !nameConflict && l.error && <p className="m-0 px-2 text-xs break-words text-err">{l.error}</p>}
+        </Unfold>
+      )}
+
+      {!l?.pairing && (
+        <Field label={t("link.dirOut", { name: peerName })}>
+          {hasOutboundShares && l ? (
+            <>
+              <button
+                type="button"
+                disabled={!manages || !nav.jump}
+                onClick={() => manages && nav.jump?.(`m:${l.id}`)}
+                className={cn("min-w-0 truncate text-left", manages && nav.jump && "g-press cursor-pointer hover:opacity-80")}
+              >
+                <Summary row={{ admin: false, all: !!scope?.all, guilds: scope?.groups ?? [], harness: offered, shareLink: false }} kinds={AGENTS} groups={shownGroups.length} />
+              </button>
+              {bash ? <Switch label={t("machines.on")} on={on} onChange={(v) => patch({ on: v })} /> : <span className="text-xs text-ink-3">{on ? t("manage.on") : t("manage.off")}</span>}
+            </>
+          ) : isInboundUnshared ? (
+            peer?.pendingOffer ? (
+              <>
+                <span className="text-xs text-need">{t("link.offerPending")}</span>
+                {bash && (
+                  <button type="button" disabled={offerBusy} onClick={() => void withdrawOffer()} className={cn(KEY, "h-7 px-2.5 text-xs")}>
+                    {t("link.askWithdraw")}
+                  </button>
+                )}
+              </>
+            ) : bash ? (
+              <>
+                <span className="text-xs text-ink-3">{t("link.notOpened")}</span>
+                <button type="button" onClick={() => setOffering((v) => !v)} className={cn(KEY, "h-7 px-2.5 text-xs", offering && "g-picked")}>
+                  {t("link.offerBack")}
+                </button>
+              </>
+            ) : (
+              <span className="text-xs text-ink-3">{t("link.notOpened")}</span>
+            )
+          ) : l && manages && nav.jump ? (
+            <button type="button" onClick={() => nav.jump?.(`m:${l.id}`)} className={cn(KEY, "h-7 gap-0.5 px-2.5 text-xs text-ink-2 hover:text-ink")}>
+              <span>{t("link.goConfigure")}</span>
+              <ChevronRight size={13} />
+            </button>
+          ) : (
+            <span className="text-xs text-ink-3">{t("manage.none")}</span>
+          )}
+        </Field>
+      )}
+
+      {isInboundUnshared && bash && !peer?.pendingOffer && (
+        <Unfold open={offering}>
+          <div className="my-1.5 flex flex-col gap-2 rounded-lg bg-paper/60 p-2.5 shadow-[inset_0_0_0_1px_var(--edge)]">
+            {offerableKinds.length > 0 && (
+              <div>
+                <div className="mb-1 text-[11px] font-medium text-ink-3">Harness</div>
+                <Chips
+                  label="Harness"
+                  options={offerableKinds as string[]}
+                  all={offerableKinds.every((k) => offerAgents.includes(k))}
+                  picked={offerAgents}
+                  set={(allOn, picked) => setOfferAgents(allOn ? (offerableKinds as string[]) : picked)}
+                  chip={(k, active, onClick) => <KindChip key={k} kind={k} on={active} {...(onClick ? { onClick } : {})} />}
+                />
+              </div>
+            )}
+            <div>
+              <div className="mb-1 text-[11px] font-medium text-ink-3">{t("members.groups")}</div>
+              <Chips
+                label={t("members.groups")}
+                options={shownGroups.map((g) => g.id)}
+                all={offerAll}
+                picked={offerGroups}
+                set={(allOn, picked) => {
+                  setOfferAll(allOn);
+                  setOfferGroups(allOn ? [] : picked);
+                }}
+                chip={(g, active, onClick) => {
+                  const w = g === "*" ? undefined : shownGroups.find((x) => x.id === g);
+                  return <GroupChip key={String(g)} on={active} {...(onClick ? { onClick } : {})} {...(w ? { face: <GroupMark w={w} /> } : {})} name={w ? w.name : t("members.all")} />;
+                }}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <SecondKey onClick={() => setOffering(false)}>{t("me.cancel")}</SecondKey>
+              <MainKey busy={offerBusy} onClick={() => void sendOffer()}>
+                {t("link.offerSend")}
+              </MainKey>
+            </div>
+          </div>
+        </Unfold>
+      )}
+
+      {peer && received && (
+        <>
+          <Field label={t("link.dirIn", { name: peerName })}>
+            <Summary
+              row={{ admin: false, all: !!received.all, guilds: received.groups ?? [], harness: received.offered ?? [], shareLink: false }}
+              kinds={AGENTS}
+              groups={Math.max(received.folders?.length ?? 0, received.groups?.length ?? 0)}
+            />
+          </Field>
+          {!received.all && (received.folders?.length ?? 0) > 0 && (
+            <div className="pb-1">
+              <LinkGroupStrip all={false} folders={received.folders} />
+            </div>
+          )}
+        </>
+      )}
+
+      {peer && bash && !!source && <SyncSwitch app={peer.id} />}
+
+      {peer && !l?.pairing && !peer.pendingAsk && (
+        <Unfold open={asking}>
+          <div className="my-1.5 flex flex-col gap-2 rounded-lg bg-paper/60 p-2.5 shadow-[inset_0_0_0_1px_var(--edge)]">
+            <div className="flex flex-wrap gap-1.5">
+              {!peer.linkGrant?.admin && (
+                <GroupChip on={askAdmin} onClick={() => setAskAdmin((v) => !v)} face={<ShieldCheck size={13} />} name={t("link.askAdmin")} />
+              )}
+              {askKindChoices.map((k) => (
+                <KindChip
+                  key={k}
+                  kind={k}
+                  on={askKinds.includes(k)}
+                  onClick={() => setAskKinds((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]))}
+                />
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={askNote}
+                maxLength={120}
+                onChange={(e) => setAskNote(e.target.value)}
+                placeholder={t("link.askNote")}
+                aria-label={t("link.askNote")}
+                className={cn(FIELD_BOX, "h-8 flex-1 text-xs")}
+              />
+              <MainKey busy={askBusy} disabled={!askAdmin && askKinds.length === 0 && !askNote.trim()} onClick={() => void sendAsk()}>
+                {t("link.askSend")}
+              </MainKey>
+            </div>
+          </div>
+        </Unfold>
+      )}
+
+      {(peer || (l && bash)) && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-edge pt-2.5">
+          <div>
+            {peer && !l?.pairing && (
+              peer.pendingAsk ? (
+                <span className="flex items-center gap-2 text-xs text-need">
+                  <span>{t("link.askPending")}</span>
+                  <button type="button" disabled={askBusy} onClick={() => void withdrawAsk()} className={cn(KEY, "h-7 px-2.5 text-xs")}>
+                    {t("link.askWithdraw")}
+                  </button>
+                </span>
+              ) : (
+                <button type="button" onClick={() => setAsking((v) => !v)} className={cn(KEY, "h-7 px-2.5 text-xs", asking && "g-picked")}>
+                  {asking ? t("link.askFold") : t("link.askAccess")}
+                </button>
+              )
+            )}
+          </div>
+          {((l && bash) || (!l && peer && me?.admin)) && (
+            <button type="button" onClick={sureDel.press} onBlur={sureDel.disarm} className={cn("g-press ml-auto h-7 rounded-md px-2.5 text-xs text-err hover:bg-err/10", sureDel.armed && "g-picked font-medium")}>
+              {sureDel.armed ? t("term.revokeSure") : t("apps.delete")}
+            </button>
+          )}
+        </div>
+      )}
+    </FoldCard>
+  );
+}
+
+/** Standalone LinkDetail component preserved for direct embed/test rendering. */
 export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins?: Login[] }) {
   const nav = useContext(Nav);
   const me = useMe().data;
@@ -2825,8 +3382,6 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
         </Block>
       )}
 
-      {peer && !l?.pairing && me?.admin && <PeerActors node={peer.id} enabled={peer.online} />}
-
       {l ? (
         bash && (
           <div className={cn(l.pairing && "mt-2 shadow-[inset_0_1px_0_var(--edge)]")}>
@@ -3046,7 +3601,6 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
         </Field>
         <p className="m-0 px-2.5 text-xs text-ink-3">{t("apps.managedLoginTrust")}</p>
       </Block>}
-      {me && adminBash(me) && a.type !== "iridium" && <BotSettings app={a.id} who={me.id} />}
       {/* One login: the app is one bot, its face and name the head's (kumo, 2026-12-02). Several
           (an app that brought them): each a row, its face changed by pressing it, removed by its
           trash key. */}

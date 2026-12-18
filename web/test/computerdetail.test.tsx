@@ -126,10 +126,12 @@ describe("a computer's page", () => {
       </Dialog.Root>,
     );
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
+    await act(async () => el.querySelector<HTMLElement>('[data-flip="settings:links"]')!.click());
     const linkGroup = el.querySelector('section[aria-label="Link"]')!;
     const peer = linkGroup.querySelector<HTMLElement>(`[aria-label="${MAC.name}"]`)!;
-    await act(async () => peer.click());
-    expect(peer.matches('[aria-current="true"],[aria-selected="true"]')).toBe(true);
+    const toggle = peer.querySelector<HTMLElement>('[role="button"]')!;
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(el.querySelector(`[aria-label="${t("nav.back")}"]`)).toBeNull();
     expect(el.querySelector(`button[aria-label="${t("machines.addUser")}"]`)).toBeNull();
   });

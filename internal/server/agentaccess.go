@@ -41,7 +41,12 @@ func (s *Server) harnessOf(h caller) store.Access {
 		return store.Access{Harness: kinds}
 	}
 	if a, ok := s.hostRow(h.Identity); ok {
-		return a // a Bot's or a script's
+		return a // an explicit host row, if set
+	}
+	if h.App != "" {
+		if info, ok := s.gate().Endpoint(h.App); ok && s.appMayManageLogins(info) && info.Owner != "" {
+			return s.can(s.webWho(info.Owner, ""), store.Host)
+		}
 	}
 	return everyKind // an app with no row: its own Perms say
 }
@@ -65,7 +70,7 @@ func (s *Server) agentRights(c caller, kind api.Agent) (use, link bool) {
 	of := func(h caller) (bool, bool) {
 		a := s.harnessOf(h)
 		u := api.MachineGrant(a).Uses(kind)
-		return u, u && a.ShareLink && (h.Web() || h.Host())
+		return u, u && (a.Admin || a.ShareLink) && (h.Web() || h.Host())
 	}
 	if _, err, governed, allRev := s.turnMay(c, func(h caller) error {
 		if u, _ := of(h); u {
@@ -118,7 +123,7 @@ func (s *Server) mayOffer(c caller, offers, was []api.Agent) error {
 			continue
 		}
 		if _, link := s.agentRights(c, k); !link {
-			return &access.Denied{What: "offering " + string(k) + " over a Link", Need: access.NeedRule, Rule: "it needs " + string(k) + " in its Harness and ShareLink on " + s.ownName() + " (Settings › 成员与 Bot)"}
+			return &access.Denied{What: "offering " + string(k) + " over a Link", Need: access.NeedRule, Rule: "it needs " + string(k) + " in its Harness and Admin on " + s.ownName() + " (Settings › 成员)"}
 		}
 	}
 	return nil

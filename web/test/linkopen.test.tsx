@@ -56,7 +56,7 @@ for (const phone of [false, true])
   describe(phone ? "phone's layout" : "computer's layout", () => {
     beforeEach(() => vi.stubGlobal("matchMedia", (q: string) => ({ matches: phone && q === PHONE, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false })));
 
-    test("two Links: the second pressed opens the second, not the first", async () => {
+    test("two Links: collapsed by default, and pressing the second unfolds only the second", async () => {
       draw(
         <Dialog.Root open>
           <FileWindow>
@@ -65,15 +65,10 @@ for (const phone of [false, true])
         </Dialog.Root>,
       );
       await flush();
-      // The old route selects the first Link; the second is reachable in the sidebar (or bottom Sheet on phone).
-      expect(text()).toContain(KUMO.url);
+      // Both Link cards start collapsed by default (neither URL rendered until unfolded).
+      expect(text()).not.toContain(KUMO.url);
       expect(text()).not.toContain(JEB.url);
-      if (phone) {
-        const backBtn = document.querySelector<HTMLButtonElement>(".page-head button")!;
-        await act(async () => backBtn.click());
-        await flush();
-      }
-      await act(async () => rowOf("jeb_")!.click());
+      await act(async () => rowOf("jeb_")!.querySelector<HTMLElement>('[role="button"]')!.click());
       await flush();
       expect(text()).toContain(JEB.url);
       expect(text()).not.toContain(KUMO.url);

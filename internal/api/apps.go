@@ -21,8 +21,11 @@ const SystemID = "system"
 
 // App is an app as listed, or the host (Host) or this node's app (Web) beside them. No secrets.
 type App struct {
-	Received  *LinkAccess   `json:"received,omitempty"`  // the incoming grant visible to this login
-	LinkGrant *MachineGrant `json:"linkGrant,omitempty"` // nil until a peer advertises its access policy
+	Received     *LinkAccess    `json:"received,omitempty"`     // the incoming grant visible to this login
+	LinkGrant    *MachineGrant  `json:"linkGrant,omitempty"`    // nil until a peer advertises its access policy
+	PendingAsk   *LinkAccessAsk `json:"pendingAsk,omitempty"`   // caller's pending permission ask to this linked Iridium
+	PendingOffer *LinkOfferAsk  `json:"pendingOffer,omitempty"` // pending outbound share offer to this inbound-only linked Iridium
+	RunAs        *RunHolder     `json:"runAs,omitempty"`        // live permission holder while this Bot is running work
 	ID        string        `json:"id"`
 	Name      string        `json:"name"`
 	Type      string        `json:"type,omitempty"`   // computer (it paired as one, saying its system), else what it is shown as (bot…)
@@ -57,9 +60,8 @@ type App struct {
 	// runs agents or command lines (an executor: Lite Bash, a dsh plugin) last said in its hello;
 	// nil for any other app.
 	Computer *Computer `json:"computer,omitempty"`
-	// Owner: whose computer it is, the login of this node that allowed its pairing (or set it later,
-	// PUT /v1/internal/apps/{id}/owner); one there before 2026-11-30, the first login's; nil for one
-	// paired at the host since, and for any app not a computer.
+	// Owner: whose computer or Bot it is, the login of this node that created or allowed its pairing
+	// (or set it later, PUT /v1/internal/apps/{id}/owner).
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
 	// through the machine roster ("*": every login with host bash). The owner can see all shares.
@@ -67,10 +69,19 @@ type App struct {
 	ManagedLogins bool     `json:"managedLogins,omitempty"`
 }
 
-// AppOwner is a computer's owner: a login of this node, by its ID and its name now.
+// AppOwner is a computer's or Bot's owner: a login of this node, by its ID and its name now.
 type AppOwner struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// RunHolder is the person whose permissions an automation (Bot, channel script, or cron trigger)
+// was created by or is currently executing with.
+type RunHolder struct {
+	Who     string `json:"who"`
+	Name    string `json:"name"`
+	Avatar  string `json:"avatar,omitempty"`
+	Channel string `json:"channel,omitempty"`
 }
 
 // SetOwner is PUT /v1/internal/apps/{id}/owner: the computer is Login's (a login of this node, by its
@@ -493,6 +504,12 @@ const (
 	NeedLinkBind NeedKind = "link_bind"
 	// NeedLinkConfirm is an incoming Link v2 request for a local administrator.
 	NeedLinkConfirm NeedKind = "link_confirm"
+	// NeedLinkAccess: a login of a linked node asks a local administrator for additional Link
+	// permissions (Harness kinds, shared groups, or Member access; Need.LinkAccess).
+	NeedLinkAccess NeedKind = "link_access"
+	// NeedLinkOffer: an inbound-only linked node offers an outbound Link share back over the
+	// existing connection for a local administrator to confirm (Need.LinkOffer).
+	NeedLinkOffer NeedKind = "link_offer"
 )
 
 // Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
@@ -546,6 +563,66 @@ type Need struct {
 	Channels []string `json:"channels,omitempty"`
 	// Bind: link_bind, the pair asked.
 	Bind *BindNeed `json:"bind,omitempty"`
+	// LinkAccess: link_access, the cross-node permission request.
+	LinkAccess *LinkAccessAsk `json:"linkAccess,omitempty"`
+	// LinkOffer: link_offer, an outbound share offer over an existing inbound Link.
+	LinkOffer *LinkOfferAsk `json:"linkOffer,omitempty"`
+}
+
+// NewLinkAccessAsk is POST /v1/internal/nodes/{node}/ask-access.
+type NewLinkAccessAsk struct {
+	Harness []string `json:"harness,omitempty"`
+	Groups  bool     `json:"groups,omitempty"`
+	Admin   bool     `json:"admin,omitempty"`
+	Note    string   `json:"note,omitempty"`
+}
+
+// LinkAccessAsk describes a cross-node permission request from Who on Peer to a linked Iridium.
+type LinkAccessAsk struct {
+	Peer    string   `json:"peer"`
+	Node    string   `json:"node,omitempty"`
+	Who     string   `json:"who"`
+	WhoName string   `json:"whoName,omitempty"`
+	Avatar  string   `json:"avatar,omitempty"`
+	Harness []string `json:"harness,omitempty"`
+	Groups  bool     `json:"groups,omitempty"`
+	Admin   bool     `json:"admin,omitempty"`
+	Note    string   `json:"note,omitempty"`
+	At      int64    `json:"at,omitempty"`
+}
+
+// NewLinkOfferAsk is POST /v1/internal/nodes/{node}/offer-link.
+type NewLinkOfferAsk struct {
+	Harness []string `json:"harness,omitempty"`
+	All     bool     `json:"all,omitempty"`
+	Groups  []int64  `json:"groups,omitempty"`
+}
+
+// LinkOfferAsk describes an outbound share offer sent over an existing ReceiveOnly Link.
+type LinkOfferAsk struct {
+	Peer    string   `json:"peer"`
+	Node    string   `json:"node,omitempty"`
+	Who     string   `json:"who"`
+	WhoName string   `json:"whoName,omitempty"`
+	Avatar  string   `json:"avatar,omitempty"`
+	Harness []string `json:"harness,omitempty"`
+	All     bool     `json:"all,omitempty"`
+	Groups  []int64  `json:"groups,omitempty"`
+	At      int64    `json:"at,omitempty"`
+}
+
+// PeerLinkAccess is POST /v1/internal/link/asks over a Link connection.
+type PeerLinkAccess struct {
+	Op        string   `json:"op"` // ask, drop, done, offer, offer_drop, offer_done
+	From      string   `json:"from"`
+	Name      string   `json:"name,omitempty"`
+	Harness   []string `json:"harness,omitempty"`
+	Groups    bool     `json:"groups,omitempty"`
+	All       bool     `json:"all,omitempty"`
+	GroupList []int64  `json:"groupList,omitempty"`
+	Admin     bool     `json:"admin,omitempty"`
+	Note      string   `json:"note,omitempty"`
+	Allowed   bool     `json:"allowed,omitempty"`
 }
 
 // Needs is the carried state "needs" (GET /v1/internal/needs): the pending ones, oldest first, as the

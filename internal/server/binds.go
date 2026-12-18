@@ -44,6 +44,7 @@ func (s *Server) bindRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /v1/internal/binds", s.bindDrop)
 	mux.HandleFunc("PUT /v1/internal/binds/looks", s.bindLooks)
 	mux.HandleFunc("POST /v1/internal/link/binds", s.peerBind) // bindPath
+	s.linkAskRoutes(mux)
 }
 
 // bindRows is every pair as kept (asked, sent and bound).
@@ -141,8 +142,8 @@ func (s *Server) hostGrantOf(who string) (bool, store.Access) {
 	return m.Master != "" && who == m.Master, m.Users[who]
 }
 
-// linkRow is what link l's roster gives who by itself (its row, else its node's everyone row
-// where wildcard).
+// linkRow is what link l's roster gives who by itself (its row, else its node's 默认权限 wildcard row
+// where wildcard, capped by l's 开放范围).
 func (s *Server) linkRow(l serverlink.Link, who string, wildcard bool) store.Access {
 	m, err := s.st.AccessList("link:" + l.ID)
 	if err != nil {
@@ -151,19 +152,11 @@ func (s *Server) linkRow(l serverlink.Link, who string, wildcard bool) store.Acc
 	if a, ok := m.Users[who]; ok {
 		return a
 	}
-	if !wildcard {
-		return store.Access{}
+	if wildcard {
+		return m.Users[ident.People(l.App)]
 	}
-	if a, ok := m.Users[ident.People(l.App)]; ok {
-		return a
-	}
-	// No row of its own: the Link's default (its 全部账号, docs/access.md "成员"): every group and
-	// kind it shares.
-	return linkDefault
+	return store.Access{}
 }
-
-// linkDefault is what a Link gives one of the other Iridium with no row: within what it shares.
-var linkDefault = store.Access{All: true, Harness: []string{api.AllHarness}}
 
 // boundHost is the host's grant to the login here of a bound pair, raised to what this node's
 // Link to the other node gives the login there, as the host has it (access.ToHost: the groups the

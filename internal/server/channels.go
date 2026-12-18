@@ -613,7 +613,6 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		}
 		return "", err
 	}
-	s.syncCronAccess(c, ch, id, req.On, nil)
 	s.logf("server: channel %s: %s joined as @%s (%s)", ch, id, s.ch.ShownIn(ch, id), m.Triggers)
 	s.hub.Set(facesKey, s.facesNow())
 	s.m.Refresh([]string{ch, id})
@@ -1772,7 +1771,6 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	var warn []string
 	if now.Agent() && was.Triggers != now.Triggers {
 		on := now.On()
-		s.syncCronAccess(c, ch, now.Session, on, was.On())
 		shown := s.ch.ShownIn(ch, now.Session)
 		s.tellMembers(c, ch, fmt.Sprintf("@%s 唤醒：%s", shown, s.onWords(on)), channel.Event{Type: "wake", Member: now.Member, Nick: shown, On: on})
 		s.readsChanged(ch) // the channel's own agent: how far it has read depends on it
@@ -2381,9 +2379,24 @@ func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req
 	if tag := s.m.SourceTag(from); tag != "" {
 		u.Name = tag
 	}
+	origin := s.originFor(c, c.session)
+	wakeCaller := c
+	var endBotCall func()
+	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, req.Quote); hasBotHolder {
+		origin = botOrigin
+		wakeCaller = caller{Identity: botOrigin}
+		endBotCall = s.beginBotCall(c.App, ch, botOrigin)
+		defer endBotCall()
+	}
 	return s.relay.Post(ctx, relay.Post{Channel: ch, Text: req.Text, Given: text, Images: images, Files: s.files.Refs(ch, req.Attachments),
 		ID: req.ID, Quote: req.Quote, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
-		Origin: s.originFor(c, c.session), Device: s.deviceOfCaller(c), May: func(t string) error { return s.wakeCheck(c, ch, t) }, BeforeWake: beforeWake})
+		Origin: origin, Device: s.deviceOfCaller(c), May: func(t string) error {
+			err := s.wakeCheck(wakeCaller, ch, t)
+			if err == nil && endBotCall != nil {
+				s.noteBotWokenSession(c.App, ch, t)
+			}
+			return err
+		}, BeforeWake: beforeWake})
 }
 
 // channelName is what channel ch goes by: its name, else its title. Asked for a block of a page

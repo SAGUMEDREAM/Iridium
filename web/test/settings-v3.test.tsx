@@ -45,6 +45,8 @@ const PEER: App = {
   id: "ir_starfx",
   name: "StarFX-GServ",
   type: "iridium",
+  far: true,
+  shares: ["claude"],
   online: true,
   version: "v0.3.0",
   usedToday: 0,
@@ -124,7 +126,7 @@ afterEach(() => {
 });
 
 describe("Settings v3 (S2)", () => {
-  test("phone layout flips in place between Settings overview list and detail pages inside the unified bottom panel", async () => {
+  test("phone layout flips in place between single-line Settings overview list and detail pages inside the unified bottom panel", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({
       matches: q === PHONE,
       media: q,
@@ -137,75 +139,70 @@ describe("Settings v3 (S2)", () => {
     }));
     const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
 
-    // Renders root overview list directly inside the panel (no nested Sheet or custom dock).
+    // Renders single-line root overview list directly inside the panel (no nested Sheet, no expandable tree groups).
     expect(el.querySelector("[data-settings-sheet]")).toBeNull();
     expect(el.querySelector("[data-settings-dock]")).toBeNull();
+    expect(el.querySelector('[data-flip^="settings:group:"]')).toBeNull();
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
     expect(el.textContent).not.toContain("私人电脑");
-    expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
-    expect(el.querySelector('section[aria-label="Link"]')).not.toBeNull();
+    expect(el.querySelector('[data-flip="settings:links"]')).not.toBeNull();
 
-    // Tap a Link row -> flips to Link detail inside the same panel with ‹ back key.
-    const peerBtn = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!;
-    await click(peerBtn);
+    // Tap Link row -> flips to single-page LinksPage (cards default-collapsed) -> unfold StarFX-GServ.
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:links"]')!);
+    const peerCard = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!;
+    expect(el.textContent).not.toContain(OUT_LINK.url);
+    await click(peerCard.querySelector<HTMLElement>('[role="button"]'));
     expect(el.textContent).toContain(t("link.dirOut", { name: "StarFX-GServ" }));
     const backBtn = () => el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
     expect(backBtn()).not.toBeNull();
 
-    // Back returns to overview list -> open Local Members under 成员与 Bot -> drill into member detail -> back twice to list.
+    // Back returns to overview list -> open 成员 -> drill into 本机 -> back twice to list.
     await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
-    await click(el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!);
-    const kumoCard = el.querySelector<HTMLElement>('[data-member$="/k1"]')!;
-    await click(kumoCard.querySelector<HTMLElement>('[role="button"]'));
-    await click([...kumoCard.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("members.detail"))));
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:members"]')!);
     expect(backBtn()).not.toBeNull();
+    await click(el.querySelector<HTMLElement>('[data-flip="item:m:local"]')!);
+    expect(el.querySelector('[data-member$="/k1"]')).not.toBeNull();
     await click(backBtn());
     expect(backBtn()).not.toBeNull();
     await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
   });
 
-  test("same peer merges outgoing and incoming Links into one row and single page with direct link:<ID> roster", async () => {
-    const patchLink = vi.spyOn(api, "patchLink").mockImplementation(async (_id, p) => ({ ...OUT_LINK, ...p }) as typeof OUT_LINK);
+  test("single-page Link merges outgoing and incoming into default-collapsed card, jumps to per-person Members, and keeps MyAccounts on personal page", async () => {
+    const setAccess = vi.spyOn(api, "setAccess").mockImplementation(async (_m, who, g) => ({ who, admin: !!g.admin, bash: !!g.admin, ...g }));
     const el = await draw(<SettingsWindow tab="links" theme="auto" setTheme={() => {}} />);
 
-    // Exactly ONE row for StarFX-GServ in the Link section with bidirectional arrow tooltip.
+    // Exactly ONE card for StarFX-GServ on LinksPage with bidirectional arrow tooltip, collapsed by default.
     const linkSection = el.querySelector('section[aria-label="Link"]')!;
+    const card = linkSection.querySelector<HTMLElement>('[aria-label="StarFX-GServ"]')!;
     expect(linkSection.querySelectorAll('[aria-label="StarFX-GServ"]')).toHaveLength(1);
     expect(linkSection.querySelector(`[aria-label="${t("link.dirBoth", { name: "StarFX-GServ" })}"]`)).not.toBeNull();
+    expect(el.textContent).not.toContain(OUT_LINK.url);
 
-    // Streamlined LinkDetail separates connection, outbound summary, and inbound summary (account binding and member permissions live in 成员与 Bot).
-    const headings = [...el.querySelectorAll("section[data-settings-block]")]
-      .map((s) => s.firstElementChild?.textContent?.trim());
-    expect(headings).toEqual([
-      t("link.connection"),
-      t("link.dirOut", { name: "StarFX-GServ" }) + t("link.sharing"),
-      t("link.dirIn", { name: "StarFX-GServ" }) + t("link.sharedHere"),
-    ]);
+    // Unfold card -> clean basic data (address, outbound summary + switch, inbound summary, request access, delete).
+    await click(card.querySelector<HTMLElement>('[role="button"]'));
+    expect(el.textContent).toContain(OUT_LINK.url);
     expect(el.textContent).toContain("Iridium 开发");
-    expect(el.querySelectorAll("section[data-settings-block]")[2]!.textContent).not.toContain("Bash");
-    expect(el.textContent).not.toContain("Master");
-    expect(el.textContent).not.toContain("Restricted");
+    expect(el.textContent).toContain(t("link.askAccess"));
     expect(el.textContent).not.toContain("/*");
 
-    // Its one line of what it shares jumps to 成员与 Bot › StarFX-GServ, where it is set.
-    const cfgMembersBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith(t("settings.membersAndBots")))!;
-    await click(cfgMembersBtn);
-
-    // Its 全部账号 card, open for good: what the Link shares, each account's default; a group pressed is sent at once.
-    expect(el.textContent).toContain(t("members.everyone", { node: "StarFX-GServ" }));
-    expect(el.textContent).not.toContain("/*");
-    const everyGroup = [...el.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${t("members.groups")}"] button[role="checkbox"]`)][0]!;
+    // Clicking outbound summary jumps to 成员 › StarFX-GServ (pure per-person cards + 批量设置, zero rule cards).
+    const outSummaryBtn = [...card.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("members.groupCount", { n: 1 })))!;
+    await click(outSummaryBtn);
+    expect(el.textContent).not.toContain(t("members.openScope"));
+    expect(el.textContent).not.toContain(t("members.defaultAccess"));
+    const aliceCard = el.querySelector<HTMLElement>('[data-member="ir_starfx/alice"]')!;
+    await click(aliceCard.querySelector<HTMLElement>('[role="button"]'));
+    const everyGroup = [...aliceCard.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${t("members.groups")}"] button[role="checkbox"]`)][0]!;
     expect(everyGroup.textContent).toBe(t("members.all"));
     await click(everyGroup);
-    expect(patchLink).toHaveBeenCalled();
+    expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/alice", expect.objectContaining({ all: true, guilds: [] }));
 
-    // Account binding lives at the top of 成员与 Bot › 本机.
-    await click(el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!);
+    // Account binding (我的账号) lives on the user's own kumo (me) personal page.
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:me"]')!);
     const mine = [...el.querySelectorAll<HTMLElement>('[role="button"][aria-expanded]')].find((b) => b.textContent?.includes(t("bind.unbound")))!;
     await click(mine);
-    expect(el.textContent).toContain(t("bind.unbound"));
     const bindKey = [...el.querySelectorAll("button")].find((b) => b.textContent === t("bind.start"))!;
     await act(async () => bindKey.click());
     await flush();
@@ -216,15 +213,14 @@ describe("Settings v3 (S2)", () => {
     expect(document.body.textContent).toContain(t("bind.note"));
   });
 
-  test("New Link form drops both name inputs, uses one-way/two-way pills with descriptions and single-row group picker", async () => {
+  test("New Link form opens from LinksPage header, drops both name inputs, uses one-way/two-way pills and single-row group picker", async () => {
     const newLink = vi.spyOn(api, "newLink").mockResolvedValue({ ...OUT_LINK, id: "lk2", pairing: "pending" });
-    const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
+    const el = await draw(<SettingsWindow tab="links" theme="auto" setTheme={() => {}} />);
 
-    await click(el.querySelector<HTMLElement>(`section[aria-label="Link"] [aria-label="${t("link.add")}"]`)!);
+    await click(el.querySelector<HTMLElement>(`button[aria-label="${t("link.add")}"]`)!);
     // Neither "名字" nor "在对方的名字" input exists in the simplified form.
     expect(el.querySelector(`input[aria-label="${t("term.name")}"]`)).toBeNull();
     expect(el.querySelector(`input[aria-label="${t("link.as")}"]`)).toBeNull();
-    // Default one-way mode (recommended) shows its written description inside the mode card.
     expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.oneWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
     expect(el.textContent).toContain(t("link.twoWayDesc"));
     expect(el.textContent).toContain(t("link.oneWayDesc"));
@@ -234,15 +230,9 @@ describe("Settings v3 (S2)", () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(urlInput, "peer.example");
       urlInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    // Switch to two-way, back to one-way, then to two-way to verify both radio cards work.
-    await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)!);
-    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
-    await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.oneWay")}"]`)!);
-    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.oneWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
     await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)!);
     expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
 
-    // The groups flat: 全部 pressed.
     const allBox = [...el.querySelectorAll<HTMLButtonElement>(`[aria-label="${t("link.groups")}"] button[role="checkbox"]`)].find((b) => b.textContent === t("link.groupsAll"))!;
     await click(allBox);
 
@@ -258,10 +248,26 @@ describe("Settings v3 (S2)", () => {
     });
   });
 
-  test("crowns the Master's card among the members and omits Connected Computers sidebar", async () => {
+  test("crowns the Master's card among local members, omits ShareLink switch, and supports inline two-click member removal", async () => {
+    const revokeSpy = vi.spyOn(api, "revoke").mockResolvedValue({} as never);
+    const guestLogin: Login = { id: "g1", name: "Sora", app: "home", web: true, online: false, approvedAt: 1, createdAt: 1, lastSeenAt: 1, usedToday: 0 } as Login;
+    const guestPayload = { apps: [HOST, MAC, PEER], logins: [...LOGINS, guestLogin], invites: [], links: [OUT_LINK] };
+    queryClient.setQueryData(["apps"], guestPayload);
+    vi.spyOn(api, "apps").mockResolvedValue(guestPayload as never);
     const el = await draw(<SettingsWindow tab="members" theme="auto" setTheme={() => {}} />);
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
+    await click(el.querySelector<HTMLElement>('[data-flip="item:m:local"]')!);
     expect(el.querySelector('[data-member$="/k1"] linearGradient')).toBeTruthy();
+
+    const soraCard = el.querySelector<HTMLElement>('[data-member="home/g1"]')!;
+    await click(soraCard.querySelector<HTMLElement>('[role="button"]'));
+    expect(soraCard.textContent).toContain(t("members.manage"));
+    expect(soraCard.textContent).not.toContain("ShareLink");
+    const rmBtn = [...soraCard.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("apps.removeLogin"))!;
+    await click(rmBtn);
+    expect(rmBtn.textContent?.trim()).toBe(t("term.revokeSure"));
+    await click(rmBtn);
+    expect(revokeSpy).toHaveBeenCalledWith("g1");
   });
 
   test("incoming-only Link renders read-only bottom block without outgoing controls", async () => {
@@ -273,57 +279,104 @@ describe("Settings v3 (S2)", () => {
     expect(el.querySelector(`button[role="switch"][aria-label="${t("machines.on")}"]`)).toBeNull();
   });
 
-  test("deleting a personal computer from Computers (under Credentials) works in two immediate clicks without 1s lock, and deleting a Link never falls back to SignOut", async () => {
-    const revoke = vi.spyOn(api, "revoke").mockResolvedValue({} as never);
+  test("deleting a personal computer works in two clicks, LinksPage supports 申请权限 & 开放给对方, and Bot/Scripts show live RunPill holder without static permissions", async () => {
+    const revokeSpy = vi.spyOn(api, "revoke").mockResolvedValue({} as never);
     const removeLink = vi.spyOn(api, "removeLink").mockResolvedValue({} as never);
+    const askAccess = vi.spyOn(api, "askLinkAccess").mockResolvedValue({ peer: "ir_starfx", node: "StarFX-GServ", who: "home/k1", whoName: "kumo", at: 1 });
+    const offerBack = vi.spyOn(api, "offerReverseLink").mockResolvedValue({ peer: "ir_in", node: "MacIn", who: "home/k1", whoName: "kumo", all: true, at: 1 });
+    const inboundOnlyPeer: App = {
+      id: "ir_in",
+      name: "MacIn",
+      type: "iridium",
+      online: true,
+      usedToday: 0,
+      received: { on: true, offered: ["claude"], all: false, groups: [], folders: [], users: [] },
+    } as App;
+    const runningBot: App = {
+      id: "bot_k",
+      name: "koishi",
+      type: "app",
+      online: true,
+      owner: { id: "k1", name: "kumo" },
+      runAs: { who: "home/k1", name: "kumo", channel: "general" },
+      usedToday: 0,
+    } as App;
+    const richPayload = { apps: [HOST, MAC, PEER, inboundOnlyPeer, runningBot], logins: LOGINS, invites: [], links: [OUT_LINK] };
+    queryClient.setQueryData(["apps"], richPayload);
+    vi.spyOn(api, "apps").mockResolvedValue(richPayload as never);
+    const actorsPayload = {
+      bots: [],
+      scripts: [{ who: "home/script:deploy", name: "deploy", channel: "ops", enabled: true, owner: { id: "home/k1", name: "kumo" }, runAs: { who: "home/k1", name: "kumo" } }],
+      crons: [{ who: "home/script:cron:nightly", name: "nightly", channel: "ops", cron: "0 3 * * *", enabled: false }],
+    };
+    queryClient.setQueryData(["actors", ""], actorsPayload);
+    vi.spyOn(api, "actors").mockResolvedValue(actorsPayload as never);
+
     const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
 
-    // Personal computers moved from MeDetail to the top-level Computers tab under Credentials.
-    expect(el.querySelector('[data-flip="item:computer:mac"]')).toBeNull();
+    // 1. Delete personal computer in two immediate clicks.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:computers"]')!);
-    expect(el.textContent).toContain(t("concept.computerAsk"));
     await click(el.querySelector<HTMLElement>('[data-flip="item:computer:mac"]')!);
     const delBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("apps.deleteComputer"))!;
-    expect(delBtn).toBeTruthy();
-
-    // First click arms immediately with no 1s aria-disabled lock.
     await click(delBtn);
-    expect(delBtn.getAttribute("aria-disabled")).toBeNull();
     expect(delBtn.textContent?.trim()).toBe(t("term.revokeSure"));
-
-    // Second immediate click executes revoke.
     await click(delBtn);
-    expect(revoke).toHaveBeenCalledWith("mac");
+    expect(revokeSpy).toHaveBeenCalledWith("mac");
 
-    // Removing a top-level Link falls back to Looks instead of MeDetail/SignOut.
-    await click(el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!);
-    const delLink = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("apps.delete"))!;
+    // 2. LinksPage: 申请权限 on StarFX-GServ, 开放给对方 on inbound-only MacIn, and deleting a Link stays on LinksPage (never SignOut).
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:links"]')!);
+    const starCard = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!;
+    await click(starCard.querySelector<HTMLElement>('[role="button"]'));
+    await click([...starCard.querySelectorAll("button")].find((b) => b.textContent?.trim() === t("link.askAccess")));
+    await click([...starCard.querySelectorAll("button")].find((b) => b.textContent?.trim() === t("link.askAdmin")));
+    await click([...starCard.querySelectorAll("button")].find((b) => b.textContent?.trim() === t("link.askSend")));
+    expect(askAccess).toHaveBeenCalledWith("ir_starfx", { admin: true });
+
+    const macInCard = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="MacIn"]')!;
+    await click(macInCard.querySelector<HTMLElement>('[role="button"]'));
+    await click([...macInCard.querySelectorAll("button")].find((b) => b.textContent?.trim() === t("link.offerBack")));
+    const offerAllChip = [...macInCard.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${t("members.groups")}"] button`)].find((b) => b.textContent === t("members.all"))!;
+    await click(offerAllChip);
+    await click([...macInCard.querySelectorAll("button")].find((b) => b.textContent?.trim() === t("link.offerSend")));
+    expect(offerBack).toHaveBeenCalledWith("ir_in", { harness: [], all: true, groups: [] });
+
+    const delLink = [...starCard.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("apps.delete"))!;
     await click(delLink);
     await click(delLink);
     expect(removeLink).toHaveBeenCalledWith("lk1");
-    act(() => queryClient.setQueryData(["apps"], { apps: [HOST], logins: LOGINS, invites: [], links: [] }));
-    await flush();
     expect(el.textContent).not.toContain(t("me.logout"));
+
+    // 3. Bot page & Scripts page: zero static permission capsules, zero 长期授权, creator + live RunPill holder shown.
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:bots"]')!);
+    expect(el.textContent).toContain("koishi");
+    expect(el.textContent).toContain(t("actors.creator", { name: "kumo" }));
+    expect(el.querySelector('[data-run-holder="home/k1"]')).not.toBeNull();
+    expect(el.textContent).not.toContain("长期授权");
+
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:scripts"]')!);
+    expect(el.textContent).toContain("deploy");
+    expect(el.textContent).toContain("#ops");
+    expect(el.querySelector('[data-run-holder="home/k1"]')).not.toBeNull();
+    expect(el.querySelector('[data-flip="item:actor:home/script:cron:nightly"] .grayscale')).not.toBeNull();
   });
 
-  test("desktop full-page settings uses 4 balanced groups, pure-expandable group rows, split storage, and bottom-left return pill", async () => {
+  test("desktop full-page settings uses single-line flat sidebar across 4 balanced groups, single top profile entry, and top-left return button", async () => {
     const onClose = vi.fn();
     const el = await draw(<SettingsWindow fullPage onClose={onClose} theme="auto" setTheme={() => {}} />);
-    expect(el.querySelector('[data-settings-desktop]')).toBeTruthy();
+    expect(el.querySelector("[data-settings-desktop]")).toBeTruthy();
 
-    // Roles group expands to per-node child pages (local + peers).
-    const rolesGroup = el.querySelector<HTMLElement>('[data-flip="settings:group:roles"]')!;
-    expect(rolesGroup.getAttribute("aria-label")).toBe(t("settings.roles"));
-    expect(rolesGroup.getAttribute("aria-expanded")).toBe("false");
-    await click(rolesGroup);
-    expect(rolesGroup.getAttribute("aria-expanded")).toBe("true");
-    expect(el.querySelector('[data-flip="settings:r:local"]')).toBeTruthy();
+    // Zero expandable tree folders in left sidebar, and single kumo profile row at top only.
+    expect(el.querySelector('[data-flip^="settings:group:"]')).toBeNull();
+    expect(el.querySelectorAll('[data-flip="settings:me"]')).toHaveLength(1);
 
-    // Harness group expands to per-Harness child pages without mixed overview.
-    const harnessGroup = el.querySelector<HTMLElement>('[data-flip="settings:group:harness"]')!;
-    await click(harnessGroup);
-    expect(harnessGroup.getAttribute("aria-expanded")).toBe("true");
-    await click(el.querySelector<HTMLElement>('[data-flip="settings:h:claude"]')!);
+    // Roles opens node overview on the right -> drills into Local RoleBoard.
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:roles"]')!);
+    expect(el.querySelector('[data-flip="item:r:local"]')).toBeTruthy();
+    expect(el.querySelector('[data-flip="item:r:ir_starfx"]')).toBeTruthy();
+
+    // Harness opens overview on the right -> drills into Claude detail.
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:harness"]')!);
+    await click(el.querySelector<HTMLElement>('[data-flip="item:h:claude"]')!);
     expect(el.textContent).toContain("Claude");
     expect(el.textContent).toContain(t("harness.inMembers"));
 
@@ -331,17 +384,10 @@ describe("Settings v3 (S2)", () => {
     expect(el.querySelector('[data-flip="settings:storage"]')).toBeTruthy();
     expect(el.querySelector('[data-flip="settings:cache"]')).toBeTruthy();
 
-    // Link is an expandable group row carrying its peer children.
-    const linkSection = el.querySelector('section[aria-label="Link"]')!;
-    expect(linkSection).toBeTruthy();
-    expect(linkSection.querySelector('[data-flip="settings:group:link"]')?.getAttribute("aria-expanded")).toBe("true");
-    expect(linkSection.querySelector('[aria-label="StarFX-GServ"]')).toBeTruthy();
-
-    // Desktop full-page sidebar keeps the bottom-left account pill with return control.
+    // Top-left return control closes full-page Settings.
     const ret = el.querySelector<HTMLButtonElement>("[data-settings-return]");
     expect(ret).toBeTruthy();
 
-    // Header Guide icon opens Guide without an oversized hero wash card.
     const guideBtn = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("guide.title")}"]`);
     expect(guideBtn).toBeTruthy();
     await click(guideBtn);
@@ -352,7 +398,7 @@ describe("Settings v3 (S2)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test("My account drops unbound count when bound, and disconnected Links/computers grey out in Settings", async () => {
+  test("My account on personal page drops unbound count when bound, and disconnected Links/computers grey out across Settings", async () => {
     const offlinePeer: App = { id: "ir_otae", name: "otae", type: "iridium", online: false, usedToday: 0, received: { on: true, offered: ["claude"], all: false, groups: [], folders: [], users: [] } } as App;
     const offlineLink: ServerLink = { id: "lk_off", name: "otae", url: "https://otae.example", app: "ir_otae", on: true, connected: false, all: false, groups: [], offered: [] };
     const offlineMac: App = { ...MAC, online: false };
@@ -363,23 +409,16 @@ describe("Settings v3 (S2)", () => {
       binds: [{ here: "home/k1", there: "ir_starfx/alice", peer: "ir_starfx", peerName: "StarFX-GServ", state: "bound", name: "kumo", hereName: "kumo", thereName: "Alice" }],
     } as never);
 
-    const el = await draw(<SettingsWindow tab="members" theme="auto" setTheme={() => {}} />);
-
-    // 我的账号 shows only the bound peer name ("已绑定 StarFX-GServ") with no "N 个未绑定" noise.
+    // Default desktop page is me (kumo) -> 我的账号 shows only bound peer name ("已绑定 StarFX-GServ") with no "N 个未绑定".
+    const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
     expect(el.textContent).toContain(t("bind.boundTo", { names: "StarFX-GServ" }));
     expect(el.textContent).not.toContain("个未绑定");
 
-    // Disconnected Link in sidebar (both under 成员与 Bot and Link) has faint row + greyscale avatar.
-    const linkNavRow = el.querySelector<HTMLElement>('[data-flip="settings:k:lk_off"]')!;
-    expect(linkNavRow.className).toContain("opacity-55");
-    expect(linkNavRow.querySelector(".grayscale")).not.toBeNull();
-    const memberLinkRow = el.querySelector<HTMLElement>('[data-flip="settings:m:lk_off"]')!;
-    expect(memberLinkRow.className).toContain("opacity-55");
-    expect(memberLinkRow.querySelector(".grayscale")).not.toBeNull();
-
-    // Opening the disconnected Link detail page greys its header avatar and cached inbound shares.
-    await click(linkNavRow);
-    expect(el.querySelector(".page-head .grayscale")).not.toBeNull();
+    // Disconnected Link in Members overview and LinksPage has greyscale avatar.
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:members"]')!);
+    expect(el.querySelector('[data-flip="item:m:lk_off"] .grayscale')).not.toBeNull();
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:links"]')!);
+    expect(el.querySelector('[data-flip="settings:k:lk_off"] .grayscale')).not.toBeNull();
 
     // Disconnected Lite Bash computer also greys its avatar in Settings › Lite Bash.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:computers"]')!);

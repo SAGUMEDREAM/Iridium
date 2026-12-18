@@ -130,19 +130,18 @@ describe("SettingsWindow without Agents page and with Link drag-to-reorder", () 
 
     const host = await draw(
       <Dialog.Root open>
-        <SettingsWindow tab="roles" theme="auto" setTheme={() => {}} />
+        <SettingsWindow tab="links" theme="auto" setTheme={() => {}} />
       </Dialog.Root>,
     );
 
     // Agents settings row is completely gone.
     expect(host.querySelector('[data-flip="settings:managed"]')).toBeNull();
 
-    const texts = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)].map((el) => el.getAttribute("aria-label"));
-    expect(texts('section[aria-label="Link"] [role="treeitem"][data-flip^="settings:k:"]')).toEqual(["Gamma", "Alpha", "Beta"]);
-    expect(texts(`[role="group"][aria-label="${t("settings.membersAndBots")}"] [role="treeitem"][data-flip^="settings:m:lk_"]`)).toEqual(["Gamma", "Alpha", "Beta"]);
-    expect(texts(`[role="group"][aria-label="${t("settings.roles")}"] [role="treeitem"][data-flip^="settings:r:node_"]`)).toEqual(["Gamma", "Alpha", "Beta"]);
+    const labels = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)].map((el) => el.getAttribute("aria-label"));
+    const names = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)].map((el) => el.querySelector(".truncate")?.textContent?.trim());
+    expect(labels('section[aria-label="Link"] [data-flip^="settings:k:"]')).toEqual(["Gamma", "Alpha", "Beta"]);
 
-    // Drag Beta above Gamma in Settings › Link.
+    // Drag Beta above Gamma on the single-page Link list.
     const betaRow = host.querySelector<HTMLElement>('section[aria-label="Link"] [data-flip="settings:k:lk_b"]')!;
     const gammaRow = host.querySelector<HTMLElement>('section[aria-label="Link"] [data-flip="settings:k:lk_c"]')!;
     vi.spyOn(gammaRow, "getBoundingClientRect").mockReturnValue({ top: 100, bottom: 130, height: 30, left: 0, right: 200, width: 200, x: 0, y: 100, toJSON() {} });
@@ -165,9 +164,13 @@ describe("SettingsWindow without Agents page and with Link drag-to-reorder", () 
     });
 
     expect(putSpy).toHaveBeenCalledWith({ linkOrder: ["node_b", "node_c", "node_a"] });
-    expect(texts('section[aria-label="Link"] [role="treeitem"][data-flip^="settings:k:"]')).toEqual(["Beta", "Gamma", "Alpha"]);
-    expect(texts(`[role="group"][aria-label="${t("settings.membersAndBots")}"] [role="treeitem"][data-flip^="settings:m:lk_"]`)).toEqual(["Beta", "Gamma", "Alpha"]);
-    expect(texts(`[role="group"][aria-label="${t("settings.roles")}"] [role="treeitem"][data-flip^="settings:r:node_"]`)).toEqual(["Beta", "Gamma", "Alpha"]);
+    expect(labels('section[aria-label="Link"] [data-flip^="settings:k:"]')).toEqual(["Beta", "Gamma", "Alpha"]);
+
+    // Switch to Members and Roles overview pages and confirm the same peer order applies there too.
+    await act(async () => host.querySelector<HTMLElement>('[data-flip="settings:members"]')!.click());
+    expect(names('[data-flip^="item:m:lk_"]')).toEqual(["Beta", "Gamma", "Alpha"]);
+    await act(async () => host.querySelector<HTMLElement>('[data-flip="settings:roles"]')!.click());
+    expect(names('[data-flip^="item:r:node_"]')).toEqual(["Beta", "Gamma", "Alpha"]);
   });
 });
 

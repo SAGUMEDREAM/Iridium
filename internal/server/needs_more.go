@@ -34,7 +34,9 @@ func (s *Server) wireNeeds() {
 	s.asks.restoreGrants(s.st, s.logf)
 	s.asks.restoreApprovals(s.relay.RestoreApproval)
 	s.more = &moreNeeds{askSeen: map[string]int64{}}
-	s.asks.more = func() []api.Need { return append(s.askNeeds(), s.bindNeeds()...) }
+	s.asks.more = func() []api.Need {
+		return append(append(append(s.askNeeds(), s.bindNeeds()...), s.linkAccessNeeds()...), s.linkOfferNeeds()...)
+	}
 	s.asks.escalatedAt = s.escAt.Load
 	s.ss.Watch(func(n session.Notice) {
 		switch n.Kind {
@@ -43,8 +45,12 @@ func (s *Server) wireNeeds() {
 			s.asks.poke()
 		case session.NoticeEnded:
 			s.clearEscalatedSession(n.Session)
+			s.clearTrackedSessionTurn(n.Session)
 			s.asks.poke()
-		case session.NoticeAsk, session.NoticeStatus, session.NoticeTurnEnd, session.NoticeError:
+		case session.NoticeTurnEnd, session.NoticeError:
+			s.clearTrackedSessionTurn(n.Session)
+			s.asks.poke()
+		case session.NoticeAsk, session.NoticeStatus:
 			s.asks.poke()
 		}
 	})
@@ -119,6 +125,8 @@ func needRefusal(c caller, n api.Need) error {
 		return &access.Denied{Need: access.NeedBash, Rule: "ask a qualified administrator to handle this request in person"}
 	case api.NeedLinkBind:
 		return &access.Denied{Need: access.NeedPerson, Rule: "use the login receiving this binding request"}
+	case api.NeedLinkAccess, api.NeedLinkOffer:
+		return errApprove
 	}
 	return errApprove
 }
@@ -140,6 +148,8 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 		return s.panel(c)
 	case api.NeedLinkBind:
 		return webPerson(c) && n.Bind != nil && c.ID() == n.Bind.Here
+	case api.NeedLinkAccess, api.NeedLinkOffer:
+		return s.panel(c)
 	case api.NeedSecretSet:
 		return s.mayAnswerSecretSet(c, n.Name) || s.mayStoreForTask(c, n)
 	case api.NeedSecretUse:

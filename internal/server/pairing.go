@@ -503,7 +503,7 @@ func (s *Server) pairAllowed(nd api.Need, pairer string) (*api.Token, error) {
 	if err != nil {
 		return nil, err
 	}
-	if (computer || typ == linkAppType) && pairer != "" {
+	if pairer != "" {
 		if info, err = s.gate().SetOwner(info.ID, pairer); err != nil {
 			return nil, err
 		}

@@ -982,6 +982,9 @@ export const SystemID = "system";
 export interface App {
   received?: LinkAccess; // the incoming grant visible to this login
   linkGrant?: MachineGrant; // nil until a peer advertises its access policy
+  pendingAsk?: LinkAccessAsk; // caller's pending permission ask to this linked Iridium
+  pendingOffer?: LinkOfferAsk; // pending outbound share offer to this inbound-only linked Iridium
+  runAs?: RunHolder; // live permission holder while this Bot is running work
   id: string;
   name: string;
   type?: string; // computer (it paired as one, saying its system), else what it is shown as (bot…)
@@ -1029,9 +1032,8 @@ export interface App {
    */
   computer?: Computer;
   /**
-   * Owner: whose computer it is, the login of this node that allowed its pairing (or set it later,
-   * PUT /v1/internal/apps/{id}/owner); one there before 2026-11-30, the first login's; nil for one
-   * paired at the host since, and for any app not a computer.
+   * Owner: whose computer or Bot it is, the login of this node that created or allowed its pairing
+   * (or set it later, PUT /v1/internal/apps/{id}/owner).
    */
   owner?: AppOwner;
   /**
@@ -1042,11 +1044,21 @@ export interface App {
   managedLogins?: boolean;
 }
 /**
- * AppOwner is a computer's owner: a login of this node, by its ID and its name now.
+ * AppOwner is a computer's or Bot's owner: a login of this node, by its ID and its name now.
  */
 export interface AppOwner {
   id: string;
   name: string;
+}
+/**
+ * RunHolder is the person whose permissions an automation (Bot, channel script, or cron trigger)
+ * was created by or is currently executing with.
+ */
+export interface RunHolder {
+  who: string;
+  name: string;
+  avatar?: string;
+  channel?: string;
 }
 /**
  * SetOwner is PUT /v1/internal/apps/{id}/owner: the computer is Login's (a login of this node, by its
@@ -1534,6 +1546,16 @@ export const NeedLinkBind: NeedKind = "link_bind";
  */
 export const NeedLinkConfirm: NeedKind = "link_confirm";
 /**
+ * NeedLinkAccess: a login of a linked node asks a local administrator for additional Link
+ * permissions (Harness kinds, shared groups, or Member access; Need.LinkAccess).
+ */
+export const NeedLinkAccess: NeedKind = "link_access";
+/**
+ * NeedLinkOffer: an inbound-only linked node offers an outbound Link share back over the
+ * existing connection for a local administrator to confirm (Need.LinkOffer).
+ */
+export const NeedLinkOffer: NeedKind = "link_offer";
+/**
  * Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
  * or what an agent's ir asked for that only a person may give. It waits in the carried state
  * "needs" till the host or a login of this node not a guest answers it. No secrets.
@@ -1601,6 +1623,75 @@ export interface Need {
    * Bind: link_bind, the pair asked.
    */
   bind?: BindNeed;
+  /**
+   * LinkAccess: link_access, the cross-node permission request.
+   */
+  linkAccess?: LinkAccessAsk;
+  /**
+   * LinkOffer: link_offer, an outbound share offer over an existing inbound Link.
+   */
+  linkOffer?: LinkOfferAsk;
+}
+/**
+ * NewLinkAccessAsk is POST /v1/internal/nodes/{node}/ask-access.
+ */
+export interface NewLinkAccessAsk {
+  harness?: string[];
+  groups?: boolean;
+  admin?: boolean;
+  note?: string;
+}
+/**
+ * LinkAccessAsk describes a cross-node permission request from Who on Peer to a linked Iridium.
+ */
+export interface LinkAccessAsk {
+  peer: string;
+  node?: string;
+  who: string;
+  whoName?: string;
+  avatar?: string;
+  harness?: string[];
+  groups?: boolean;
+  admin?: boolean;
+  note?: string;
+  at?: number /* int64 */;
+}
+/**
+ * NewLinkOfferAsk is POST /v1/internal/nodes/{node}/offer-link.
+ */
+export interface NewLinkOfferAsk {
+  harness?: string[];
+  all?: boolean;
+  groups?: number /* int64 */[];
+}
+/**
+ * LinkOfferAsk describes an outbound share offer sent over an existing ReceiveOnly Link.
+ */
+export interface LinkOfferAsk {
+  peer: string;
+  node?: string;
+  who: string;
+  whoName?: string;
+  avatar?: string;
+  harness?: string[];
+  all?: boolean;
+  groups?: number /* int64 */[];
+  at?: number /* int64 */;
+}
+/**
+ * PeerLinkAccess is POST /v1/internal/link/asks over a Link connection.
+ */
+export interface PeerLinkAccess {
+  op: string; // ask, drop, done, offer, offer_drop, offer_done
+  from: string;
+  name?: string;
+  harness?: string[];
+  groups?: boolean;
+  all?: boolean;
+  groupList?: number /* int64 */[];
+  admin?: boolean;
+  note?: string;
+  allowed?: boolean;
 }
 /**
  * Needs is the carried state "needs" (GET /v1/internal/needs): the pending ones, oldest first, as the
@@ -3057,6 +3148,8 @@ export interface ActorInfo {
   admin?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
+  owner?: RunHolder;
+  runAs?: RunHolder;
 }
 
 //////////

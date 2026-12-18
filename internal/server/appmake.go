@@ -41,6 +41,19 @@ func (s *Server) madeBy(w http.ResponseWriter, r *http.Request, c caller) (agent
 	return false, false
 }
 
+func (s *Server) appOwnerLogin(c caller) string {
+	if webPerson(c) && c.Login != "" {
+		return c.Login
+	}
+	if c.Host() {
+		if c.Login != "" && c.Login != gate.HostID {
+			return c.Login
+		}
+		return s.hostMasterLogin()
+	}
+	return ""
+}
+
 // makeApp is POST /v1/internal/apps {name, secret?}: the app and its TOKEN, once; an agent's, a
 // need (app_make).
 func (s *Server) makeApp(w http.ResponseWriter, r *http.Request) {
@@ -61,22 +74,32 @@ func (s *Server) makeApp(w http.ResponseWriter, r *http.Request) {
 		s.askForToken(w, r, c, api.Need{Kind: api.NeedAppMake, Name: strings.TrimSpace(req.Name)}, req.Secret)
 		return
 	}
-	info, tok, login, err := s.newApp(req.Name)
+	info, tok, login, err := s.newApp(req.Name, s.appOwnerLogin(c))
 	if err != nil {
 		s.appNameDone(w, r, err)
 		return
 	}
 	s.logf("server: %s made the app %s by hand", c.Name, info.Name)
 	app := s.appOf(info)
+	if info.Owner != "" {
+		if o, ok := s.gate().Endpoint(info.Owner); ok && o.Kind == gate.KindPanel {
+			app.Owner = &api.AppOwner{ID: o.ID, Name: o.Name}
+		}
+	}
 	reply(w, http.StatusOK, api.Token{App: app, Token: tok, Login: login})
 }
 
 // newApp makes app name with its TOKEN, as a paired one is, and its one login (its
 // ID, the last).
-func (s *Server) newApp(name string) (gate.EndpointInfo, string, string, error) {
+func (s *Server) newApp(name, owner string) (gate.EndpointInfo, string, string, error) {
 	info, tok, err := s.gate().CreateApp(name, "")
 	if err != nil {
 		return info, "", "", err
+	}
+	if owner != "" {
+		if owned, ownErr := s.gate().SetOwner(info.ID, owner); ownErr == nil {
+			info = owned
+		}
 	}
 	// Its one login: its ID Iridium's (newLoginID), its name the app's. The app is one bot (kumo,
 	// 2026-12-02): Satori says the login by the app's name and face.
@@ -99,11 +122,16 @@ func (s *Server) newApp(name string) (gate.EndpointInfo, string, string, error) 
 // app or a computer (its TOKEN is its executor's: it pairs again).
 func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	agent, ok := s.madeBy(w, r, c)
-	if !ok {
-		return
-	}
 	info, found := s.appRef(r.PathValue("id"))
+	owner := found && s.ownBot(c, info.ID)
+	agent := false
+	if !owner {
+		var ok bool
+		agent, ok = s.madeBy(w, r, c)
+		if !ok {
+			return
+		}
+	}
 	if !found || info.Kind != gate.KindChannel || info.Host() || s.isComputer(info) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app")
 		return
@@ -170,7 +198,7 @@ func (s *Server) tokenAllowed(nd api.Need, c caller, st *api.NeedState) error {
 	var tok string
 	var err error
 	if nd.Kind == api.NeedAppMake {
-		info, tok, _, err = s.newApp(nd.Name)
+		info, tok, _, err = s.newApp(nd.Name, s.appOwnerLogin(c))
 	} else {
 		if nd.App == nil {
 			return errors.New("no app")

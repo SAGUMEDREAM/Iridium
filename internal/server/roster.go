@@ -199,6 +199,12 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 				s.error(w, r, err)
 				return
 			}
+			if target.link != nil {
+				if err := s.mayOffer(c, harnessToAgents(a.Harness), offerKinds(target.link.Offered)); err != nil {
+					s.forbid(w, r, err)
+					return
+				}
+			}
 		}
 		switch {
 		case useRoster(m) && user == target.node+"/*" && a.Admin:
@@ -221,6 +227,9 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	if err := s.st.ChangeAccess(target.machine, user, target.Master, next); err != nil {
 		s.gateDone(w, r, err)
 		return
+	}
+	if target.link != nil && next != nil && (next.Harness != nil || next.ShareLink) {
+		s.syncLinkScopeFromMembers(target.link.ID)
 	}
 	s.accessUpdated(target.machine, user)
 	if next == nil {
@@ -268,7 +277,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 		return fmt.Errorf("%w: %v", session.ErrBadRequest, err)
 	}
 	for _, g := range gs {
-		if !master && !by.Allows(g) || l != nil && !l.Shares(g) {
+		if !master && !by.Allows(g) || (l != nil && !memberWrite && !l.Shares(g)) {
 			return &access.Denied{What: "giving a folder group", Rule: "a group given is one the giver has and, on a Link, one it shares"}
 		}
 	}
@@ -279,8 +288,9 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 	return nil
 }
 
-// checkHarness: a's Harness is known kinds, or "*" alone; on a Link, kinds it offers, and no
-// ShareLink (one of another Iridium offers nothing of this one's).
+// checkHarness: a's Harness is known kinds, or "*" alone; on a Link, ShareLink is always cleared
+// (one of another Iridium offers nothing of this one's), and the Link's wire scope auto-syncs as
+// the union of its member rows (kumo #1022).
 func (s *Server) checkHarness(a *store.Access, l *serverlink.Link) error {
 	if slices.Contains(a.Harness, api.AllHarness) {
 		a.Harness = []string{api.AllHarness}
@@ -293,8 +303,6 @@ func (s *Server) checkHarness(a *store.Access, l *serverlink.Link) error {
 			continue
 		case k != api.AllHarness && !api.Agent(k).Known():
 			return fmt.Errorf("%w: no such Harness %q (GET internal/agents)", session.ErrBadRequest, k)
-		case l != nil && k != api.AllHarness && !slices.Contains(offerKinds(l.Offered), api.Agent(k)):
-			return &access.Denied{What: "giving " + k + " on Link " + cmp.Or(s.nodeName(l.App), l.Name, l.ID), Rule: "a Link's member uses only the kinds the Link offers (its 全部账号)"}
 		}
 		seen[k] = true
 		kinds = append(kinds, k)
@@ -304,6 +312,78 @@ func (s *Server) checkHarness(a *store.Access, l *serverlink.Link) error {
 		a.ShareLink = false
 	}
 	return nil
+}
+
+// syncLinkScopeFromMembers updates an outgoing Link's wire Offered/All/Groups as the union of its
+// member rows so per-person configuration never requires a separate ceiling card (kumo #1022).
+func (s *Server) syncLinkScopeFromMembers(linkID string) {
+	if s.links == nil || s.st == nil {
+		return
+	}
+	l, ok := s.links.Outgoing(linkID)
+	if !ok {
+		return
+	}
+	m, err := s.st.AccessList("link:" + linkID)
+	if err != nil {
+		return
+	}
+	wantKind := map[api.Agent]bool{}
+	unionAll := false
+	seenGroup := map[int64]bool{}
+	var unionGroups []int64
+	for _, row := range m.Users {
+		if slices.Contains(row.Harness, api.AllHarness) {
+			for _, k := range api.Agents {
+				wantKind[k] = true
+			}
+		} else {
+			for _, k := range row.Harness {
+				if api.Agent(k).Known() {
+					wantKind[api.Agent(k)] = true
+				}
+			}
+		}
+		if row.All {
+			unionAll = true
+		} else {
+			for _, g := range row.Guilds {
+				if !seenGroup[g] {
+					seenGroup[g] = true
+					unionGroups = append(unionGroups, g)
+				}
+			}
+		}
+	}
+	if unionAll {
+		unionGroups = []int64{}
+	} else {
+		slices.Sort(unionGroups)
+		if unionGroups == nil {
+			unionGroups = []int64{}
+		}
+	}
+	var unionOffers []api.ServerLinkOffer
+	keptKind := map[api.Agent]bool{}
+	for _, o := range l.Offered {
+		if wantKind[o.Agent] {
+			unionOffers = append(unionOffers, api.ServerLinkOffer{Login: o.Login, Agent: o.Agent, Cwd: o.Cwd})
+			keptKind[o.Agent] = true
+		}
+	}
+	for _, k := range api.Agents {
+		if wantKind[k] && !keptKind[k] {
+			unionOffers = append(unionOffers, api.ServerLinkOffer{Login: string(k), Agent: k})
+		}
+	}
+	if unionOffers == nil {
+		unionOffers = []api.ServerLinkOffer{}
+	}
+	_ = s.links.SetScope(linkID, api.ServerLinkPatch{
+		Offered: &unionOffers,
+		All:     &unionAll,
+		Groups:  &unionGroups,
+	})
 }
 
 func hasKey(m map[string]store.Access, k string) bool {

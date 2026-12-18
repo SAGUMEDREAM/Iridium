@@ -169,7 +169,7 @@ test("all role jumps route to the unified Settings roles tab", () => {
   expect(roleShown()).toBe("");
 });
 
-test("SettingsWindow embeds the full RoleBoard directly in the roles tab and responds to openRoles", () => {
+test("SettingsWindow opens Roles node overview in the roles tab, drills into RoleBoard, and responds to openRoles", () => {
   choices();
   vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [], links: [], computers: [] } as never);
   vi.spyOn(api, "settings").mockResolvedValue({} as never);
@@ -180,7 +180,8 @@ test("SettingsWindow embeds the full RoleBoard directly in the roles tab and res
       <SettingsWindow fullPage tab="roles" theme="auto" setTheme={() => {}} onClose={() => {}} />
     </Dialog.Root>,
   );
-  // Full RoleBoard cards + "+" creation card live directly inside Settings (no separate manage button).
+  // Roles sidebar item opens node overview first; clicking Local opens the full RoleBoard.
+  press(host.querySelector('[data-flip="item:r:local"]')!);
   expect(host.querySelector('button[aria-label="Claude · Tester"]')).not.toBeNull();
   expect(host.textContent).toContain(t("role.new"));
   expect(host.textContent).not.toContain("管理角色");
@@ -190,12 +191,12 @@ test("SettingsWindow embeds the full RoleBoard directly in the roles tab and res
   expect(roleShown()).toBe("r1");
   expect(host.querySelector(`button[aria-label="${t("composer.model")}"]`)).not.toBeNull();
 
-  // Clicking the local Roles row in the Settings sidebar returns to the cards strip.
-  press(host.querySelector('[data-flip="settings:r:local"]')!);
+  // Clicking the single-line Roles row in the Settings sidebar returns to the Roles overview and resets roleShown.
+  press(host.querySelector('[data-flip="settings:roles"]')!);
   expect(roleShown()).toBe("");
-  expect(host.querySelector('button[aria-label="Claude · Tester"]')).not.toBeNull();
+  expect(host.querySelector('[data-flip="item:r:local"]')).not.toBeNull();
 
-  // Switching away to Looks and calling openRoles(id) jumps straight back to Roles at that role.
+  // Switching away to Looks and calling openRoles(id) jumps straight back to Local RoleBoard at that role.
   press(host.querySelector('[data-flip="settings:looks"]')!);
   expect(host.textContent).toContain(t("settings.theme"));
   act(() => openRoles("r2"));

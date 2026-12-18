@@ -6,6 +6,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -63,6 +64,42 @@ func (s *Server) usesComputer(c caller, ref string) error {
 // owns: the request's path value param names a computer c owns.
 func (s *Server) owns(param string) func(c caller, r *http.Request) bool {
 	return func(c caller, r *http.Request) bool { return s.ownComputer(c, r.PathValue(param)) }
+}
+
+// ownBot reports whether c, a local login in person, is the creator/owner of Bot app ref.
+func (s *Server) ownBot(c caller, ref string) bool {
+	if !webPerson(c) || c.script != "" || ref == "" {
+		return false
+	}
+	info, ok := s.appRef(ref)
+	return ok && s.appMayManageLogins(info) && info.Owner != "" && info.Owner == c.Login
+}
+
+// ownBotMember reports whether who is a host Bot login (<self>/<app>/<login>) owned by c.
+func (s *Server) ownBotMember(c caller, who string) bool {
+	node, app, _, ok := ident.BotLogin(who)
+	return ok && node == s.self && s.ownBot(c, app)
+}
+
+// ownsAnyBot reports whether c in person owns at least one Bot app on this node.
+func (s *Server) ownsAnyBot(c caller) bool {
+	if !webPerson(c) || c.script != "" {
+		return false
+	}
+	for _, e := range s.gate().Access().Endpoints {
+		if s.appMayManageLogins(e) && e.Owner == c.Login {
+			return true
+		}
+	}
+	return false
+}
+
+// ownsApp: param names a computer or Bot app owned by c.
+func (s *Server) ownsApp(param string) func(c caller, r *http.Request) bool {
+	return func(c caller, r *http.Request) bool {
+		id := r.PathValue(param)
+		return s.ownComputer(c, id) || s.ownBot(c, id)
+	}
 }
 
 // approverOr admits an admin in person or an owner managing their own connection.
