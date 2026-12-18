@@ -14,6 +14,7 @@ import (
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/composite"
+	"github.com/jezek/xgb/randr"
 	"github.com/jezek/xgb/shape"
 	x "github.com/jezek/xgb/xproto"
 )
@@ -21,13 +22,16 @@ import (
 // One connection per script. DISPLAY and XAUTHORITY belong to the host,
 // never to the remote caller. No probing other users' displays.
 type xDesktop struct {
-	c                 *xgb.Conn
-	setup             *x.SetupInfo
-	screen            *x.ScreenInfo
-	root              x.Window
-	stack, title, pid x.Atom
-	composite, shape  bool
-	marker            x.Window
+	c                  *xgb.Conn
+	setup              *x.SetupInfo
+	screen             *x.ScreenInfo
+	root               x.Window
+	stack, title, pid  x.Atom
+	composite, shape   bool
+	hasRandr           bool
+	marker             x.Window
+	mpx                *xMPX
+	mpxTried           bool
 }
 
 func NewNativeBackend() (Backend, error) {
@@ -61,10 +65,28 @@ func NewNativeBackend() (Backend, error) {
 		v, err := shape.QueryVersion(c).Reply()
 		b.shape = err == nil && v != nil && (v.MajorVersion > 1 || v.MinorVersion >= 1)
 	}
+	if randr.Init(c) == nil {
+		v, err := randr.QueryVersion(c, 1, 3).Reply()
+		b.hasRandr = err == nil && v != nil && (v.MajorVersion > 1 || v.MinorVersion >= 3)
+	}
 	return b, nil
 }
 
+func (b *xDesktop) ensureMPX() *xMPX {
+	if !b.mpxTried {
+		b.mpxTried = true
+		if m, err := openXMPX(b.c, b.root); err == nil {
+			b.mpx = m
+		}
+	}
+	return b.mpx
+}
+
 func (b *xDesktop) Close() error {
+	if b.mpx != nil {
+		b.mpx.Close()
+		b.mpx = nil
+	}
 	b.c.Close()
 	return nil
 }
@@ -74,11 +96,71 @@ func (b *xDesktop) Permissions() Permissions {
 }
 
 func (b *xDesktop) Displays() ([]Display, error) {
+	if b.hasRandr {
+		if ds := b.randrDisplays(); len(ds) > 0 {
+			return ds, nil
+		}
+	}
 	g, err := x.GetGeometry(b.c, x.Drawable(b.root)).Reply()
 	if err != nil {
 		return nil, err
 	}
 	return []Display{{ID: uint32(b.root), Main: true, LogicalW: float64(g.Width), LogicalH: float64(g.Height), PixelW: int(g.Width), PixelH: int(g.Height), Scale: 1}}, nil
+}
+
+func (b *xDesktop) randrDisplays() []Display {
+	var crtcs []randr.Crtc
+	var cfgTS x.Timestamp
+	if res, err := randr.GetScreenResourcesCurrent(b.c, b.root).Reply(); err == nil && res != nil {
+		crtcs, cfgTS = res.Crtcs, res.ConfigTimestamp
+	} else if res2, err := randr.GetScreenResources(b.c, b.root).Reply(); err == nil && res2 != nil {
+		crtcs, cfgTS = res2.Crtcs, res2.ConfigTimestamp
+	} else {
+		return nil
+	}
+	var primary randr.Output
+	if p, err := randr.GetOutputPrimary(b.c, b.root).Reply(); err == nil && p != nil {
+		primary = p.Output
+	}
+	var out []Display
+	for _, crtc := range crtcs {
+		ci, err := randr.GetCrtcInfo(b.c, crtc, cfgTS).Reply()
+		if err != nil || ci == nil || ci.Width == 0 || ci.Height == 0 || len(ci.Outputs) == 0 {
+			continue
+		}
+		isMain := false
+		for _, o := range ci.Outputs {
+			if o == primary {
+				isMain = true
+				break
+			}
+		}
+		out = append(out, Display{
+			Index:    len(out),
+			ID:       uint32(crtc),
+			Main:     isMain,
+			OriginX:  float64(ci.X),
+			OriginY:  float64(ci.Y),
+			LogicalW: float64(ci.Width),
+			LogicalH: float64(ci.Height),
+			PixelW:   int(ci.Width),
+			PixelH:   int(ci.Height),
+			Scale:    1,
+		})
+	}
+	if len(out) > 0 {
+		hasMain := false
+		for _, d := range out {
+			if d.Main {
+				hasMain = true
+				break
+			}
+		}
+		if !hasMain {
+			out[0].Main = true
+		}
+	}
+	return out
 }
 
 func (b *xDesktop) prop(id x.Window, atom x.Atom) []byte {
@@ -150,7 +232,7 @@ func (b *xDesktop) list(all bool) ([]Window, error) {
 }
 
 func (b *xDesktop) Capture(ctx context.Context, d Display) (image.Image, error) {
-	return b.capture(ctx, x.Drawable(b.root), d.PixelW, d.PixelH, b.screen.RootVisual)
+	return b.captureRegion(ctx, x.Drawable(b.root), int16(d.OriginX), int16(d.OriginY), d.PixelW, d.PixelH, b.screen.RootVisual)
 }
 
 func (b *xDesktop) CaptureWindow(ctx context.Context, w Window) (image.Image, error) {
@@ -198,6 +280,10 @@ func (b *xDesktop) CaptureWindow(ctx context.Context, w Window) (image.Image, er
 }
 
 func (b *xDesktop) capture(ctx context.Context, src x.Drawable, width, height int, visual x.Visualid) (image.Image, error) {
+	return b.captureRegion(ctx, src, 0, 0, width, height, visual)
+}
+
+func (b *xDesktop) captureRegion(ctx context.Context, src x.Drawable, ox, oy int16, width, height int, visual x.Visualid) (image.Image, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -207,7 +293,7 @@ func (b *xDesktop) capture(ctx context.Context, src x.Drawable, width, height in
 	if b.marker != 0 && src == x.Drawable(b.root) {
 		x.UnmapWindow(b.c, b.marker)
 	}
-	reply, err := x.GetImage(b.c, x.ImageFormatZPixmap, src, 0, 0, uint16(width), uint16(height), ^uint32(0)).Reply()
+	reply, err := x.GetImage(b.c, x.ImageFormatZPixmap, src, ox, oy, uint16(width), uint16(height), ^uint32(0)).Reply()
 	if err != nil {
 		return nil, fmt.Errorf("capture X11 drawable: %w", err)
 	}

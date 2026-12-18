@@ -13,11 +13,14 @@ import (
 
 type xInput struct {
 	*xDesktop
-	window   x.Window
-	feedback bool
-	held     uint16
-	mods     uint16
-	pressed  x.Window
+	window     x.Window
+	meta       Window
+	feedback   bool
+	held       uint16
+	mods       uint16
+	pressed    x.Window
+	pressedMPX bool
+	lastMethod string
 }
 
 func (b *xDesktop) Input(w Window, feedback bool) (Input, error) {
@@ -25,7 +28,73 @@ func (b *xDesktop) Input(w Window, feedback bool) (Input, error) {
 	if err != nil || live.Offscreen || !sameFrame(live, w) {
 		return nil, fmt.Errorf("X11 window %d changed or is unmapped; refresh the screenshot", w.ID)
 	}
-	return &xInput{xDesktop: b, window: x.Window(w.ID), feedback: feedback && b.shape}, nil
+	live.App, live.Title = w.App, w.Title
+	return &xInput{xDesktop: b, window: x.Window(w.ID), meta: live, feedback: feedback && b.shape}, nil
+}
+
+func (in *xInput) LastInputMethod() string { return in.lastMethod }
+
+// isPointExposed checks whether pt on the bound window is not covered by any
+// higher window in EWMH stacking order. MPX sends real pointer events that hit
+// the topmost visible window, so it is only used when the point is exposed.
+func (in *xInput) isPointExposed(pt FloatPoint) bool {
+	wins, err := in.Windows()
+	if err != nil {
+		return false
+	}
+	for _, other := range wins {
+		if other.ID == uint32(in.window) {
+			return true
+		}
+		if pt.X >= other.OriginX && pt.X < other.OriginX+other.LogicalW &&
+			pt.Y >= other.OriginY && pt.Y < other.OriginY+other.LogicalH {
+			return false
+		}
+	}
+	return false
+}
+
+// Press performs AT-SPI2 Action.DoAction on the control under pt.
+func (in *xInput) Press(pt FloatPoint) (bool, error) {
+	_, ok, err := in.PressNamed(pt)
+	return ok, err
+}
+
+// PressNamed tries AT-SPI2 over D-Bus first (works on GTK/Qt/Chromium even when
+// the target window is covered), returning false to let pointer input run.
+func (in *xInput) PressNamed(pt FloatPoint) (string, bool, error) {
+	a, err := openATSPI()
+	if err != nil {
+		return "", false, nil
+	}
+	defer a.Close()
+	ok, err := a.PressAt(in.meta, pt)
+	if err != nil || !ok {
+		return "", false, nil
+	}
+	in.Point(pt, true)
+	in.Point(pt, false)
+	in.lastMethod = "atspi_action"
+	return "atspi_action", true, nil
+}
+
+// TypeAt writes text via AT-SPI2 EditableText when an editable control is under
+// pt, bypassing XSendEvent keyboard filtering in GTK/Qt/Chromium.
+func (in *xInput) TypeAt(pt FloatPoint, text string, paste bool) (string, bool, error) {
+	if paste || text == "" {
+		return "", false, nil
+	}
+	a, err := openATSPI()
+	if err != nil {
+		return "", false, nil
+	}
+	defer a.Close()
+	ok, err := a.TypeAt(in.meta, pt, text)
+	if err != nil || !ok {
+		return "", false, nil
+	}
+	in.lastMethod = "atspi_text"
+	return "atspi_text", true, nil
 }
 
 func (in *xInput) Point(pt FloatPoint, _ bool) {
@@ -89,6 +158,43 @@ func (in *xInput) at(rx, ry int16) (x.Window, int16, int16, error) {
 
 func (in *xInput) pointer(pt FloatPoint, kind, button byte) error {
 	rx, ry := int16(math.Floor(pt.X)), int16(math.Floor(pt.Y))
+	inBounds := pt.X >= in.meta.OriginX && pt.Y >= in.meta.OriginY &&
+		pt.X < in.meta.OriginX+in.meta.LogicalW && pt.Y < in.meta.OriginY+in.meta.LogicalH
+	// Prefer rootless MPX+XTEST when the target point is inside the bound window
+	// and unoccluded (or we already pressed via MPX): sends real non-send_event
+	// XI2 events accepted by GTK3/4, Qt5/6, and Chromium without touching the
+	// user's primary cursor.
+	useMPX := in.pressedMPX || (in.pressed == 0 && inBounds && in.mods == 0 && in.isPointExposed(pt))
+	if useMPX {
+		if mpx := in.ensureMPX(); mpx != nil {
+			var err error
+			switch kind {
+			case x.MotionNotify:
+				err = mpx.move(rx, ry)
+			case x.ButtonPress:
+				err = mpx.button(rx, ry, button, true)
+			case x.ButtonRelease:
+				err = mpx.button(rx, ry, button, false)
+			}
+			if err == nil {
+				if kind == x.ButtonPress {
+					in.pressedMPX = true
+					if button <= 5 {
+						in.held = uint16(x.ButtonMask1) << (button - 1)
+					}
+				} else if kind == x.ButtonRelease {
+					in.held = 0
+					in.pressedMPX = false
+				}
+				if kind == x.MotionNotify && in.feedback {
+					in.showPointer(rx, ry)
+				}
+				in.lastMethod = "mpx_xtest"
+				return nil
+			}
+		}
+	}
+
 	w, lx, ly, err := in.at(rx, ry)
 	if err != nil {
 		return err
@@ -120,6 +226,7 @@ func (in *xInput) pointer(pt FloatPoint, kind, button byte) error {
 	if kind == x.MotionNotify && in.feedback {
 		in.showPointer(rx, ry)
 	}
+	in.lastMethod = "x11_sendevent"
 	return nil
 }
 
@@ -234,6 +341,7 @@ func (in *xInput) sendKey(dst x.Window, code x.Keycode, state uint16, down bool)
 	}
 	data := x.KeyPressEvent{Root: in.root, Event: dst, Detail: code, State: state, SameScreen: true}.Bytes()
 	data[0] = kind
+	in.lastMethod = "x11_sendevent"
 	return x.SendEventChecked(in.c, false, dst, 0, string(data)).Check()
 }
 
