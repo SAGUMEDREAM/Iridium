@@ -1,0 +1,65 @@
+import { describe, expect, test } from "vitest";
+import type { CUStreamHeader } from "../src/api/types.gen";
+import { CUFrameDecoder } from "../src/chat/channel/custream";
+
+function pack(header: CUStreamHeader, payloads: Uint8Array[]): Uint8Array {
+  const meta = new TextEncoder().encode(JSON.stringify(header));
+  const payloadLen = payloads.reduce((n, p) => n + p.byteLength, 0);
+  const out = new Uint8Array(4 + meta.byteLength + payloadLen);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, meta.byteLength, false);
+  out.set(meta, 4);
+  let off = 4 + meta.byteLength;
+  for (const p of payloads) {
+    out.set(p, off);
+    off += p.byteLength;
+  }
+  return out;
+}
+
+describe("CUFrameDecoder", () => {
+  test("decodes coalesced and arbitrarily split binary packets", () => {
+    const p1 = new Uint8Array([0xff, 0xd8, 1, 2, 3, 0xff, 0xd9]);
+    const p2a = new Uint8Array([0xff, 0xd8, 9, 8]);
+    const p2b = new Uint8Array([7, 6, 5, 0xff, 0xd9]);
+
+    const pkt1 = pack({ seq: 1, kind: "full", mime: "image/jpeg", w: 480, h: 300, patches: [{ x: 0, y: 0, w: 480, h: 300, len: p1.length }] }, [p1]);
+    const keepalive = pack({ seq: 0, kind: "keepalive" }, []);
+    const pkt2 = pack(
+      {
+        seq: 2,
+        kind: "patch",
+        mime: "image/jpeg",
+        w: 480,
+        h: 300,
+        patches: [
+          { x: 32, y: 64, w: 64, h: 32, len: p2a.length },
+          { x: 160, y: 96, w: 32, h: 32, len: p2b.length },
+        ],
+      },
+      [p2a, p2b],
+    );
+
+    const combined = new Uint8Array(pkt1.length + keepalive.length + pkt2.length);
+    combined.set(pkt1, 0);
+    combined.set(keepalive, pkt1.length);
+    combined.set(pkt2, pkt1.length + keepalive.length);
+
+    // Feed 3 bytes at a time to exercise every header/payload boundary split.
+    const dec = new CUFrameDecoder();
+    const got = [];
+    for (let i = 0; i < combined.length; i += 3) {
+      got.push(...dec.push(combined.subarray(i, Math.min(combined.length, i + 3))));
+    }
+
+    expect(got).toHaveLength(3);
+    expect(got[0]!.header.kind).toBe("full");
+    expect(Array.from(got[0]!.slices[0]!)).toEqual(Array.from(p1));
+    expect(got[1]!.header.kind).toBe("keepalive");
+    expect(got[1]!.slices).toHaveLength(0);
+    expect(got[2]!.header.kind).toBe("patch");
+    expect(got[2]!.slices).toHaveLength(2);
+    expect(Array.from(got[2]!.slices[0]!)).toEqual(Array.from(p2a));
+    expect(Array.from(got[2]!.slices[1]!)).toEqual(Array.from(p2b));
+  });
+});

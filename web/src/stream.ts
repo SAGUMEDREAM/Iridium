@@ -65,7 +65,7 @@ const lastRaw = new Map<string, string>();
 export const ignored = new Map<string, string>();
 /** The states asked for: every page's, the open chat's own, then more (a channel's other
  *  agents') as far as there is room; those of the open chat never cut for more. */
-export const keysFor = (s: string | null, more: string[] = []) => [...new Set([...ALWAYS, ...(s ? [`session:${s}`, `context:${s}`, ...(away ? [] : [`viewers:${s}`]), `reads:${s}`] : []), ...more])].slice(0, MAX_KEYS);
+export const keysFor = (s: string | null, more: string[] = []) => [...new Set([...ALWAYS, ...(s ? [`session:${s}`, `context:${s}`, ...(away ? [] : [`viewers:${s}`]), `reads:${s}`, `cu:${s}`] : []), ...more])].slice(0, MAX_KEYS);
 /** How long a page nobody touched still counts as someone looking (kumo, 2026-12-05: a page left
  *  open a quarter of an hour is no one looking; whoever watches "viewers:<channel>" is looking at
  *  it, so the page stops watching it till it is touched again). */

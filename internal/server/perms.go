@@ -526,7 +526,7 @@ func (s *Server) stateFilter(c caller) func(key string, v []byte) []byte {
 			}
 			b, _ := json.Marshal(rooms)
 			return b
-		case strings.HasPrefix(key, "session:"), strings.HasPrefix(key, "context:"), strings.HasPrefix(key, "reads:"), strings.HasPrefix(key, "viewers:"):
+		case strings.HasPrefix(key, "session:"), strings.HasPrefix(key, "context:"), strings.HasPrefix(key, "reads:"), strings.HasPrefix(key, "viewers:"), strings.HasPrefix(key, "cu:"):
 			_, id, _ := strings.Cut(key, ":")
 			// Not there (or gone): nothing, to one that does not see every session; an agent of
 			// a channel a guest is in, what it sees of it (guestView).

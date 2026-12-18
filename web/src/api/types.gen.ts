@@ -2706,6 +2706,89 @@ export interface CUResult {
   marks?: CUMark[];
   changed?: boolean;
   error?: string;
+  hostOs?: string;
+  target?: string;
+  windowId?: number /* uint32 */;
+  displayId?: number /* uint32 */;
+  actionOp?: string;
+  actionX?: number /* float64 */;
+  actionY?: number /* float64 */;
+  actionHasPt?: boolean;
+}
+/**
+ * CUHostInfo describes one host reachable for ICU live preview.
+ */
+export interface CUHostInfo {
+  host: string;
+  name: string;
+  os?: string;
+  supported: boolean;
+  local?: boolean;
+}
+/**
+ * CUAction is one recorded model action displayed in a channel's live mini-screen.
+ */
+export interface CUAction {
+  seq: number /* int64 */;
+  at: number /* int64 */;
+  agent?: string;
+  session?: string;
+  op: string;
+  summary: string;
+  ok: boolean;
+  error?: string;
+  host?: string;
+  target?: string;
+  x?: number /* float64 */;
+  y?: number /* float64 */;
+  hasPt?: boolean;
+}
+/**
+ * CULiveState is the lightweight ICU activity metadata carried on hub key "cu:<channel>".
+ * It never carries image bytes; frames travel over the binary GET /v1/internal/cu/stream endpoint.
+ */
+export interface CULiveState {
+  channel?: string;
+  active: boolean;
+  host?: string;
+  os?: string;
+  liveCap: boolean;
+  windowId?: number /* uint32 */;
+  displayId?: number /* uint32 */;
+  target?: string;
+  outW?: number /* int */;
+  outH?: number /* int */;
+  seq: number /* int64 */;
+  updatedAt?: number /* int64 */;
+  actions?: CUAction[];
+}
+/**
+ * CUStreamPatch describes one raw JPEG slice inside a binary CU stream packet.
+ */
+export interface CUStreamPatch {
+  x: number /* int */;
+  y: number /* int */;
+  w: number /* int */;
+  h: number /* int */;
+  len: number /* int */;
+}
+/**
+ * CUStreamHeader is the JSON header preceding raw image bytes in GET /v1/internal/cu/stream.
+ */
+export interface CUStreamHeader {
+  seq: number /* int64 */;
+  kind: string; // "full", "patch", "keepalive", "error"
+  mime?: string;
+  w?: number /* int */;
+  h?: number /* int */;
+  host?: string;
+  os?: string;
+  target?: string;
+  windowId?: number /* uint32 */;
+  fps?: number /* float64 */;
+  bytes?: number /* int */;
+  patches?: CUStreamPatch[];
+  error?: string;
 }
 /**
  * CUMark coordinates are pixels of the returned image.
