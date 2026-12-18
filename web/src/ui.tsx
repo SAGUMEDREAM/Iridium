@@ -1,7 +1,7 @@
 // Shared pieces (from the style sample, web/sample): tooltips that also open on long-press, the
 // popover shell, icon keys, agent logos with their status lamp, terminal avatars, switches.
 import { seedHue } from "./hues";
-import { keepPicBitmap, keptPicAny, keptPicExact, KeptBitmap } from "./piccache";
+import { keepPicBitmap, keptPicAny, KeptBitmap } from "./piccache";
 import { PatternFace } from "./pattern";
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
@@ -734,6 +734,8 @@ export const typeMark = (type?: string) => (type ? TYPE_MARKS[type] : undefined)
 export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabel, tint, over, className, host, pattern, icon: Fallback }: { src?: string; name?: string; size?: number; type?: string; badge?: LucideIcon; badgeSize?: number; badgeLabel?: string; tint?: string; over?: ReactNode; className?: string; host?: boolean; pattern?: string; icon?: LucideIcon }) {
   const [broken, setBroken] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string>();
+  const [brokenBmp, setBrokenBmp] = useState<ImageBitmap | null>(null);
+  if ((!src || broken === src) && loaded !== undefined) setLoaded(undefined);
   const typed = badge ? undefined : typeMark(type);
   const mark = badge ?? typed?.[0];
   const label = badgeLabel ?? (typed && t(typed[1]));
@@ -744,25 +746,29 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
         <IrMark size={size} className="text-ink" />
       ) : src && broken !== src ? (
         (() => {
-          const exact = keptPicExact(src, size);
-          const cached = exact ?? (loaded === src ? undefined : keptPicAny(src, size));
+          const raw = loaded === src ? undefined : keptPicAny(src, size);
+          const cached = raw && raw !== brokenBmp ? raw : undefined;
           return (
             <>
-              {cached && <KeptBitmap b={cached} className="[box-shadow:inset_0_0_0_0.5px_var(--edge)]" />}
-              {!exact && (
-                <img
-                  src={src}
-                  alt=""
-                  draggable={false}
-                  onLoad={(e) => {
-                    keepPicBitmap(e.currentTarget, src, size);
-                    if (cached) setLoaded(src);
-                  }}
-                  onError={() => setBroken(src)}
-                  className={cn("size-full rounded-face object-cover", cached && "opacity-0")}
-                  style={{ boxShadow: "inset 0 0 0 0.5px var(--edge)" }}
+              {cached && (
+                <KeptBitmap
+                  b={cached}
+                  onBroken={() => setBrokenBmp(cached)}
+                  className="[box-shadow:inset_0_0_0_0.5px_var(--edge)]"
                 />
               )}
+              <img
+                src={src}
+                alt=""
+                draggable={false}
+                onLoad={(e) => {
+                  keepPicBitmap(e.currentTarget, src, size);
+                  setLoaded(src);
+                }}
+                onError={() => setBroken(src)}
+                className={cn("size-full rounded-face object-cover", cached && "opacity-0")}
+                style={{ boxShadow: "inset 0 0 0 0.5px var(--edge)" }}
+              />
             </>
           );
         })()

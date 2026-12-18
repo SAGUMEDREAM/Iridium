@@ -6,7 +6,7 @@ import type { Agent, ChannelAgent, Session } from "../../api/types.gen";
 import { useApps } from "../../data";
 import { stackShadow, stackSlots, type StackSlot } from "../../facestack";
 import { farNode } from "../../node";
-import { hasPicCame, keepPicBitmap, keptPicAny, keptPicExact, KeptBitmap, notePicCame, picToken } from "../../piccache";
+import { hasPicCame, keepPicBitmap, keptPicAny, KeptBitmap, notePicCame, picToken } from "../../piccache";
 import { useCarried } from "../../store";
 import { opened } from "../../stream";
 import { appPrefix, loginID, personPattern, recordID, who } from "../../who";
@@ -94,6 +94,10 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
   const gaveUp = none?.src === src && (none.at === at || !askedAgain(src));
   // Something else standing for it (wider than the face): shown until the picture has come.
   const [got, setGot] = useState<string | null>(() => (src && hasPicCame(src) ? src : null));
+  // Whether this mounted <img> has loaded the current src: once loaded, show native <img> directly
+  // and unmount any frame-0 <KeptBitmap> so mobile browsers never blank persistent avatar canvases.
+  const [imgReady, setImgReady] = useState<string | null>(null);
+  const [brokenBmp, setBrokenBmp] = useState<ImageBitmap | null>(null);
   // The picture shown: the last that came for this face, kept while the next one loads or fails,
   // so a face asked for again or failing during a node restart does not flash back to <Logo>.
   const [shown, setShown] = useState<{ key: string; src: string } | null>(() => {
@@ -102,21 +106,20 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
     return prev ? { key: faceKey, src: prev } : null;
   });
   if (!src) {
+    if (imgReady !== null) setImgReady(null);
     if (given === undefined && own === "") lastShown.delete(faceKey);
     return instead ? <span className={cn("grid", className)}>{instead}</span> : <Logo agent={agent} size={logo ?? size} className={className} />;
   }
-  // Kept at this exact size (by URL or immutable ?v=<hash>): drawn at once, nothing asked for.
-  const mine = keptPicExact(src, size);
-  if (mine)
-    return (
-      <span className={cn("relative grid shrink-0 place-items-center", className)} style={{ width: size, height: size }}>
-        <KeptBitmap b={mine} />
-      </span>
-    );
+  const ready = imgReady === src && none?.src !== src;
   const prevSrc = shown?.key === faceKey ? shown.src : (lastShown.get(faceKey) ?? null);
-  const fallbackBitmap = keptPicAny(src, size) ?? (prevSrc ? keptPicAny(prevSrc, size) : undefined);
-  const canKeepPrev = !!fallbackBitmap || (!!prevSrc && prevSrc !== src);
-  const was = canKeepPrev ? (fallbackBitmap ? <KeptBitmap key={`kept:${prevSrc ?? src}`} b={fallbackBitmap} /> : <img key={`prev:${prevSrc!}`} src={prevSrc!} alt="" draggable={false} className="absolute inset-0 size-full rounded-face object-cover" />) : null;
+  const rawBitmap = ready ? undefined : (keptPicAny(src, size) ?? (prevSrc ? keptPicAny(prevSrc, size) : undefined));
+  const fallbackBitmap = rawBitmap && rawBitmap !== brokenBmp ? rawBitmap : undefined;
+  const canKeepPrev = !ready && (!!fallbackBitmap || (!!prevSrc && prevSrc !== src));
+  const was = canKeepPrev
+    ? fallbackBitmap
+      ? <KeptBitmap key={`kept:${prevSrc ?? src}`} b={fallbackBitmap} onBroken={() => setBrokenBmp(fallbackBitmap)} />
+      : <img key={`prev:${prevSrc!}`} src={prevSrc!} alt="" draggable={false} className="absolute inset-0 size-full rounded-face object-cover" />
+    : null;
   if (gaveUp && !was) return instead ? <span className={cn("grid", className)}>{instead}</span> : <Logo agent={agent} size={logo ?? size} className={className} />;
   const here = (e: SyntheticEvent<HTMLImageElement>) => (
     notePicCame(src),
@@ -125,11 +128,12 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
     keepPicBitmap(e.currentTarget, src, size),
     setNone((n) => (n?.src === src ? null : n)),
     setGot(src),
-    setShown({ key: faceKey, src })
+    setShown({ key: faceKey, src }),
+    setImgReady(src)
   );
   // Keep next invisible until loaded when a previous face is shown or src is retrying/unloaded,
   // so slow or failing retries never flash blank or broken over was / <Logo>.
-  const hideNext = canKeepPrev || none?.src === src || (!hasPicCame(src) && got !== src);
+  const hideNext = !ready && (canKeepPrev || none?.src === src || (!hasPicCame(src) && got !== src));
   // low: one of many (the sidebar's rows), fetched after what the open page asks for.
   const next = (
     <img
