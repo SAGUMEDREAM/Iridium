@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/cu"
+	cu "github.com/kumoSleeping/iridium/icu"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
