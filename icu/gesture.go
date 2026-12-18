@@ -170,16 +170,50 @@ func (e *Engine) Click(ctx context.Context, target string, p Press, wait WaitSpe
 	defer in.Done()
 	act := buildTargetAction(p.op(), target, res, track)
 	method := "mouse"
-	pressed := false
-	if pr, ok := in.(Presser); ok && p.Button == ButtonLeft && p.Count == 1 && p.Hold == 0 && len(p.Mods) == 0 {
-		if pressed, err = pr.Press(res.Screen); err != nil {
-			return StepResult{}, err
+	handled := false
+	if p.Button == ButtonLeft && p.Count == 1 && p.Hold == 0 && len(p.Mods) == 0 {
+		if np, ok := in.(NamedPresser); ok {
+			var m string
+			if m, handled, err = np.PressNamed(res.Screen); err != nil {
+				return StepResult{}, err
+			}
+			if handled {
+				method = m
+				if method == "" {
+					method = "ax_press"
+				}
+			}
+		} else if pr, ok := in.(Presser); ok {
+			if handled, err = pr.Press(res.Screen); err != nil {
+				return StepResult{}, err
+			}
+			if handled {
+				method = "ax_press"
+			}
+		}
+	} else if p.Button == ButtonRight && p.Count == 1 && p.Hold == 0 && len(p.Mods) == 0 {
+		if cm, ok := in.(ContextMenuer); ok {
+			var m string
+			if m, handled, err = cm.ContextMenu(res.Screen); err != nil {
+				return StepResult{}, err
+			}
+			if handled {
+				method = m
+				if method == "" {
+					method = "ax_menu"
+				}
+			}
 		}
 	}
-	if pressed {
-		method = "ax_press"
-	} else if err = pressAt(ctx, in, res.Screen, p); err != nil {
-		return StepResult{}, err
+	if !handled {
+		if err = pressAt(ctx, in, res.Screen, p); err != nil {
+			return StepResult{}, err
+		}
+		if r, ok := in.(InputMethodReporter); ok {
+			if m := r.LastInputMethod(); m != "" {
+				method = m
+			}
+		}
 	}
 	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, method, wait, false, "")
 }
@@ -218,8 +252,14 @@ func (e *Engine) Hover(ctx context.Context, target string, wait WaitSpec) (StepR
 		return *intercepted, nil
 	}
 	in.Done()
+	method := "mouse"
+	if r, ok := in.(InputMethodReporter); ok {
+		if m := r.LastInputMethod(); m != "" {
+			method = m
+		}
+	}
 	act := buildTargetAction("hover", target, res, track)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, "mouse", wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, method, wait, false, "")
 }
 
 // Drag presses at the first target, passes every middle one in order and
@@ -279,9 +319,15 @@ func (e *Engine) Drag(ctx context.Context, targets []string, p Press, wait WaitS
 		return StepResult{}, err
 	}
 	end := path[len(path)-1]
+	method := "mouse"
+	if r, ok := in.(InputMethodReporter); ok {
+		if m := r.LastInputMethod(); m != "" {
+			method = m
+		}
+	}
 	act := buildTargetAction("drag", targets[0], end, track)
 	act.Target2 = targets[len(targets)-1]
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, "mouse", wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
 }
 
 // Down presses a button at target and keeps it down for move and up in the
@@ -392,11 +438,29 @@ func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int, wait Wai
 		return *intercepted, nil
 	}
 	defer in.Done()
-	if err = in.Scroll(res.Screen, dx, dy); err != nil {
-		return StepResult{}, err
+	method := "scroll"
+	scrolled := false
+	if ds, ok := in.(DirectScroller); ok {
+		var m string
+		if m, scrolled, err = ds.ScrollNamed(res.Screen, dx, dy); err != nil {
+			return StepResult{}, err
+		}
+		if scrolled && m != "" {
+			method = m
+		}
+	}
+	if !scrolled {
+		if err = in.Scroll(res.Screen, dx, dy); err != nil {
+			return StepResult{}, err
+		}
+		if r, ok := in.(InputMethodReporter); ok {
+			if m := r.LastInputMethod(); m != "" {
+				method = m
+			}
+		}
 	}
 	act := buildTargetAction("scroll", target, res, nil)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, "scroll", wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
 }
 
 func (e *Engine) Pinch(ctx context.Context, target string, delta int, wait WaitSpec) (StepResult, error) {

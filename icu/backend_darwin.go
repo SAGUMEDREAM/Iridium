@@ -304,6 +304,8 @@ func (b *darwinInput) Point(pt FloatPoint, pressed bool) {
 	}
 }
 
+func (b *darwinInput) LastInputMethod() string { return "cg_event" }
+
 func (b *darwinInput) Hold(mods []Modifier) { b.flags = modifierFlags(mods) }
 
 // Done ends the gesture: a window made key for it is let go.

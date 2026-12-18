@@ -239,6 +239,37 @@ type Presser interface {
 	Press(pt FloatPoint) (bool, error)
 }
 
+// NamedPresser extends Presser to report the specific accessibility or
+// framework channel used (e.g. "ax_press", "uia_invoke", "atspi_action", "cdp").
+type NamedPresser interface {
+	PressNamed(pt FloatPoint) (method string, ok bool, err error)
+}
+
+// ContextMenuer is optionally implemented by inputs that can open a control's
+// context menu through accessibility (e.g. macOS AXShowMenu) without raising.
+type ContextMenuer interface {
+	ContextMenu(pt FloatPoint) (method string, ok bool, err error)
+}
+
+// DirectTyper is optionally implemented by inputs that can write text directly
+// into an editable control at pt (e.g. AXValue/AXSelectedText, UIA ValuePattern,
+// AT-SPI2 EditableText, or CDP) when keyboard messages are ignored or blocked.
+type DirectTyper interface {
+	TypeAt(pt FloatPoint, text string, paste bool) (method string, ok bool, err error)
+}
+
+// DirectScroller is optionally implemented by inputs that can scroll through
+// accessibility or a framework channel (e.g. UIA ScrollPattern or CDP).
+type DirectScroller interface {
+	ScrollNamed(pt FloatPoint, dx, dy int) (method string, ok bool, err error)
+}
+
+// InputMethodReporter optionally reports the concrete input channel used by
+// the most recent pointer or keyboard action on this Input.
+type InputMethodReporter interface {
+	LastInputMethod() string
+}
+
 // WindowBackend is optionally implemented by OS backends that can list and capture
 // individual windows without raising them.
 type WindowBackend interface {

@@ -541,7 +541,27 @@ func (e *Engine) pointer(st *FrameState) *FloatPoint {
 }
 
 func (e *Engine) Type(ctx context.Context, text string, paste bool, wait WaitSpec) (StepResult, error) {
-	return e.keyboard(ctx, &ActionRecord{Op: "type", Text: text}, wait, func(in Input) error { return in.TypeText(text, paste) })
+	return e.keyboard(ctx, &ActionRecord{Op: "type", Text: text}, wait, func(in Input, pt *FloatPoint) (string, error) {
+		if dt, ok := in.(DirectTyper); ok && pt != nil {
+			if method, handled, err := dt.TypeAt(*pt, text, paste); err != nil {
+				return "", err
+			} else if handled {
+				if method == "" {
+					method = "type"
+				}
+				return method, nil
+			}
+		}
+		if err := in.TypeText(text, paste); err != nil {
+			return "", err
+		}
+		if r, ok := in.(InputMethodReporter); ok {
+			if m := r.LastInputMethod(); m != "" {
+				return m, nil
+			}
+		}
+		return "type", nil
+	})
 }
 
 func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResult, error) {
@@ -549,10 +569,20 @@ func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResu
 	if err != nil {
 		return StepResult{}, err
 	}
-	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, wait, func(in Input) error { return in.PressKey(mods, key) })
+	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, wait, func(in Input, _ *FloatPoint) (string, error) {
+		if err := in.PressKey(mods, key); err != nil {
+			return "", err
+		}
+		if r, ok := in.(InputMethodReporter); ok {
+			if m := r.LastInputMethod(); m != "" {
+				return m, nil
+			}
+		}
+		return "key", nil
+	})
 }
 
-func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec, send func(Input) error) (StepResult, error) {
+func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec, send func(Input, *FloatPoint) (string, error)) (StepResult, error) {
 	st, disp, win, baseThumb, intercepted, err := e.prepareScreenAction(ctx, true)
 	if err != nil {
 		return StepResult{}, err
@@ -565,10 +595,15 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec,
 		return StepResult{}, err
 	}
 	defer in.Done()
-	if err = send(in); err != nil {
+	pt := st.cursorFor(disp, win)
+	method, err := send(in, pt)
+	if err != nil {
 		return StepResult{}, err
 	}
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, act.Op, wait, false, "")
+	if method == "" {
+		method = act.Op
+	}
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
 }
 
 // Wait observes the screen without injecting input until change+settle or fixed duration.
