@@ -102,6 +102,10 @@ type LinkScope struct {
 	Groups  []int64           `json:"groups,omitempty"`
 	Offered []ServerLinkOffer `json:"offered,omitempty"`
 }
+
+// ConfirmLink answers a private confirmation. An admin grants a return Link
+// only with an explicit Back (even {}). Omitted or null means receive only.
+// Later and non-admin confirmations leave any proposed return for approval.
 type ConfirmLink struct {
 	Later bool       `json:"later,omitempty"`
 	Code  string     `json:"code"`

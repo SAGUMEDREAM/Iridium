@@ -104,26 +104,24 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 	if need != "" && (answer.All || len(answer.Groups) > 0 || len(answer.Offered) > 0) {
 		req.Back = &api.LinkScope{All: answer.All, Groups: answer.Groups, Offered: answer.Offered}
 	}
-	// The origin is a transport address. Only an explicit return scope
-	// makes this a two-way request, even when the peer has a public URL.
-	if req.Back != nil && (!s.panel(c) || v.back == nil) {
+	admin := s.panel(c)
+	scope := req.Back
+	if scope != nil && (!admin || v.back == nil) {
 		s.forbid(w, r, errApprove)
 		return
 	}
-	scope := v.back
-	// An empty selection in the inbox grants nothing back, even if requested.
-	if need != "" {
-		scope = nil
-	}
-	if req.Back != nil {
-		scope = req.Back
+	// Only the confirming admin's explicit scope can activate a return
+	// Link. The peer's proposal may only be queued for a separate decision.
+	deferred := !admin || req.Later
+	if need == "" && deferred && scope == nil {
+		scope = v.back
 	}
 	nd := api.Need{Kind: api.NeedAppJoin, Name: v.pair.Name, Pair: &v.pair}
 	back := pairBack{url: v.pair.Back, at: time.Now(), receive: true}
 	var logins []api.PairLogin
 	if scope != nil {
 		back.who = v.by.ID
-		if s.panel(c) && !req.Later {
+		if !deferred {
 			if err := s.checkVisibleGroups(c, scope.Groups); err != nil {
 				s.forbid(w, r, err)
 				return
@@ -145,7 +143,7 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 		}
 	}
 	// Replacing an existing node credential requires connection management.
-	if _, exists := s.gate().Endpoint(v.pair.Node); exists && !s.panel(c) {
+	if _, exists := s.gate().Endpoint(v.pair.Node); exists && !admin {
 		s.forbid(w, r, errApprove)
 		return
 	}

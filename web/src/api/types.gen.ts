@@ -3386,6 +3386,11 @@ export interface LinkScope {
   groups?: number /* int64 */[];
   offered?: ServerLinkOffer[];
 }
+/**
+ * ConfirmLink answers a private confirmation. An admin grants a return Link
+ * only with an explicit Back (even {}). Omitted or null means receive only.
+ * Later and non-admin confirmations leave any proposed return for approval.
+ */
 export interface ConfirmLink {
   later?: boolean;
   code: string;

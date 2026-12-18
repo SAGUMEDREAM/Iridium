@@ -10,10 +10,16 @@ import (
 
 func TestPrivateLinkPair(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		back, admin bool
+		name                             string
+		back, admin, inbox, share, later bool
 	}{
-		{"OneWay", false, false}, {"Immediate", true, true}, {"Requested", true, false},
+		{name: "OneWay"},
+		{name: "Immediate", back: true, admin: true, inbox: true, share: true},
+		{name: "InboxDecline", back: true, admin: true, inbox: true},
+		{name: "Requested", back: true},
+		{name: "PrivateDecline", back: true, admin: true},
+		{name: "PrivateAccept", back: true, admin: true, share: true},
+		{name: "PrivateLater", back: true, admin: true, later: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, b := start(t), start(t)
@@ -65,7 +71,10 @@ func TestPrivateLinkPair(t *testing.T) {
 			if code := b.asLogin(b.s.webToken, receiver, "GET", path+"?code="+made.Code, nil, &preview); code != 200 || preview.By.ID != a.s.personID(source) || preview.Admin != tc.admin {
 				t.Fatalf("preview: %d", code)
 			}
-			answer := api.ConfirmLink{Code: made.Code}
+			answer := api.ConfirmLink{Code: made.Code, Later: tc.later}
+			if tc.share && !tc.inbox {
+				answer.Back = &api.LinkScope{}
+			}
 			if !tc.back {
 				// The desktop supplies an origin when it has one. A receiving
 				// admin still cannot turn the pairing into a return grant.
@@ -74,8 +83,11 @@ func TestPrivateLinkPair(t *testing.T) {
 					t.Fatalf("unsolicited return share: %d", code)
 				}
 			}
-			if tc.admin {
-				approval := api.NeedAnswer{Allow: true, Offered: []api.ServerLinkOffer{{Agent: api.AgentClaude}}}
+			if tc.inbox {
+				approval := api.NeedAnswer{Allow: true}
+				if tc.share {
+					approval.Offered = []api.ServerLinkOffer{{Agent: api.AgentClaude}}
+				}
 				var result api.NeedReply
 				if code := b.asLogin(b.s.webToken, receiver, "POST", "/v1/internal/needs/"+inbox.Pending[0].ID, approval, &result); code != 200 || result.State != "allowed" {
 					t.Fatalf("inbox approval: %d %s", code, result.State)
@@ -98,7 +110,15 @@ func TestPrivateLinkPair(t *testing.T) {
 						t.Fatalf("non-Master initiator should grant confirmer Restricted only: %+v err=%v", fwd, err)
 					}
 					a.want(400, "socket", "PUT", "/v1/internal/machines/link:"+made.ID+"/master", api.SetMaster{Who: b.s.personID(receiver)}, nil)
-					if !tc.admin {
+					pending := tc.back && (!tc.admin || tc.later)
+					if !tc.share {
+						if l.On || !l.ReceiveOnly {
+							t.Fatal("unapproved return")
+						}
+						ret, err := b.s.st.AccessList("link:" + l.ID)
+						if _, granted := ret.Users[a.s.personID(source)]; err != nil || granted {
+							t.Fatalf("unexpected return grant: %v", err)
+						}
 						var links []api.ServerLink
 						b.want(200, "socket", "GET", "/v1/internal/serverlinks", nil, &links)
 						if len(links) != 0 {
@@ -108,24 +128,24 @@ func TestPrivateLinkPair(t *testing.T) {
 						b.want(422, "socket", "POST", "/v1/internal/serverlinks/"+l.ID+"/pair", nil, nil)
 						b.want(400, "socket", "PUT", "/v1/internal/machines/link:"+l.ID+"/master", api.SetMaster{Who: a.s.personID(source)}, nil)
 					}
-					if !tc.admin && l.On {
-						t.Fatal("unapproved return")
+					ns := b.s.asks.pending().Pending
+					if !pending && len(ns) != 0 {
+						t.Fatal("unexpected pending return request")
 					}
-					if tc.back && !tc.admin {
-						ns := b.s.asks.pending().Pending
+					if pending {
 						if len(ns) != 1 || ns[0].ReturnLink != l.ID || ns[0].ReturnScope == nil || !ns[0].ReturnScope.All {
 							t.Fatal("missing return request")
 						}
 						b.want(200, "socket", "POST", "/v1/internal/needs/"+ns[0].ID, api.NeedAnswer{Allow: true, All: true}, nil)
 						l, _ = b.s.links.Get(l.ID)
 					}
-					if tc.back {
-						if !l.On || l.All == tc.admin {
+					if tc.share || pending {
+						if !l.On || l.All != pending {
 							t.Fatal("wrong return scope")
 						}
 						ret, err := b.s.st.AccessList("link:" + l.ID)
 						rg := ret.Users[a.s.personID(source)]
-						wantAdmin := !tc.admin // Requested is approved over host socket (Master); Immediate by non-Master panel login.
+						wantAdmin := pending // Deferred requests are approved over the host socket.
 						if err != nil || !rg.All || rg.Admin != wantAdmin || rg.Bash != wantAdmin {
 							t.Fatalf("return Link grant = %+v (wantAdmin=%v) err=%v", ret, wantAdmin, err)
 						}

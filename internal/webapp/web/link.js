@@ -54,7 +54,7 @@ async function load() {
     if (send.disabled) return;
     send.disabled = true;
     const data = new FormData(form);
-    const back = canShareBack && shareBack.checked ? { all: all.checked, groups: all.checked ? [] : data.getAll("groups").map(Number), offered: data.getAll("agents").map((agent) => ({ agent })) } : undefined;
+    const back = canShareBack && shareBack.checked ? { all: all.checked, groups: all.checked ? [] : data.getAll("groups").map(Number), offered: data.getAll("agents").map((agent) => ({ agent })) } : null;
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, back }) });
       if (!response.ok) throw new Error(response.status === 422 ? "确认地址已失效" : "连接失败");
