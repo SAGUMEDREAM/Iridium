@@ -740,7 +740,7 @@ func (s *Server) channelLast(id string, rec *api.LastSaid) (*api.LastSaid, bool)
 func (s *Server) channelListChanged(m channel.Message) {
 	if m.Kind == channel.KindUser || m.Kind == channel.KindSaid {
 		s.listSoon()
-		s.unreadSoon() // a channel's end moved (unread.go)
+		s.unreadSoon(m.Channel) // a channel's end moved (unread.go)
 	}
 }
 
@@ -771,7 +771,7 @@ func (s *Server) channelAdded(m channel.Message) {
 	}
 	if clearedNeed {
 		go s.publishNeedNow()
-		s.unreadSoon()
+		s.unreadSoon(m.Channel)
 	} else {
 		s.channelListChanged(m)
 	}
@@ -2120,7 +2120,7 @@ func (s *Server) readPost(w http.ResponseWriter, r *http.Request) {
 	}
 	if moved {
 		s.readsChanged(ch)
-		s.unreadSoon() // its other devices (unread.go)
+		s.unreadSoon(ch) // its other devices (unread.go)
 	}
 	s.readTo(ch, s.readerOf(c), seq, seq >= s.ch.End(ch)) // what named it up to there (ats.go)
 	reply(w, http.StatusOK, s.readsOf(ch))

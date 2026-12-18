@@ -128,39 +128,10 @@ func (x host) AgentEnv() []string                { return x.m.agentEnv() }
 func (x host) Refresh(ids []string)              { x.m.Refresh(ids) }
 func (x host) Logf(format string, args ...any)   { x.m.o.Logf(format, args...) }
 
-// HeldElsewhere is discovery's, where it can tell (a process holds the session, idle or not);
-// else whether it is found running elsewhere.
-func (x host) HeldElsewhere(as string) bool {
-	f := x.m.finder()
-	if f == nil {
-		return false
-	}
-	if h, ok := f.(interface{ HeldElsewhere(string) bool }); ok {
-		return h.HeldElsewhere(as)
-	}
-	s, _, ok := f.Found(as)
-	return ok && s.Status == api.StatusElsewhere
-}
-
-func (x host) Fetch(ctx context.Context, as string) {
-	if f, ok := x.m.o.Discovery.(fetcher); ok {
-		_ = f.Fetch(ctx, as)
-	}
-}
-
-// Sessions are the sessions of agent a on this computer, hosted or found.
+// Sessions are the hosted sessions of agent a on this computer.
 func (x host) Sessions(a api.Agent) []string {
 	m := x.m
 	var ids []string
-	if d := m.o.Discovery; d != nil {
-		if l, err := d.Sessions(m.ctx); err == nil {
-			for _, s := range l {
-				if s.Agent == a && s.Computer == "" {
-					ids = append(ids, s.ID)
-				}
-			}
-		}
-	}
 	m.mu.Lock()
 	for id, h := range m.hosted {
 		if h.meta.Agent == a && h.meta.Machine == "" {
@@ -169,19 +140,6 @@ func (x host) Sessions(a api.Agent) []string {
 	}
 	m.mu.Unlock()
 	return ids
-}
-
-// Rescan has discovery look again now.
-func (x host) Rescan(context.Context) error {
-	if sc, ok := x.m.o.Discovery.(scanner); ok {
-		sc.Scan()
-	}
-	return nil
-}
-
-// scanner is a Discovery that looks again now.
-type scanner interface {
-	Scan()
 }
 
 // RunOnce runs r in a holder unit of its own, waits for its end (stopping it when ctx ends) and
@@ -196,6 +154,17 @@ func (x host) RunOnce(ctx context.Context, r harness.Run) ([]byte, []byte, error
 		return nil, nil, err
 	}
 	defer os.RemoveAll(dir)
+	m.probeMu.Lock()
+	if m.probing == nil {
+		m.probing = map[string]bool{}
+	}
+	m.probing[unit] = true
+	m.probeMu.Unlock()
+	defer func() {
+		m.probeMu.Lock()
+		delete(m.probing, unit)
+		m.probeMu.Unlock()
+	}()
 	launcher := m.o.Launcher
 	spec := hold.Spec{Argv: r.Argv, Env: r.Env, Cwd: r.Cwd, StopGraceMS: 1000}
 	if err := hold.Prepare(dir, spec); err != nil {

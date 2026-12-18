@@ -1005,8 +1005,7 @@ func TestUpgradeUnbindComputerGroups(t *testing.T) {
 	if _, _, ok, err := st.Avatar(store.GuildAvatarKey(remoteG)); err != nil || !ok {
 		t.Fatalf("remoteG avatar lost: ok=%v err=%v", ok, err)
 	}
-	// Discover exposes zero remote attributes on it.
-	ws, err := b.s.Discover.Workspaces()
+	ws, err := b.s.m.Workspaces()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,13 +6,16 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -759,6 +762,8 @@ var schema = []string{
     WHERE machine = 'host' AND EXISTS (SELECT 1 FROM access k WHERE k.machine GLOB 'agent:*');
     DELETE FROM access WHERE machine GLOB 'agent:*';
     DELETE FROM meta WHERE key GLOB 'seeded:agent:*';`,
+	// 107: index outbox(at) so periodic PruneOutbox deletes by age without scanning the whole table.
+	`CREATE INDEX IF NOT EXISTS outbox_at ON outbox(at);`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
@@ -778,6 +783,8 @@ type Store struct {
 	key     []byte
 	// msgs: what each channel's newest messages are, as the list asks (msgcache.go).
 	msgs msgCache
+	// unread: per-reader read positions and per-channel message summaries for UnreadOf (unread.go).
+	unread unreadCache
 	// faces: the faces as Faces read them at once, kept till one changes (faces.go).
 	faces faceCache
 	// Names can be assigned and released outside the channel service.
@@ -804,7 +811,8 @@ func Open(path string) (*Store, error) {
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(min(4, maxConns))
 	db.SetConnMaxIdleTime(5 * time.Minute)
-	if err := backup(db, path); err != nil {
+	migrating, err := backup(db, path)
+	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store %s: a copy before the upgrade: %w", path, err)
 	}
@@ -812,6 +820,9 @@ func Open(path string) (*Store, error) {
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store %s: %w", path, err)
+	}
+	if migrating {
+		pruneBackups(path, maxBackups)
 	}
 	if err := s.loadNode(); err != nil {
 		db.Close()
@@ -824,23 +835,97 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
+const maxBackups = 2
+
 // backup copies the database to <path>.v<N>.bak (0600, by VACUUM INTO) before the migrations
 // from version N run, so a rollback to the binary before has its database to go back to
 // (docs/next/prep.md §4). Nothing for a new database (version 0) or one up to date. A copy there
 // already is kept: it is of the same version, from an upgrade that failed and rolled back.
-func backup(db *sql.DB, path string) error {
+func backup(db *sql.DB, path string) (bool, error) {
 	var v int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
+		return false, err
 	}
 	if v == 0 || v >= len(schema) {
-		return nil
+		return false, nil
 	}
 	bak := fmt.Sprintf("%s.v%d.bak", path, v)
 	if _, err := os.Stat(bak); !errors.Is(err, os.ErrNotExist) {
-		return err
+		return err == nil, err
 	}
-	return copyTo(db, bak)
+	return true, copyTo(db, bak)
+}
+
+// pruneBackups removes older <path>.v*.bak snapshots after a successful migration,
+// keeping at most keep newest regular backup files.
+func pruneBackups(path string, keep int) {
+	if path == "" || keep <= 0 {
+		return
+	}
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	prefix, suffix := base+".v", ".bak"
+	ds, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type bakEntry struct {
+		path string
+		info fs.FileInfo
+		ver  []int
+	}
+	var list []bakEntry
+	for _, d := range ds {
+		name := d.Name()
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) {
+			continue
+		}
+		ver, ok := parseBackupVersion(strings.TrimSuffix(strings.TrimPrefix(name, prefix), suffix))
+		if !ok {
+			continue
+		}
+		full := filepath.Join(dir, name)
+		st, err := os.Lstat(full)
+		if err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		list = append(list, bakEntry{path: full, info: st, ver: ver})
+	}
+	if len(list) <= keep {
+		return
+	}
+	slices.SortFunc(list, func(a, b bakEntry) int {
+		if c := b.info.ModTime().Compare(a.info.ModTime()); c != 0 {
+			return c
+		}
+		if c := slices.Compare(b.ver, a.ver); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.path, a.path)
+	})
+	for _, old := range list[keep:] {
+		_ = os.Remove(old.path)
+		_ = os.Remove(old.path + "-wal")
+		_ = os.Remove(old.path + "-shm")
+	}
+}
+
+func parseBackupVersion(s string) ([]int, bool) {
+	if s == "" {
+		return nil, false
+	}
+	parts := strings.Split(s, ".")
+	ver := make([]int, len(parts))
+	for i, p := range parts {
+		if p == "" {
+			return nil, false
+		}
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return nil, false
+		}
+		ver[i] = n
+	}
+	return ver, true
 }
 
 // copyTo copies the database to dst (0600, by VACUUM INTO), in place of what is there: into a file

@@ -6,20 +6,16 @@ import (
 	"context"
 	"fmt"
 	"image"
-	_ "image/png"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
+	"math"
 	"sync"
-	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
-	"golang.org/x/image/bmp"
 )
 
 const (
+	cgWindowListOptionIncludingWindow  = 1 << 3
+	cgWindowImageBoundsIgnoreFraming   = 1 << 0
 	cgWindowListOptionOnScreenOnly     = 1 << 0
 	cgWindowListExcludeDesktopElements = 1 << 4
 	cfStringEncodingUTF8               = 0x08000100
@@ -184,38 +180,10 @@ func (b *darwinBackend) listWindows(options uint32) ([]Window, error) {
 
 // CaptureWindow captures a single window by CGWindowID without raising it to the foreground.
 func (b *darwinBackend) CaptureWindow(ctx context.Context, win Window) (image.Image, error) {
-	base := filepath.Join(os.TempDir(), fmt.Sprintf("ir-cu-win-%d-%d", os.Getpid(), time.Now().UnixNano()))
-	wid := fmt.Sprintf("%d", win.ID)
-
-	bmpPath := base + ".bmp"
-	defer os.Remove(bmpPath)
-	cmd := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-o", "-l", wid, "-t", "bmp", bmpPath)
-	if out, err := cmd.CombinedOutput(); err == nil {
-		if f, err := os.Open(bmpPath); err == nil {
-			img, decErr := bmp.Decode(f)
-			f.Close()
-			if decErr == nil {
-				return img, nil
-			}
-		}
-	} else if !b.cg.preflightScreenCapture() {
-		return nil, fmt.Errorf("screencapture denied (Screen Recording permission missing): %s", strings.TrimSpace(string(out)))
+	if b.cg.windowImage == nil {
+		return b.captureCommand(ctx, "-o", "-l", fmt.Sprint(win.ID))
 	}
-
-	pngPath := base + ".png"
-	defer os.Remove(pngPath)
-	cmd = exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-o", "-l", wid, "-t", "png", pngPath)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("screencapture window %d failed: %w (%s)", win.ID, err, strings.TrimSpace(string(out)))
-	}
-	f, err := os.Open(pngPath)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	img, _, err := image.Decode(f)
-	if err != nil {
-		return nil, fmt.Errorf("decode window png: %w", err)
-	}
-	return img, nil
+	// CGRectNull lets WindowServer determine the exact window bounds.
+	bounds := cgRect{X: math.Inf(1), Y: math.Inf(1)}
+	return b.captureImage(ctx, bounds, cgWindowListOptionIncludingWindow, win.ID, cgWindowImageBoundsIgnoreFraming)
 }

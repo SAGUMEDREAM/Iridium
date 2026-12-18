@@ -24,7 +24,7 @@ const fullID = 32
 // publishedSessions shares the publisher's work, including a publication already
 // requested by a completed write. Before the first list, build one for this reader.
 func (s *Server) publishedSessions(ctx context.Context) ([]api.Session, error) {
-	if s.listPending() || s.Discover != nil && s.Discover.ListPending() {
+	if s.listPending() {
 		return s.m.List(ctx)
 	}
 	s.m.SettleList()

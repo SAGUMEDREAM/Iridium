@@ -1597,20 +1597,72 @@ func remoteLists[T any](s *Server, cl caller, of func(app string, online bool) [
 	return out
 }
 
+const remoteSaveDelay = 2 * time.Second
+
+type remotePending struct {
+	s   *Server
+	raw []byte
+	sum [32]byte
+	t   *time.Timer
+}
+
 // remotes are what each Iridium linked here shares with this one, as last known (remoteNode),
-// by its app's ID; kept across a restart ("remote:<app>").
+// by its app's ID; kept across a restart ("remote:<app>"), deduplicated by SHA-256 and coalesced.
 type remotes struct {
-	mu     sync.Mutex
-	nodes  map[string]*remoteNode
-	closed bool
-	wg     sync.WaitGroup
+	mu      sync.Mutex
+	nodes   map[string]*remoteNode
+	saved   map[string][32]byte
+	pending map[string]*remotePending
+	closed  bool
+	wg      sync.WaitGroup
 }
 
 func (r *remotes) close() {
 	r.mu.Lock()
 	r.closed = true
+	for app, p := range r.pending {
+		if p.t != nil && p.t.Stop() {
+			r.wg.Done()
+		}
+		r.flushLocked(app, p)
+	}
 	r.mu.Unlock()
 	r.wg.Wait()
+}
+
+func (r *remotes) dropPendingLocked(app string) {
+	if p := r.pending[app]; p != nil {
+		delete(r.pending, app)
+		if p.t != nil && p.t.Stop() {
+			r.wg.Done()
+		}
+	}
+}
+
+func (r *remotes) flushLocked(app string, p *remotePending) {
+	delete(r.pending, app)
+	s := p.s
+	if s == nil || s.st == nil {
+		return
+	}
+	if g := s.gate(); g != nil {
+		if _, ok := g.Endpoint(app); !ok {
+			return
+		}
+	}
+	if saved, ok := r.saved[app]; ok && saved == p.sum {
+		return
+	}
+	if err := s.st.Keep("remote:"+app, string(p.raw)); err != nil {
+		if !s.closed.Load() {
+			s.logf("server: what %s shares: %v", app, err)
+		}
+		return
+	}
+	if r.saved == nil {
+		r.saved = map[string][32]byte{}
+	}
+	r.saved[app] = p.sum
 }
 
 // remoteNode is what one Iridium linked here shares, as last known: its channels and groups as
@@ -1668,12 +1720,20 @@ type remoteWords struct {
 
 const maxRemoteSaid = 200
 
+// read inspects what is known of app's under mu without marshaling or writing to the store.
+func (r *remotes) read(s *Server, app string, f func(n *remoteNode)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f(r.node(s, app))
+}
+
 // update changes what is known of app's by f, and keeps it.
 func (r *remotes) update(s *Server, app string, f func(n *remoteNode)) {
 	r.updateIf(s, app, nil, f)
 }
 
-// Check under the same lock as the update, before encoding the node's entire history.
+// Check under the same lock as the update, deduplicating by SHA-256 and debouncing writes for 2s
+// so unchanged or rapidly changing 579KB remote snapshots do not rewrite SQLite overflow pages.
 func (r *remotes) updateIf(s *Server, app string, changed func(*remoteNode) bool, f func(*remoteNode)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1681,18 +1741,44 @@ func (r *remotes) updateIf(s *Server, app string, changed func(*remoteNode) bool
 	if changed != nil && !changed(n) {
 		return
 	}
-	was, _ := json.Marshal(n)
 	f(n)
-	if now, _ := json.Marshal(n); !bytes.Equal(was, now) && s.st != nil {
-		if g := s.gate(); g != nil {
-			if _, ok := g.Endpoint(app); !ok {
-				return
-			}
-		}
-		if err := s.st.Keep("remote:"+app, string(now)); err != nil {
-			s.logf("server: what %s shares: %v", app, err)
+	if s.st == nil || r.closed {
+		return
+	}
+	if g := s.gate(); g != nil {
+		if _, ok := g.Endpoint(app); !ok {
+			r.dropPendingLocked(app)
+			return
 		}
 	}
+	now, err := json.Marshal(n)
+	if err != nil {
+		return
+	}
+	sum := sha256.Sum256(now)
+	if saved, ok := r.saved[app]; ok && saved == sum {
+		r.dropPendingLocked(app)
+		return
+	}
+	if p := r.pending[app]; p != nil {
+		p.s, p.raw, p.sum = s, now, sum
+		return
+	}
+	if r.pending == nil {
+		r.pending = map[string]*remotePending{}
+	}
+	p := &remotePending{s: s, raw: now, sum: sum}
+	r.pending[app] = p
+	r.wg.Add(1)
+	p.t = time.AfterFunc(remoteSaveDelay, func() {
+		defer r.wg.Done()
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.closed || r.pending[app] != p {
+			return
+		}
+		r.flushLocked(app, p)
+	})
 }
 
 // node is app's, read from where it is kept the first time. Under mu.
@@ -1702,9 +1788,24 @@ func (r *remotes) node(s *Server, app string) *remoteNode {
 	}
 	n := r.nodes[app]
 	if n == nil {
+		if p := r.pending[app]; p != nil {
+			if p.t != nil && p.t.Stop() {
+				r.wg.Done()
+			}
+			r.flushLocked(app, p)
+		}
 		n = &remoteNode{}
 		if s.st != nil {
-			_ = json.Unmarshal([]byte(s.st.Kept("remote:"+app)), n)
+			raw := []byte(s.st.Kept("remote:" + app))
+			if r.saved == nil {
+				r.saved = map[string][32]byte{}
+			}
+			if len(raw) > 0 {
+				_ = json.Unmarshal(raw, n)
+				r.saved[app] = sha256.Sum256(raw)
+			} else {
+				r.saved[app] = sha256.Sum256([]byte("{}"))
+			}
 		}
 		r.nodes[app] = n
 	}
@@ -1877,7 +1978,7 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 	}
 	if words {
 		s.remoteAts(app, ch, seq, m)
-		s.unreadSoon()
+		s.unreadSoon(ch)
 	}
 }
 
@@ -1953,7 +2054,7 @@ func wholeOf(ev satori.Event) satori.Event {
 // remoteName is what channel ch (its id here) of Iridium app goes by, as last listed.
 func (s *Server) remoteName(app, ch string) string {
 	name := ""
-	s.remotes.update(s, app, func(n *remoteNode) {
+	s.remotes.read(s, app, func(n *remoteNode) {
 		for _, c := range n.Channels {
 			if c.ID == ch {
 				name = c.Name
@@ -1989,7 +2090,7 @@ func (s *Server) remoteAts(app, ch string, seq int64, m *satori.Message) {
 func (s *Server) remoteUnread(app, ch string, read int64, mine []string) (api.ChannelUnread, bool) {
 	var out api.ChannelUnread
 	ok := false
-	s.remotes.update(s, app, func(n *remoteNode) {
+	s.remotes.read(s, app, func(n *remoteNode) {
 		for _, w := range n.Said[ch] {
 			ok = true
 			out.End = max(out.End, w.Seq)
@@ -2027,7 +2128,7 @@ func (s *Server) remoteReadPost(w http.ResponseWriter, r *http.Request, app, id 
 		s.fault(w, r, err)
 		return
 	} else if moved {
-		s.unreadSoon()
+		s.unreadSoon(id)
 	}
 	if had, err := s.st.ClearChannelAts(id, s.readerOf(c), seq); err == nil && had {
 		s.atsChanged()

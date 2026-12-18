@@ -26,8 +26,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	cucli "github.com/kumoSleeping/iridium/icu/cli"
 	"github.com/kumoSleeping/iridium/internal/desktop"
-	"github.com/kumoSleeping/iridium/internal/discover"
-	"github.com/kumoSleeping/iridium/internal/dshhome"
 	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/harness"
 	hdsh "github.com/kumoSleeping/iridium/internal/harness/dsh"
@@ -157,13 +155,13 @@ func irMain(args []string) int {
 // serve is this computer's Iridium, the daemon, with its config file at path, till a signal; or
 // till an update asks for the new binary (restart), which then takes its sockets over (handover,
 // docs/public.md "更新不断连").
-func serve(cfgPath string) int {
+func serve(cfgPath, mode string) int {
 	// A beta installed by itself that did not stay up: the binary before put back, which the
 	// service manager starts (update.StartTrial).
 	if exe, err := update.OwnExe(); err == nil && update.StartTrial(exe, version.Version, log.Printf) {
 		return 1
 	}
-	code, socks := serveOnce(cfgPath)
+	code, socks := serveOnce(cfgPath, mode == "link")
 	if socks == nil {
 		return code
 	}
@@ -184,7 +182,7 @@ func restart() error {
 
 // serveOnce is one run of the daemon. socks: an update asked for the new binary; everything is
 // closed but these, still open, to hand over.
-func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
+func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket) {
 	path := &cfgPath
 	cfg, err := config.Load(*path)
 	if err != nil {
@@ -206,25 +204,40 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	// The sockets served at once, before the store opens and the upgrade steps run: a browser
 	// loading the page meanwhile gets one that waits for it, not a tunnel's error after a
 	// while in the kernel's queue (docs/public.md "更新不断连").
-	tcp, sock, err := server.Listen(cfg)
+	tcp, sock, err := server.ListenMode(cfg, linkOnly)
 	if err != nil {
 		log.Print(err)
 		return 1, nil
 	}
-	kt, ku := handoff.Keep(tcp), handoff.Keep(sock)
-	front := server.NewFront(kt, ku)
+	var kt *handoff.Kept
+	if tcp != nil {
+		kt = handoff.Keep(tcp)
+	}
+	ku := handoff.Keep(sock)
+	var front *server.Front
+	if kt != nil {
+		front = server.NewFront(kt, ku)
+	} else {
+		front = server.NewFront(nil, ku)
+	}
 	defer func() {
 		if socks == nil {
 			front.Close()
-			if k, ok := front.TCP().(*handoff.Kept); ok {
-				k.Release()
-			} else {
-				_ = front.TCP().Close()
+			if ft := front.TCP(); ft != nil {
+				if k, ok := ft.(*handoff.Kept); ok {
+					k.Release()
+				} else {
+					_ = ft.Close()
+				}
 			}
 			ku.Release()
 		}
 	}()
-	log.Printf("iridium %s: starting on http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
+	if linkOnly {
+		log.Printf("iridium %s: starting link-only on %s", version.Version, cfg.SocketPath())
+	} else {
+		log.Printf("iridium %s: starting on http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
+	}
 
 	st, err := store.Open(filepath.Join(state, "iridium.db"))
 	if err != nil {
@@ -235,9 +248,6 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	// The upgrade steps of what an older Iridium left on disk, before anything reads it.
 	server.BeforeLoad(cfg, st, launcher(state), log.Printf)
 	h := hub.New()
-	do := discover.Defaults(cfg)
-	do.Store, do.Hub = st, h
-	d := discover.New(do)
 	var srv *server.Server // names terminals in source tags, once it is there
 	tag := func(id string) string { return srv.Tag(id) }
 	owner := func(id string) (string, string) { return srv.Owner(id) }
@@ -245,38 +255,21 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	// Closed once srv is made: the sessions are taken up first (m.Start), their turns going on
 	// meanwhile; a turn's usage waits for it (session.Options.Wired).
 	wired := make(chan struct{})
-	executors := &remote.Hub{Logf: log.Printf, LocalProcessStart: discover.ProcessStart}
+	executors := &remote.Hub{Logf: log.Printf, LocalProcessStart: platform.ProcessStart}
 	// The harnesses' own channels (internal/harness): only here is an agent's own code wired in.
 	dshChannel := hdsh.New(hdsh.Options{
 		Remote:   executors,
 		StateDir: state,
 		Logf:     log.Printf,
-		// "": this computer's (discovery keeps what it mirrored of other computers by their ids).
-		GetSync: func() bool { return d.Sync("") },
-		SetSync: func(on bool) {
-			d.SetSync("", on)
-			if srv != nil {
-				srv.TerminalsChanged()
-			}
-		},
-		Adopt: func(ctx context.Context, s dshhome.Session) error { return d.Adopt(ctx, "", s) },
 	})
 	defer dshChannel.Close()
 	channels := harness.Set{api.AgentDsh: dshChannel}
 	loginHome, _ := os.UserHomeDir() // the agents' logins (session.LoginMark)
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Discovery: d, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
 	if err != nil {
 		log.Print(err)
 		return 1, nil
 	}
-	d.SetOnChange(m.Refresh)
-	d.SetAlias(m.AgentID)
-	d.SetRemote(executors)
-	if err := d.Start(); err != nil {
-		log.Print(err)
-		return 1, nil
-	}
-	defer d.Close()
 	// The upgrade steps of what is in the store (internal/upgrade), with the sessions known and
 	// none taken up, before anything is served.
 	m.Load()
@@ -291,7 +284,9 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	defer srv.Close()
 	srv.Remote = executors
 	srv.WatchMachines()
-	srv.PrefetchBinaries()
+	if !linkOnly {
+		srv.PrefetchBinaries()
+	}
 	srv.ConfigPath = *path
 	srv.CLI = func(args []string, stdout, stderr io.Writer, hc *http.Client, machine, session, cwd string) int {
 		return cli.RunAt(args, stdout, stderr, hc, cli.At{Machine: machine, Session: session, Cwd: cwd})
@@ -300,9 +295,13 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	srv.Updater = newUpdater(cfg, h, srv.Beta, srv.Follow, srv.UpdateGitHubTokens)
 	h.Set("update", srv.Updater.State())
 	srv.Prices = pricing.Open(state)
-	srv.Discover, srv.FolderRoots = d, cfg.FolderRoots
+	srv.FolderRoots = cfg.FolderRoots
 	var restarting atomic.Bool
-	log.Printf("iridium %s: serving http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
+	if linkOnly {
+		log.Printf("iridium %s: serving link-only on %s", version.Version, cfg.SocketPath())
+	} else {
+		log.Printf("iridium %s: serving http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
+	}
 	dumpStacksOn(state)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -325,17 +324,19 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 		defer t.Stop()
 	}
 	go srv.Prices.Run(ctx)
-	srv.Tunnel = newTunnel(cfgPath, cfg, launcher(state))
-	srv.Tunnel.Changed = srv.PublishPublic
-	go srv.Tunnel.Run(ctx)
-	if o, err := cli.PublicOptions(cfgPath, io.Discard); err != nil {
-		log.Printf("public: %v", err)
-	} else {
-		srv.Flow = &public.Flow{O: o, Logf: log.Printf, Tunnel: srv.Tunnel.Check,
-			SetOrigin: func(_ context.Context, origin string) error { return srv.SetPublicOrigin(origin) },
-			Publish:   func(api.PublicFlow) { srv.PublishPublic() }}
-		srv.Flow.Load(cfg.Public.Origin)
-		srv.PublishPublic()
+	if !linkOnly {
+		srv.Tunnel = newTunnel(cfgPath, cfg, launcher(state))
+		srv.Tunnel.Changed = srv.PublishPublic
+		go srv.Tunnel.Run(ctx)
+		if o, err := cli.PublicOptions(cfgPath, io.Discard); err != nil {
+			log.Printf("public: %v", err)
+		} else {
+			srv.Flow = &public.Flow{O: o, Logf: log.Printf, Tunnel: srv.Tunnel.Check,
+				SetOrigin: func(_ context.Context, origin string) error { return srv.SetPublicOrigin(origin) },
+				Publish:   func(api.PublicFlow) { srv.PublishPublic() }}
+			srv.Flow.Load(cfg.Public.Origin)
+			srv.PublishPublic()
+		}
 	}
 	if err := srv.ServeOn(ctx, front); err != nil {
 		log.Print(err)

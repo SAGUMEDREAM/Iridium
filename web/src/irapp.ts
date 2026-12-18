@@ -7,7 +7,7 @@ import { aheadDone } from "./chats";
 import { seek } from "./chat/channel/seek";
 import { funOn, setFun } from "./fun";
 import { langNow, setLang, t } from "./i18n";
-import { openChat, openHome, openSettings, route, type SettingsTab } from "./route";
+import { openChat, openHome, openSettings, type SettingsTab } from "./route";
 import { isTint, setTint, tintNow } from "./tint";
 import { frameNow, setFrame } from "./frame";
 import { railTintNow, setRailTint } from "./railtint";
@@ -131,30 +131,6 @@ function showDownload(d: Download) {
   else toast(title, { description, timeout, ...data });
 }
 
-type OpenSettingsIntent = { tab?: string; server?: string };
-let pendingSettingsTarget: OpenSettingsIntent | null = null;
-const settingsOpenSubs = new Set<(intent: OpenSettingsIntent) => void>();
-const shortcutErrSubs = new Set<() => void>();
-
-/** Subscribe to desktop requests to open the web Settings surface at a tab/server. */
-export function onAppSettingsOpen(fn: (intent: OpenSettingsIntent) => void): () => void {
-  settingsOpenSubs.add(fn);
-  return () => void settingsOpenSubs.delete(fn);
-}
-
-/** Consume any pending desktop Settings target delivered before SettingsWindow mounted. */
-export function takeAppSettingsTarget(): OpenSettingsIntent | null {
-  const got = pendingSettingsTarget;
-  pendingSettingsTarget = null;
-  return got;
-}
-
-/** Subscribe to shortcut registration errors from desktop preferences.go. */
-export function onShortcutError(fn: () => void): () => void {
-  shortcutErrSubs.add(fn);
-  return () => void shortcutErrSubs.delete(fn);
-}
-
 window.addEventListener("ir-app", (e) => {
   const d = (e as CustomEvent).detail as Partial<AppState> & {
     max?: boolean;
@@ -168,30 +144,16 @@ window.addEventListener("ir-app", (e) => {
     look?: Look;
     goto?: string;
     seq?: number;
-    openSettings?: OpenSettingsIntent & { toggle?: boolean };
+    openSettings?: { tab?: string };
     goHome?: boolean;
-    shortcutError?: boolean;
     shortcuts?: AppShortcuts;
   };
   if (d.download) return showDownload(d.download);
-  if (d.goHome || (d.openSettings?.toggle && route().name === "settings")) {
-    pendingSettingsTarget = null;
-    return openHome();
-  }
-  // Desktop requested opening the web Settings page (e.g. rail App Settings button, Cmd+,, tray,
-  // server menu "授权操作", or standalone Hub's requests row).
-  if (d.openSettings && typeof d.openSettings === "object") {
-    const intent: OpenSettingsIntent = {
-      tab: typeof d.openSettings.tab === "string" ? d.openSettings.tab : "app",
-      server: typeof d.openSettings.server === "string" ? d.openSettings.server : undefined,
-    };
-    pendingSettingsTarget = intent;
-    openSettings((intent.tab as SettingsTab) || "app");
-    for (const fn of settingsOpenSubs) fn(intent);
-    return;
-  }
-  if (d.shortcutError) {
-    for (const fn of shortcutErrSubs) fn();
+  if (d.goHome) return openHome();
+  // Desktop may still route server-side tabs (e.g. Hub requests row -> "requests") to this server's
+  // web Settings. Desktop App Settings itself now lives exclusively in local mygo://localhost (#console / #prefs).
+  if (d.openSettings && typeof d.openSettings === "object" && typeof d.openSettings.tab === "string" && d.openSettings.tab !== "app") {
+    openSettings(d.openSettings.tab as SettingsTab);
     return;
   }
   if (!d.app && d.shortcuts) {

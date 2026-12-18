@@ -545,7 +545,7 @@ func (u *ui) trayPanelView(c *mui.Context) {
 		}{
 			{"open", say("打开窗口"), iconTrayOpen, false, func() { u.show() }},
 			{"add", say("添加服务器"), iconPlus, false, func() { u.showHome("add") }},
-			{"settings", say("APP 设置"), iconSettings, false, func() { u.openAppSettings("") }},
+			{"settings", say("本机控制台"), iconSettings, false, func() { u.openAppSettings("") }},
 			{"quit", say("退出"), iconTrayQuit, true, func() { mygo.App.Quit() }},
 		}
 		mui.Row(c.Key("actions")).Gap(6).Children(func() {

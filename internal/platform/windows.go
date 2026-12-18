@@ -87,6 +87,30 @@ func TerminatePID(pid int, code uint32) error {
 	return windows.TerminateProcess(h, code)
 }
 
+// ProcessStart identifies a running process even when its PID can be reused.
+func ProcessStart(pid int) (uint64, error) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, uint32(pid))
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return 0, os.ErrNotExist
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(h)
+	var created, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+		return 0, err
+	}
+	status, err := windows.WaitForSingleObject(h, 0)
+	if err != nil {
+		return 0, err
+	}
+	if status == windows.WAIT_OBJECT_0 {
+		return 0, os.ErrNotExist
+	}
+	return uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime), nil
+}
+
 // Job is a Windows job object: what a process group (and a session's leader) is elsewhere, the
 // processes a stop or a kill reaches, children and theirs included.
 type Job struct{ h windows.Handle }

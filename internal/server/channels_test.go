@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -337,13 +338,17 @@ func TestChannelOfSeveral(t *testing.T) {
 	}
 	// The members as Satori has them: of the guild, the agents of its sessions and the app's
 	// logins; of the channel alone (Iridium's own), its agents with when each joined.
+	guildID := strconv.FormatInt(l.s.st.Overlay(ch).Workspace, 10)
+	if guildID == "0" {
+		guildID = "loose"
+	}
 	var gm satori.List[satori.GuildMember]
-	l.wantSat(200, "web", "guild.member.list", map[string]any{"guild_id": "loose"}, &gm)
+	l.wantSat(200, "web", "guild.member.list", map[string]any{"guild_id": guildID}, &gm)
 	inGuild := map[string]satori.GuildMember{}
 	for _, m := range gm.Data {
 		inGuild[m.User.ID] = m
 	}
-	if m := inGuild[ident.AgentOf(l.s.self, second)]; m.User.Name != "claude2" || m.Nick != "" || m.JoinedAt == 0 || !m.User.IsBot || inGuild[ident.AgentOf(l.s.self, first)].User.Name != "claude" {
+	if m := inGuild[ident.AgentOf(l.s.self, second)]; m.User == nil || m.User.Name != "claude2" || m.Nick != "" || m.JoinedAt == 0 || !m.User.IsBot || inGuild[ident.AgentOf(l.s.self, first)].User == nil || inGuild[ident.AgentOf(l.s.self, first)].User.Name != "claude" {
 		t.Errorf("the guild's members: %+v", gm.Data)
 	}
 	// Of the channel: its name there is its member's nick (docs/channels.md "称呼").
@@ -352,10 +357,10 @@ func TestChannelOfSeveral(t *testing.T) {
 		t.Errorf("the channel's members: %+v", gm.Data)
 	}
 	var one satori.GuildMember
-	if l.wantSat(200, "web", "guild.member.get", map[string]any{"guild_id": "loose", "user_id": ident.AgentOf(l.s.self, second)}, &one); one.User == nil || one.User.Name != "claude2" {
+	if l.wantSat(200, "web", "guild.member.get", map[string]any{"guild_id": guildID, "user_id": ident.AgentOf(l.s.self, second)}, &one); one.User == nil || one.User.Name != "claude2" {
 		t.Errorf("a member: %+v", one)
 	}
-	l.wantSat(422, "web", "guild.member.get", map[string]any{"guild_id": "loose", "user_id": ident.AgentOf(l.s.self, "nobody")}, nil)
+	l.wantSat(422, "web", "guild.member.get", map[string]any{"guild_id": guildID, "user_id": ident.AgentOf(l.s.self, "nobody")}, nil)
 	l.wantSat(400, "web", "guild.member.list", map[string]any{}, nil)
 
 	// Its record in outline: a turn a line, the channel's message by its words alone. Once its

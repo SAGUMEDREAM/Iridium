@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/computer/join"
+	"github.com/kumoSleeping/iridium/internal/cuhost"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
 
@@ -28,7 +31,9 @@ type Joins struct {
 	// app's panel); nil: Ask.
 	AskEach func(ctx context.Context, server, by string, items []executor.Item) []bool
 	// Widened is told what server may do here after a request the person allowed.
-	Widened func(server string, shell bool, roots []string)
+	Widened   func(server string, shell bool, roots []string)
+	WidenedCU func(server string, shell, cu bool, roots []string)
+	CUHost    *cuhost.Host
 	// Terminal: asked at the terminal it runs in (no window), when Ask is nil.
 	Terminal bool
 	// Update: each join follows its Iridium's release (join.Program.Update); off where this
@@ -85,10 +90,14 @@ func (j *Joins) Sync(c Config) {
 		j.running, j.name, j.terms, j.live, j.status = map[string]context.CancelFunc{}, map[string]string{}, map[string]Server{}, map[string]*executor.Executor{}, map[string]string{}
 		j.code = map[string]string{}
 	}
+	if j.CUHost != nil {
+		j.CUHost.SetEnabled(c.icuEnabled())
+	}
+	base, _ := join.BaseDir()
 	want := map[string]Server{}
 	for _, s := range c.Servers {
-		if !s.Off && !s.Local {
-			want[s.URL] = s
+		if c.joinWanted(s) {
+			want[s.URL] = effectiveJoinServer(base, c, s)
 		}
 	}
 	for u, stop := range j.running {
@@ -112,9 +121,29 @@ func (j *Joins) Sync(c Config) {
 			j.status[u] = "连接中"
 			go j.run(ctx, s)
 		} else if ex := j.live[u]; ex != nil {
-			ex.Set(!s.NoShell, s.Roots)
+			ex.SetWithCU(!s.NoShell, s.CU, s.Roots)
 		}
 	}
+}
+
+const noFSDirName = "no-fs"
+
+func effectiveJoinServer(base string, c Config, s Server) Server {
+	out := s
+	out.CU = c.icuEnabled() && s.CU
+	if s.Off || c.ShellModOff {
+		out.NoShell = true
+		if base != "" {
+			emptyDir := filepath.Join(base, join.Key(s.URL), noFSDirName)
+			_ = os.MkdirAll(emptyDir, 0o700)
+			out.Roots = []string{emptyDir}
+		}
+	}
+	return out
+}
+
+func isNoFSRoots(roots []string) bool {
+	return len(roots) == 1 && filepath.Base(roots[0]) == noFSDirName
 }
 
 // hasToken: a TOKEN for the Iridium at address is kept here (it is paired).
@@ -175,7 +204,7 @@ func (j *Joins) run(ctx context.Context, s Server) {
 		return
 	}
 	o := join.Options{
-		URL: address, Name: s.computerName(), Roots: s.Roots, Shell: !s.NoShell, Base: base, Prog: j.prog(), Proxy: s.Proxy,
+		URL: address, Name: s.computerName(), Roots: s.Roots, Shell: !s.NoShell, CU: s.CU, CUHost: j.CUHost, Base: base, Prog: j.prog(), Proxy: s.Proxy,
 		Code: s.Code, Card: s.Card,
 		// The code answered (taken or not): out of the settings, never tried twice.
 		CodeDone: func() {
@@ -214,14 +243,20 @@ func (j *Joins) run(ctx context.Context, s Server) {
 				}
 			})
 		},
-		Widened: func(shell bool, roots []string) {
+		WidenedCU: func(shell, cu bool, roots []string) {
 			j.mu.Lock()
 			t := j.terms[address]
-			t.NoShell, t.Roots = !shell, roots
+			t.NoShell, t.CU, t.Roots = !shell, cu, roots
 			j.terms[address] = t
 			j.mu.Unlock()
-			if j.Widened != nil {
-				j.Widened(address, shell, roots)
+			cleanRoots := roots
+			if isNoFSRoots(cleanRoots) {
+				cleanRoots = nil
+			}
+			if j.WidenedCU != nil {
+				j.WidenedCU(address, shell, cu, cleanRoots)
+			} else if j.Widened != nil {
+				j.Widened(address, shell, cleanRoots)
 			}
 		},
 		// Each executor made (again, as it pairs again) takes the terms as they are now.
@@ -232,7 +267,7 @@ func (j *Joins) run(ctx context.Context, s Server) {
 			}
 			t := j.terms[address]
 			j.mu.Unlock()
-			ex.Set(!t.NoShell, t.Roots)
+			ex.SetWithCU(!t.NoShell, t.CU, t.Roots)
 		},
 	}
 	if j.AskEach != nil {

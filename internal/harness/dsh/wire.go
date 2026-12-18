@@ -17,9 +17,7 @@ const (
 	CapInproc   = "dsh.inproc"
 	inprocArgv0 = "@dsh-desktop"
 
-	// DSH Desktop's events, each taken here alone (New), from this computer alone. Its
-	// desktop.sessions.changed and desktop.workspaces.changed are not taken: this computer's
-	// sessions and workspaces are read from its disk (internal/discover).
+	// DSH Desktop's events, each taken here alone (New), from this computer alone.
 	eventDesktopModelsChanged  = "desktop.models.changed"
 	eventDesktopPresetsChanged = "desktop.presets.changed"
 	eventDesktopConfig         = "desktop.config"

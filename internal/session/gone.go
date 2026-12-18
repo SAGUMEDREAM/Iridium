@@ -18,11 +18,11 @@ import (
 
 // A row whose working folder is no longer on disk is archived for that (kumo, 2026-12-08;
 // docs/channels.md "路径不存在"), apart from an archive by hand (the shown marker), and comes back
-// by itself when the folder does. The folders found gone are kept in the store (gone_folders), so
-// a restart does not show them back for a moment; each folder of a row listed is looked at when
-// first listed and then about once a minute (GoneEvery), at this computer or at a connected
-// computer (fs.stat through its executor). One whose computer is not connected is 已断开, never
-// gone. A row whose agent works is not gone till its turn ends.
+// when the folder does. The folders found gone are kept in the store (gone_folders), so a restart
+// does not show them back for a moment; each folder is checked lazily when first listed, when its
+// channel or session is entered, when a turn starts, or on manual Recheck, with no background
+// polling loop. One whose computer is not connected is 已断开, never gone. A row whose agent works
+// is not gone till its turn ends.
 
 // ErrFolderGone: an agent was to start in a folder not on disk.
 var ErrFolderGone = errors.New("路径不存在")
@@ -37,18 +37,19 @@ func (e *FolderGoneError) Is(t error) bool { return t == ErrFolderGone }
 // daemon started, those a computer would not say (not served there: never asked again), those to
 // look at soon; and the rows the last list had gone.
 type goneState struct {
-	mu      sync.Mutex
-	loaded  bool
-	folders map[store.GoneFolder]int64
-	checked map[store.GoneFolder]bool
-	skip    map[store.GoneFolder]bool
-	pending map[store.GoneFolder]bool
-	looking bool
-	rows    map[string]bool // nil before the first list
+	mu        sync.Mutex
+	loaded    bool
+	folders   map[store.GoneFolder]int64
+	checked   map[store.GoneFolder]bool
+	checkedAt map[store.GoneFolder]time.Time
+	skip      map[store.GoneFolder]bool
+	pending   map[store.GoneFolder]bool
+	looking   bool
+	rows      map[string]bool // nil before the first list
 }
 
-// goneEvery is how often the folders are looked at again, by default.
-const goneEvery = time.Minute
+// goneDebounce avoids repeated stat calls on rapid consecutive reads of the same session/channel.
+const goneDebounce = 2 * time.Second
 
 // goneLoadLocked reads the folders kept gone, once.
 func (m *Manager) goneLoadLocked() {
@@ -57,7 +58,10 @@ func (m *Manager) goneLoadLocked() {
 		return
 	}
 	g.loaded = true
-	g.checked, g.skip, g.pending = map[store.GoneFolder]bool{}, map[store.GoneFolder]bool{}, map[store.GoneFolder]bool{}
+	g.checked = map[store.GoneFolder]bool{}
+	g.checkedAt = map[store.GoneFolder]time.Time{}
+	g.skip = map[store.GoneFolder]bool{}
+	g.pending = map[store.GoneFolder]bool{}
 	f, err := m.o.Store.GoneFolders()
 	if err != nil {
 		m.o.Logf("session: gone folders: %v", err)
@@ -207,6 +211,7 @@ func (m *Manager) lookFolders(ctx context.Context, fs []store.GoneFolder) bool {
 			continue
 		}
 		g.checked[f] = true
+		g.checkedAt[f] = time.Now()
 		was := g.folders[f] != 0
 		at := int64(0)
 		if gone {
@@ -232,9 +237,7 @@ func (m *Manager) lookFolders(ctx context.Context, fs []store.GoneFolder) bool {
 	}
 	if changed {
 		m.publishList()
-		if c, ok := m.o.Discovery.(interface{ Changed(...string) }); ok {
-			c.Changed() // the groups (api.Workspace.Gone)
-		}
+		m.PublishGuilds()
 	}
 	return changed
 }
@@ -260,10 +263,11 @@ func (m *Manager) lookFolder(ctx context.Context, f store.GoneFolder) (gone, kno
 		}
 		return false, false, false
 	}
-	if m.o.Remote == nil {
+	hub := m.remoteHub()
+	if hub == nil {
 		return false, false, false
 	}
-	mc := m.o.Remote.Find(f.Computer)
+	mc := hub.Find(f.Computer)
 	if mc == nil {
 		return false, false, false
 	}
@@ -337,23 +341,38 @@ func (m *Manager) CheckFolders(ctx context.Context) bool {
 	return m.lookFolders(ctx, fs)
 }
 
-// goneLoop looks at the folders about once a minute.
-func (m *Manager) goneLoop() {
-	defer m.wg.Done()
-	every := m.o.GoneEvery
-	if every <= 0 {
-		every = goneEvery
+// TouchFolder lazily checks the working folder of session or channel id when entered or read,
+// debounced so rapid consecutive reads do not repeat stat calls. Local folders are checked
+// inline; remote computer folders are queued asynchronously.
+func (m *Manager) TouchFolder(ctx context.Context, id string) {
+	w, ok := m.Where(id)
+	if !ok || w.Cwd == "" {
+		return
 	}
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-m.ctx.Done():
-			return
-		case <-t.C:
-			m.CheckFolders(m.ctx)
+	f := store.GoneFolder{Computer: w.Computer, Path: w.Cwd}
+	now := time.Now()
+	g := &m.gone
+	g.mu.Lock()
+	m.goneLoadLocked()
+	if g.skip[f] || now.Sub(g.checkedAt[f]) < goneDebounce {
+		g.mu.Unlock()
+		return
+	}
+	g.checkedAt[f] = now
+	if f.Computer != "" {
+		if !g.pending[f] {
+			g.pending[f] = true
+			if !g.looking && m.ctx.Err() == nil {
+				g.looking = true
+				m.wg.Add(1)
+				go m.lookPending()
+			}
 		}
+		g.mu.Unlock()
+		return
 	}
+	g.mu.Unlock()
+	m.lookFolders(ctx, []store.GoneFolder{f})
 }
 
 // Recheck looks at the folder of session or channel id now (the page's 重新检查): true if it is

@@ -20,6 +20,7 @@ type Terms struct {
 	Name    string   // this computer's name there; "": the one it has there, else the host name
 	Roots   []string // the only folders served (absolute); none: all
 	NoShell bool     // no command lines
+	CU      bool     // enable Computer Use over this join
 	Proxy   bool     // fetch iridium through them (Server.Proxy)
 	Code    string   // a join code to come in by (Server.Code)
 	Card    bool     // no code: pair by a card there (Server.Card)
@@ -54,7 +55,7 @@ func ParseTerms(addrs []string, name, roots string, noShell bool) (Terms, error)
 
 // server is the list's entry for address under these terms, joined.
 func (t Terms) server(address string) Server {
-	return Server{URL: address, NoShell: t.NoShell, Roots: t.Roots, Proxy: t.Proxy, Computer: t.Name}
+	return Server{URL: address, NoShell: t.NoShell, CU: t.CU, Roots: t.Roots, Proxy: t.Proxy, Computer: t.Name}
 }
 
 // ImportJoins puts the joins a service of before says on its command line (iridium serve --join

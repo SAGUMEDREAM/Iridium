@@ -28,7 +28,11 @@ func (o *Options) grants(ex *executor.Executor) string {
 	if len(roots) > 0 {
 		where = strings.Join(roots, "、")
 	}
-	return "可访问 " + where + "；" + shell
+	out := "可访问 " + where + "；" + shell
+	if ex.CU() {
+		out += "；Computer Use 已开"
+	}
+	return out
 }
 
 // tilde is path with the home directory as ~.

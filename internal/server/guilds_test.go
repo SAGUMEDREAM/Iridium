@@ -12,7 +12,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -28,7 +27,6 @@ func TestCreateGuild(t *testing.T) {
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
 		s.Remote = &remote.Hub{}
 		s.WatchMachines()
-		s.Discover = discover.New(discover.Options{Store: s.st, Logf: t.Logf})
 	})
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
 	var inv api.Invite
@@ -155,7 +153,7 @@ func TestCreateGuild(t *testing.T) {
 	if ws := l.s.st.Overlay(ch).Workspace; ws != g.ID {
 		t.Errorf("the channel there: in %d, want %d", ws, g.ID)
 	}
-	ws, err := l.s.Discover.Workspaces()
+	ws, err := l.s.m.Workspaces()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,9 +177,7 @@ func TestCreateGuild(t *testing.T) {
 // for its own (StarFreedomX, 2026-12-10).
 func TestGuildFolderIsTheChannels(t *testing.T) {
 	t.Parallel()
-	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Discover = discover.New(discover.Options{Store: s.st, Logf: t.Logf})
-	})
+	l := start(t)
 	proj := filepath.Join(l.work, "proj")
 	sub := filepath.Join(proj, "ir")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
@@ -323,9 +319,7 @@ func TestGuildMadeAgainAfterDelete(t *testing.T) {
 
 func TestChannelMoveUpdatesNewAgentCwdOnly(t *testing.T) {
 	t.Parallel()
-	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Discover = discover.New(discover.Options{Store: s.st, Logf: t.Logf})
-	})
+	l := start(t)
 	dirA := t.TempDir()
 	dirB := t.TempDir()
 	var gA, gB api.Workspace

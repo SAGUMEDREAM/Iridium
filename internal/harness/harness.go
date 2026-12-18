@@ -53,14 +53,9 @@ type Host interface {
 	ShowAgain(id string)
 	// Lang is the user's language ("zh", "en").
 	Lang() string
-	// HeldElsewhere: discovery says another process at its machine holds session as (the
-	// agent's id), idle or not; where it cannot tell idle, while that process runs it.
-	HeldElsewhere(as string) bool
-	// Fetch mirrors session as's transcript from its machine now.
-	Fetch(ctx context.Context, as string)
 	// Refresh shows sessions ids again (their state recomputed).
 	Refresh(ids []string)
-	// Sessions are the sessions of agent a on this computer, hosted or found.
+	// Sessions are the hosted sessions of agent a on this computer.
 	Sessions(a api.Agent) []string
 	// RunOnce runs r once in a unit of its own and gives what it printed (its output, its
 	// errors); it is stopped when ctx ends.
@@ -69,8 +64,6 @@ type Host interface {
 	// agents start from here.
 	Program(a api.Agent) string
 	AgentEnv() []string
-	// Rescan has discovery look again now.
-	Rescan(ctx context.Context) error
 	Logf(format string, args ...any)
 }
 

@@ -43,6 +43,7 @@ type needs struct {
 	pmu         sync.Mutex
 	// poking: a publish poke started runs; again: poked meanwhile, run once more.
 	poking, again bool
+	wake          chan struct{}
 }
 
 type need struct {
@@ -53,9 +54,38 @@ type need struct {
 }
 
 func newNeeds(h *hub.Hub) *needs {
-	cs := &needs{hub: h, all: map[string]*need{}}
+	cs := &needs{hub: h, all: map[string]*need{}, wake: make(chan struct{}, 1)}
 	cs.publish()
 	return cs
+}
+
+func (cs *needs) rearmLocked() {
+	if cs.wake == nil {
+		return
+	}
+	select {
+	case cs.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (cs *needs) nextDeadlineLocked() (time.Time, bool) {
+	var earliest time.Time
+	for _, c := range cs.all {
+		var at time.Time
+		switch c.state.State {
+		case "pending":
+			at = time.UnixMilli(c.c.ExpiresAt)
+		case "answering":
+			continue
+		default:
+			at = c.ended.Add(KeepAnswered + time.Millisecond)
+		}
+		if earliest.IsZero() || at.Before(earliest) {
+			earliest = at
+		}
+	}
+	return earliest, !earliest.IsZero()
 }
 
 type savedGrant struct {
@@ -91,6 +121,7 @@ func (cs *needs) restoreGrants(st *store.Store, logf func(string, ...any)) {
 		cs.all[n.ID] = pendingNeed(n.Need)
 	}
 	cs.pruneLocked(time.UnixMilli(now))
+	cs.rearmLocked()
 }
 
 func pendingNeed(c api.Need) *need {
@@ -152,6 +183,7 @@ func (cs *needs) addUnless(match func(api.Need) bool, c api.Need) (api.Need, boo
 	}
 	cs.keepApproval(c, "")
 	cs.all[c.ID] = pendingNeed(c)
+	cs.rearmLocked()
 	cs.mu.Unlock()
 	cs.publish()
 	return c, true
@@ -212,6 +244,9 @@ func (cs *needs) cancelGrants(id string, matches func(api.Need) bool) {
 		}
 		cs.forgetApproval(n.c.ResumeID)
 		n.c.GrantTurn, n.c.GrantInput = "", ""
+	}
+	if changed {
+		cs.rearmLocked()
 	}
 	cs.mu.Unlock()
 	if changed {
@@ -286,17 +321,56 @@ func (cs *needs) publish() {
 }
 
 func (cs *needs) expire(ctx context.Context) {
-	tick := time.NewTicker(5 * time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case now := <-tick.C:
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	stopTimer := func() {
+		if timer != nil {
+			timer.Stop()
+		}
+		timerC = nil
+	}
+	defer stopTimer()
+
+	arm := func() {
+		for {
+			now := time.Now()
 			cs.mu.Lock()
 			changed := cs.pruneLocked(now) || len(cs.expired) > 0
+			at, ok := cs.nextDeadlineLocked()
 			cs.mu.Unlock()
 			if changed {
 				cs.publish()
 			}
+			if !ok {
+				stopTimer()
+				return
+			}
+			d := at.Sub(time.Now())
+			if d <= 0 {
+				if !changed {
+					d = time.Second
+				} else {
+					continue
+				}
+			}
+			if timer == nil {
+				timer = time.NewTimer(d)
+			} else {
+				timer.Stop()
+				timer.Reset(d)
+			}
+			timerC = timer.C
+			return
+		}
+	}
+
+	arm()
+	for {
+		select {
+		case <-cs.wake:
+			arm()
+		case <-timerC:
+			arm()
 		case <-ctx.Done():
 			return
 		}
@@ -350,6 +424,7 @@ func (cs *needs) take(id string) (api.Need, bool) {
 	if ok {
 		c.state.State = "answering"
 		request = c.c
+		cs.rearmLocked()
 	}
 	cs.mu.Unlock()
 	if expired {
@@ -368,6 +443,7 @@ func (cs *needs) finish(id string, st api.NeedState) {
 		approval = c.c
 		cs.keepApproval(approval, st.State)
 		close(c.done)
+		cs.rearmLocked()
 	}
 	cs.mu.Unlock()
 	cs.finishApproval(approval, st.State)
@@ -441,6 +517,7 @@ func (cs *needs) drop(id string) {
 		cs.retireGrant(c.c)
 		c.state.State, c.ended = "expired", time.Now()
 		close(c.done)
+		cs.rearmLocked()
 	}
 	cs.mu.Unlock()
 	cs.publish()

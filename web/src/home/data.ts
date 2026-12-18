@@ -1,6 +1,6 @@
 // What the home page's blocks show (home.tsx; kumo, 2026-12-07), each worked out once here so the
 // card and its panel (panel.tsx) say the same.
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../api/query";
 import { api } from "../api/client";
@@ -19,20 +19,33 @@ export const useChangelog = (): Release[] => useQuery(changelogQ).data ?? [];
  *  (kumo, 2026-12-07). Asked again every 20 s (one coming online walks in on the line soon; no
  *  state carries who is online), as a computer or login comes or goes (the carried "terminals"),
  *  and as a turn ends (home.tsx). */
-export const homeQ = { queryKey: ["home"], staleTime: 15_000, refetchInterval: 20_000, ...keptQuery("home", api.home) } as const;
+export const homeQ = {
+  queryKey: ["home"],
+  staleTime: 15_000,
+  refetchInterval: () => (typeof document !== "undefined" && document.hidden ? false : 20_000),
+  refetchIntervalInBackground: false,
+  ...keptQuery("home", api.home),
+} as const;
 /** The terminals' count of changes last acted on (useHomeSums). */
 let homeSeen: number | undefined;
 export function useHomeSums(): Home | undefined {
   const me = useMe().data;
   const changed = useCarried<number>("terminals");
   const qc = useQueryClient();
+  const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
   useEffect(() => {
     if (changed === undefined || changed === homeSeen) return;
     const first = homeSeen === undefined;
     homeSeen = changed;
     if (!first) void qc.invalidateQueries({ queryKey: homeQ.queryKey });
   }, [changed, qc]);
-  return useQuery({ ...homeQ, enabled: !!me }).data ?? undefined;
+  return useQuery({ ...homeQ, enabled: !!me, refetchInterval: visible ? 20_000 : false }).data ?? undefined;
 }
 
 /** Sessions at work, a confirm awaited first; and the confirms that are no session's. */

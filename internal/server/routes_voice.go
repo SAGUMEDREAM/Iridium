@@ -40,10 +40,7 @@ func (s *Server) voiceRoom(w http.ResponseWriter, r *http.Request) (string, bool
 
 // seesGuild reports whether folder group id is there and the caller sees it (guildSeen).
 func (s *Server) seesGuild(c caller, id int64) bool {
-	if s.Discover == nil {
-		return false
-	}
-	ws, err := s.Discover.Workspaces()
+	ws, err := s.m.Workspaces()
 	if err != nil {
 		return false
 	}

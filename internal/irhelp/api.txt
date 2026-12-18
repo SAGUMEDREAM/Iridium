@@ -294,6 +294,7 @@ POST internal/pair/back {token} -> {ok}  another Iridium, allowed here with some
 GET internal/pair/{request} - -> {status, token?}  pairing outcome; token given once
 GET internal/exec - -> ws  an executor's connection; its app TOKEN only
 PUT internal/exec/name {name} -> {name}  a computer renames itself here, by its own TOKEN only; taken 409 name_taken, not a name 422 bad_name
+POST internal/exec/upgrade {node, name?, offered?} -> {node, name, owner, app, token}  a paired computer upgrades itself in-place into a Link node owned by the same user, by its own TOKEN only
 
 # shared
 GET internal/nodes/{node}/avatar?src - -> image  a face another Iridium (node: its name, an old name or its app id) names by a path of its own (src, as its users' avatar was; channel.list, message.list and their events give them already as this address): read there, kept here; not connected, the one kept. Not for guests

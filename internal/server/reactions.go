@@ -49,6 +49,7 @@ func (b satoriBackend) Recalled(_ satori.Caller, m channel.Message) {
 	s.cancelBotMessage(m.Channel, m.Seq)
 	s.recalls.add(m.Channel)
 	s.atsChanged()
+	s.unreadSoon(m.Channel)
 	s.listSoon()
 }
 

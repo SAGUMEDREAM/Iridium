@@ -315,7 +315,11 @@ func (m *Manager) probeAsk(ctx context.Context, a api.Agent, info agents.Info, t
 
 // leftProbes stops and clears the probes an earlier daemon left, ended in the middle of one.
 func (m *Manager) leftProbes() {
-	dirs, _ := filepath.Glob(filepath.Join(m.holdRoot(), "models-*"))
+	var dirs []string
+	for _, pat := range []string{"models-*", "quota-*", "once-*"} {
+		found, _ := filepath.Glob(filepath.Join(m.holdRoot(), pat))
+		dirs = append(dirs, found...)
+	}
 	for _, dir := range dirs {
 		unit := m.o.UnitPrefix + filepath.Base(dir)
 		m.probeMu.Lock()

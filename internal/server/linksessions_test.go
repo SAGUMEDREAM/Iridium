@@ -21,8 +21,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -901,11 +899,7 @@ func TestFarAskOrigin(t *testing.T) {
 // out of the channel and brought back, that Iridium carrying it on for this one again.
 func TestFarAgentCard(t *testing.T) {
 	t.Parallel()
-	indexed := func(s *Server, cfg config.Config, _ string) {
-		empty := t.TempDir()
-		s.Discover = discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf})
-	}
-	b, a := startWith(t, indexed), startWith(t, indexed)
+	b, a := start(t), start(t)
 	rm := pairLink(t, a, b)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")

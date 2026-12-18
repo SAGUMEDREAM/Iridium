@@ -81,6 +81,13 @@ func watchAccessibility() func() {
 
 func showAccessibility() { mygo.RunOnMain(func() { openAccessPanel(true, nil) }) }
 
+func tccGranted() bool {
+	if check := accessibilityCheck(); check != nil {
+		return check()
+	}
+	return true
+}
+
 func openAccessPanel(manual bool, onClose func()) {
 	if accessibilityWindow != nil {
 		accessibilityWindow.Show()

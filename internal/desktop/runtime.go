@@ -15,6 +15,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/cuhost"
 	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/version"
@@ -51,17 +52,22 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 	// with no screen, an executor alone): elsewhere the app updates the binary itself from GitHub
 	// (selfupdate.go, kumo, 2026-11-26), and this loop starts again on it.
 	c, _ := loadConfig()
-	j := &Joins{Logf: logf, Record: &Record{Kind: "runtime"}, Update: c.NoServer && !CanShow(), Settings: true}
+	cuh := cuhost.New()
+	cuh.SetEnabled(c.icuEnabled())
+	j := &Joins{Logf: logf, CUHost: cuh, Record: &Record{Kind: "runtime"}, Update: c.NoServer && !CanShow(), Settings: true}
 	j.Ask = func(ctx context.Context, server, q string) bool {
 		return askWindow(ctx, server, "", []executor.Item{{Kind: "text", Value: q}})[0]
 	}
 	j.AskEach = func(ctx context.Context, server, by string, items []executor.Item) []bool {
 		return askWindow(ctx, server, by, items)
 	}
-	j.Widened = func(server string, shell bool, roots []string) {
+	j.WidenedCU = func(server string, shell, cu bool, roots []string) {
 		_, _ = updateConfig(func(c *Config) {
 			if s := c.server(server); s != nil {
-				s.NoShell, s.Roots = !shell, roots
+				if shell {
+					s.Off = false
+				}
+				s.NoShell, s.CU, s.Roots = !shell, cu, roots
 			}
 		})
 	}
@@ -105,9 +111,22 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 				if err != nil {
 					logf("runtime: settings: %v", err)
 				} else {
-					srv.want(c.serverOn())
-					j.Record.Server, j.Record.ServerPID = srv.state(), srv.server()
+					mode := c.effectiveServerMode()
+					switch mode {
+					case "full":
+						srv.setArgv([]string{self, "serve", "-config", o.Config})
+						srv.want(true)
+					case "link":
+						srv.setArgv([]string{self, "serve", "-mode", "link", "-config", o.Config})
+						srv.want(true)
+					default:
+						srv.want(false)
+					}
+					icuState, icuTarget := cuh.State()
+					j.Record.Server, j.Record.ServerMode, j.Record.ServerPID = srv.state(), mode, srv.server()
+					j.Record.ICUState, j.Record.ICUTarget = icuState, icuTarget
 					j.Sync(joinsOf(c))
+					go syncPeerLinks(ctx, o.Config, c, logf)
 				}
 			}
 		}
@@ -143,8 +162,10 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 				exeTime, held, waiting = t, false, false
 			}
 		}
+		icuState, icuTarget := cuh.State()
 		j.mu.Lock()
 		j.Record.Server, j.Record.ServerPID = srv.state(), srv.server()
+		j.Record.ICUState, j.Record.ICUTarget = icuState, icuTarget
 		j.mu.Unlock()
 		j.Save()
 		select {
@@ -157,7 +178,8 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 
 // joinsOf is the settings with only the Iridiums joined: never this computer's own.
 func joinsOf(c Config) Config {
-	out := Config{}
+	out := c
+	out.Servers = nil
 	for _, s := range c.Servers {
 		if !s.Local {
 			out.Servers = append(out.Servers, s)
@@ -218,6 +240,20 @@ func (c *child) server() int {
 		return c.proc.Pid
 	}
 	return c.adopt
+}
+
+func (c *child) setArgv(argv []string) {
+	c.mu.Lock()
+	same := slices.Equal(c.argv, argv)
+	wasOn := c.on
+	if !same {
+		c.argv = slices.Clone(argv)
+	}
+	c.mu.Unlock()
+	if !same && wasOn {
+		c.want(false)
+		c.want(true)
+	}
 }
 
 func (c *child) want(on bool) {

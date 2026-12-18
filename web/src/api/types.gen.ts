@@ -1164,6 +1164,10 @@ export interface Computer {
    */
   shell?: boolean;
   /**
+   * CU: Computer Use (CapCU) is enabled on this computer connection.
+   */
+  cu?: boolean;
+  /**
    * Roots: the folders it serves files under (its own paths); none: all but its keys and logins,
    * or not known (Grant false).
    */
@@ -1714,6 +1718,7 @@ export interface Needs {
  */
 export interface ComputerGrant {
   shell?: boolean;
+  cu?: boolean;
   roots?: string[];
   only?: boolean;
 }

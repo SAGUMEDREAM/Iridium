@@ -39,7 +39,7 @@
 
 | 能力 | macOS | Windows | Linux（X11 / Wayland） |
 |---|---|---|---|
-| 单窗后台截图 | `screencapture -l`（ScreenCaptureKit 底座）；开启调试端口的 Chromium/Electron 透明走 `cdp` | **WGC（`Windows.Graphics.Capture`）优先**，`PrintWindow(PW_RENDERFULLCONTENT)` 兜底；开启调试端口可走 `cdp` | X11：`XComposite`（补 XRandR 多屏）；Wayland：`grim`（wlroots/Hyprland）；开启调试端口可走 `cdp` |
+| 单窗后台截图 | CoreGraphics `CGWindowListCreateImage` 纯内存 RGBA 直出（无符号时降级 `screencapture`）；开启调试端口透明走 `cdp` | **WGC（`Windows.Graphics.Capture`）优先**，`PrintWindow(PW_RENDERFULLCONTENT)` 兜底；开启调试端口可走 `cdp` | X11：`XComposite`（补 XRandR 多屏）；Wayland：`grim`（wlroots/Hyprland）；开启调试端口可走 `cdp` |
 | 语义无障碍点击 | `AXPress`（先 `AXScrollToVisible`，同时唤醒 `AXManualAccessibility` + `AXEnhancedUserInterface`） | **原生 UIA3（`IUIAutomation`）优先**（`Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse`，`WM_GETOBJECT` 唤醒树），MSAA 兜底 | **AT-SPI2 over D-Bus**（`Action.DoAction`，X11 与 Wayland 共用，自动唤醒树） |
 | 右键菜单 | 支持 `AXShowMenu` 时走 `ax_menu`，否则后台右键 `CGEvent` | 后台右键 `PostMessage` | X11 未遮挡走免 root MPX，遮挡走 `XSendEvent`；Wayland wlroots 走独立 Seat |
 | 后台输入文本 | 后台 `CGEvent` Unicode；非首窗受限时对可编辑控件回退 `AXSelectedText` / `AXValue`（`ax_value`） | 现代框架（Chromium/Electron/UWP/WinUI3/WPF）走 **UIA3 `ValuePattern`**（`uia_value`）；经典 Win32 走 `WM_CHAR` / `WM_PASTE` | 优先 **AT-SPI2 `EditableText`**（`atspi_text`，解决 GTK/Wayland 打字）；否则 X11 键盘事件 |
@@ -77,6 +77,7 @@
 ## 五、模块结构与独立复用
 
 - `icu/`：核心纯 Go 引擎与三端原生后端，单测 `TestModuleIsolation` 强制保证零依赖 `internal/*`。
+- `internal/cuhost/`：按需加载与自动休眠宿主（`Server` 与轻量执行器 `CapCU` 共用；10 分钟无调用自动释放 128 MB 帧缓存，支持仅开启 `Computer Use` 的零 SQLite 轻量连接 `<name>@<node>`）。
 - `icu/uimark/`：纯 Go 视觉色标检测库，可单独引用。
 - `icu/cli/`：命令行与多步脚本运行器（`ir cu` 与独立 `icu` 共用）。
 - `icu/mcp/`：零外部依赖的 stdio MCP Server。

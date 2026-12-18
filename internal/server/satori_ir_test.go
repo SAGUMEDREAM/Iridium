@@ -12,7 +12,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
@@ -49,10 +48,7 @@ func (l *live) irSatori(as, login, method string, body, out any) (int, string) {
 // archives and brings back; an agent's name never covers one a person gave.
 func TestSatoriOnSocket(t *testing.T) {
 	t.Parallel()
-	l := startWith(t, func(s *Server, cfg config.Config, work string) {
-		empty := t.TempDir()
-		s.Discover = discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf})
-	})
+	l := startWith(t, func(_ *Server, _ config.Config, _ string) {})
 	made := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "one"})
 	l.waitReply("web", made, "ok: one")
 

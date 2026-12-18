@@ -25,7 +25,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -162,8 +161,6 @@ type Server struct {
 	// Home is the home folder here, where the scratch folder is (places.go scratchAt); "": the
 	// user's.
 	Home string
-	// Discover, if set, serves the workspaces (routes_discover.go).
-	Discover *discover.Index
 	// FolderRoots are where the folder picker goes here (config folderRoots); none: the home.
 	FolderRoots []string
 	// App is the web app on the TCP address, past the API; nil is the embedded build (webui).
@@ -222,8 +219,8 @@ type Server struct {
 	listNotifying bool
 	// sideUrgent wakes watchSide immediately (e.g., need-user status toggled).
 	sideUrgent chan struct{}
-	// unreadDue: the unread is to be told again shortly (unreadSoon, unread.go).
-	unreadDue atomic.Bool
+	// unread: cached unread counts and pending dirty channels (unreadSoon, unread.go).
+	unread unreadState
 	// closed: Close was called; what was to be told later is not (unreadSoon).
 	closed atomic.Bool
 	// rolesSeq: the state "roles", up by one when a role changes.
@@ -264,6 +261,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		logf = log.Printf
 	}
 	s := &Server{linkFeed: hub.New(), cfg: cfg, m: m, hub: h, st: m.Store(), logf: logf, terms: term.NewRegistry(), sideUrgent: make(chan struct{}, 1)}
+	s.watching.onChange = func() { s.unreadSoon() }
 	s.self = s.st.Node()
 	s.used.Store(time.Now().UnixMilli())
 	s.ir = linkIr{s: s, hello: &sync.Map{}}
@@ -418,7 +416,13 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	h.Set("terminals", int64(0))
 	s.atsChanged()    // who was named and has not read it (ats.go)
 	s.unreadChanged() // how much each login has not read (unread.go)
-	// Adoption and discovery can already have published snapshots without the server's callbacks.
+	m.SetNodeOnline(func(id string) bool {
+		return s.isNodeApp(id) && s.nodeOnline(id)
+	})
+	m.SetComputerNames(func(id string) string {
+		info, _ := s.gate().Endpoint(id)
+		return info.Name
+	})
 	// Refresh the hosted sessions before a Link subscribes to their first state.
 	m.PublishHosted()
 	s.links.Start()
@@ -453,6 +457,7 @@ func (s *Server) Close() {
 	s.links.Close()
 	s.relay.Close()
 	s.sat.Close()
+	s.terms.CloseLocal(3 * time.Second)
 }
 
 // Handler is the API. local: requests come from the unix socket, from the local ir.
@@ -501,6 +506,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.updateRoutes(mux)
 	if local {
 		mux.HandleFunc("POST /v1/internal/update/runtime", s.runtimeUpdate)
+		s.pprofRoutes(mux)
 	}
 	s.settingsRoutes(mux)
 	s.namePoolRoutes(mux)
@@ -522,6 +528,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	}
 	mux.HandleFunc("GET /v1/internal/exec", s.execConnect)
 	mux.HandleFunc("PUT /v1/internal/exec/name", s.execRename)
+	mux.HandleFunc("POST /v1/internal/exec/upgrade", s.execUpgrade)
 	s.pairRoutes(mux)
 	s.serverFaceRoutes(mux)
 	s.machineRoutes(mux)
@@ -588,7 +595,11 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 	}
 	s.front.Store(f)
 	state := s.listenConfig().StatePath()
-	if ws := remote.LocalExecWSURL(f.Addr().String()); ws != "" && state != "" {
+	var tcpAddr string
+	if a := f.Addr(); a != nil {
+		tcpAddr = a.String()
+	}
+	if ws := remote.LocalExecWSURL(tcpAddr); ws != "" && state != "" {
 		if a, lerr := remote.WriteLocalExec(state, ws); lerr == nil {
 			s.localExec.Store(a)
 		} else {
@@ -596,17 +607,6 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 		}
 	}
 	go s.files.Janitor(ctx)
-	s.startCLIUsage(ctx)
-	if s.Discover != nil {
-		// A group at a computer or linked node says its name and online state.
-		s.Discover.SetNames(func(id string) string {
-			info, _ := s.gate().Endpoint(id)
-			return info.Name
-		})
-		s.Discover.SetOnline(func(id string) bool {
-			return s.isNodeApp(id) && s.nodeOnline(id)
-		})
-	}
 	if f.h[0].Load() == nil {
 		f.Use(s.Handler(false), s.Handler(true))
 	}
@@ -1340,7 +1340,7 @@ func (s *Server) error(w http.ResponseWriter, r *http.Request, err error) {
 		refuse(w, http.StatusForbidden, "login_needed", err.Error())
 	case access.IsDenied(err):
 		refuse(w, http.StatusForbidden, deniedCode(err), err.Error())
-	case errors.Is(err, session.ErrBadRequest), errors.Is(err, discover.ErrColor):
+	case errors.Is(err, session.ErrBadRequest), errors.Is(err, session.ErrColor):
 		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 	default:
 		s.logf("server: %v", err)

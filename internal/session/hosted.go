@@ -25,6 +25,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/platform"
+	"github.com/kumoSleeping/iridium/internal/storage"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -375,6 +376,12 @@ func (h *Hosted) firstStart(ctx context.Context) error {
 		h.shownMu.Lock()
 		h.pubMu.Lock()
 		h.retireLocked()
+		if h.dir == filepath.Join(m.holdRoot(), h.id) {
+			if unlock, ok := tryHoldDirLock(h.dir); ok {
+				unlock()
+				_ = os.RemoveAll(h.dir)
+			}
+		}
 		h.pubMu.Unlock()
 		h.shownMu.Unlock()
 		m.publishList()
@@ -543,6 +550,12 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		return err
 	}
 	spec.StopGraceMS = int(m.o.Config.StopGrace.D().Milliseconds())
+	if found != "" && storage.Native(h.meta.Agent, h.discoveredAs(), found) {
+		if unlock, ok := tryHoldDirLock(h.dir); ok {
+			_ = os.Remove(filepath.Join(h.dir, hold.FileOutLog))
+			unlock()
+		}
+	}
 	if err := hold.Prepare(h.dir, spec); err != nil {
 		return err
 	}

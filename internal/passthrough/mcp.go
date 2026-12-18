@@ -69,13 +69,13 @@ type object = map[string]any
 func tools() []object {
 	icuSpec := object{
 		"name":        ToolICU,
-		"description": "Visual computer use on macOS, Windows or Linux (X11/VNC/Wayland; Link hosts host@<node> or local host only; Lite Bash is not supported). Pass a cu command or multi-line script; returns text and a compressed screenshot by default. Use windows, shot --window ID and screenshot coordinates. Input goes to the target window alone, even a covered one, never to the person's mouse; never activate an app to work around occlusion. One script runs several steps in one go, e.g. click, then scroll, or down/move/up for a custom drag.",
+		"description": "Visual computer use on macOS, Windows or Linux (X11/VNC/Wayland; Link hosts host@<node>, computer connections with Computer Use enabled <name>@<node>, or local host). Pass a cu command or multi-line script; returns text and a compressed screenshot by default. Use windows, shot --window ID and screenshot coordinates. Input goes to the target window alone, even a covered one, never to the person's mouse; never activate an app to work around occlusion. One script runs several steps in one go, e.g. click, then scroll, or down/move/up for a custom drag.",
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": object{
 				"script":   object{"type": "string", "description": "cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, down, move, up, scroll, type, key, wait, sleep, display)"},
-				"computer": object{"type": "string", "description": "Target host: omit or empty for local host, or host@<linked node>"},
+				"computer": object{"type": "string", "description": "Target host: omit or empty for local host, host@<linked node>, or <name>@<node> with Computer Use enabled"},
 				"image":    object{"type": "boolean", "default": true, "description": "Return screenshot image in the tool result (default true; set false to skip)"},
 				"session":  object{"type": "string", "description": "ir-cu session name (default \"default\")"},
 				"no_zones": object{"type": "boolean", "description": "flat numeric marks 1..N instead of A-F zones"},

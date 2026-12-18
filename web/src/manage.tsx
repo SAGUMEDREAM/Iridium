@@ -37,10 +37,9 @@ import {
 } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { WinKeys } from "./appkey";
-import { AppDownloadPage, AppLocalServerField, AppServerDetail, AppSettingsPage, AppVisualFields } from "./appsettings";
+import { AppDownloadPage } from "./appsettings";
 import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, TIER_KEY } from "./machineroster";
-import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, tellRailTint, tellTint, useApp } from "./irapp";
-import { setFrame, useFrame } from "./frame";
+import { ask, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
 import type { ActorInfo, ActorList, Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, MachineMember, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
@@ -53,7 +52,6 @@ import { adminBash, canUseAll, isComputer, isMaster, manages as managesApps, NO_
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
-import { setRailTint, useRailTint } from "./railtint";
 import { ColorDots } from "./colors";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
@@ -114,11 +112,6 @@ const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
 const NEW_LINK = "new:link";
 
-// The rail can open a specific server’s grants in App Settings.
-function desktopPath(intent: ReturnType<typeof takeAppSettingsTarget>): string[] | null {
-  if (intent?.tab === "app") return intent.server ? ["app", "d:" + encodeURIComponent(intent.server)] : ["app"];
-  return null;
-}
 /** Two halves from this width of the window on: the list a sidebar at the left, the page chosen at
  *  the right (macOS); narrower, the list alone, a page pushed over it (iOS). */
 const WIDE = 640;
@@ -227,8 +220,7 @@ export function SettingsWindow({
     ...(url ? { url } : {}),
   }));
 
-  const hasLocalDesktopServer = !!(appState && (appState.hasLocal || appState.servers.some((s) => s.local)));
-  const seesIr = manages || bash || hasLocalDesktopServer;
+  const seesIr = manages || bash;
 
   // Merge outgoing and incoming Links for the same peer node into a single entry showing the peer's
   // circular PeerFace avatar, name, and a bottom-right corner badge for one-way links.
@@ -275,7 +267,8 @@ export function SettingsWindow({
   const canReorderLinks = bash && linkRows.length > 1;
   const showLinks = linkRows.length > 0 || bash;
 
-  const tops: string[] = ["me", "looks", "fun", "cache", "guide", "app"];
+  const tops: string[] = ["me", "looks", "fun", "cache", "guide"];
+  if (!appState) tops.push("app");
   if (seesIr) tops.push("ir");
   if (bash) tops.push("harness", "storage");
   if (seesRoles) tops.push("roles");
@@ -310,7 +303,7 @@ export function SettingsWindow({
     return tops.includes(x) ? [x] : [];
   };
   const pathOf = (x?: SettingsTab): string[] => (x ? resolvePath(x) : []);
-  const [path, setPath] = useState<string[] | null>(() => desktopPath(takeAppSettingsTarget()));
+  const [path, setPath] = useState<string[] | null>(null);
   const [focusLink, setFocusLink] = useState("");
   const [focusBot, setFocusBot] = useState("");
   const [was, setWas] = useState(tab);
@@ -320,25 +313,6 @@ export function SettingsWindow({
     setFocusLink("");
     setFocusBot("");
   }
-  useEffect(
-    () =>
-      onAppSettingsOpen((intent) => {
-        // Consume the pending target so a remount does not replay it.
-        takeAppSettingsTarget();
-        setBack(false);
-        setFocusLink("");
-        setFocusBot("");
-        const target = desktopPath(intent);
-        if (target) {
-          setPath(target);
-        } else if (intent.tab) {
-          const r = resolvePath(intent.tab);
-          if (r.length) setPath(r);
-        }
-        setWas(intent.tab as SettingsTab);
-      }),
-    [],
-  );
   useEffect(
     () =>
       onRolesOpen(() => {
@@ -361,7 +335,6 @@ export function SettingsWindow({
   const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
   const secret = k === "s" ? secrets?.find((x) => x.name === id) : undefined;
   const guideTopic = k === "g" ? id : "";
-  const desktopServer = k === "d" && appState ? appState.servers.find((s) => s.url === decodeURIComponent(id)) : undefined;
   const harnessKind = k === "h" ? kinds.find((x) => x.agent === id) : undefined;
   const roleNode = k === "r" ? (id === "local" ? "local" : rolePeerList.find((p) => p.id === id)) : undefined;
   const memberScope =
@@ -384,7 +357,6 @@ export function SettingsWindow({
     !app &&
     !link &&
     !computer &&
-    !desktopServer &&
     !secret &&
     !guideTopic &&
     !harnessKind &&
@@ -549,12 +521,7 @@ export function SettingsWindow({
       <Group title={t("settings.group.device")}>
         {row("looks", icon(Palette, lit === "looks"), t("settings.looks"))}
         {row("fun", icon(Leaf, lit === "fun"), t("me.fun"))}
-        {row(
-          "app",
-          icon(MonitorSmartphone, lit === "app"),
-          t("app.settings"),
-          appState?.update ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
-        )}
+        {!appState && row("app", icon(MonitorSmartphone, lit === "app"), t("app.settings"))}
         {row("cache", icon(HardDrive, lit === "cache"), t("settings.localCache"), <CacheTotal />, cacheAhead)}
       </Group>
       {!hasHeaderGuide && <Group>{row("guide", icon(BookOpen, lit === "guide"), t("guide.title"))}</Group>}
@@ -591,12 +558,8 @@ export function SettingsWindow({
       <CachePage />
     ) : cur === "storage" ? (
       <ServerStoragePage />
-    ) : cur === "app" ? (
-      appState ? (
-        <AppSettingsPage app={appState} openServer={(url) => open("d:" + encodeURIComponent(url))} Head={Head} Block={Block} />
-      ) : (
-        <AppDownloadPage Head={Head} Block={Block} pwa={installHow ? <Block><InstallField /></Block> : undefined} />
-      )
+    ) : cur === "app" && !appState ? (
+      <AppDownloadPage Head={Head} Block={Block} pwa={installHow ? <Block><InstallField /></Block> : undefined} />
     ) : cur === "ir" ? (
       <IrPage host={computers.find((a) => a.host)} />
     ) : cur === "harness" ? (
@@ -649,8 +612,6 @@ export function SettingsWindow({
       <SecretDetail key={secret.name} s={secret} />
     ) : guideTopic ? (
       <GuideTopicPage key={guideTopic} id={guideTopic} Head={Head} onTopic={openGuideTopic} onJump={pick} access={guideAccess} />
-    ) : desktopServer && appState ? (
-      <AppServerDetail key={desktopServer.url} app={appState} s={desktopServer} gone={() => made()} Head={Head} Block={Block} />
     ) : null;
 
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
@@ -925,18 +886,9 @@ function TintPicker({ value, set, preview }: { value: Tint; set: (v: Tint) => vo
   return <ColorDots value={fixed} onChange={(c) => set(c || "ink")} {...(preview ? { onPreview: preview } : {})} lead={TINT_LEAD.map((d) => ({ ...d, label: t(d.label), on: value === d.key, pick: () => set(d.key) }))} />;
 }
 
-/** 头像框 (frame.ts, kumo #507): the rail's rim round the Iridium shown, the theme's (white by day,
- *  black at night) till a colour is chosen as a tag's is; the chosen one pressed again, the theme's. */
-function FramePicker() {
-  const frame = useFrame();
-  return <ColorDots value={frame || undefined} onChange={(c) => (setFrame(c || ""), tellFrame(c || ""))} onPreview={(c) => previewLook("frame", c)} />;
-}
-
-/** 界面外观: what this page looks like on this device, including desktop zoom and rail layout. */
+/** 界面外观: what this page looks like on this device. */
 function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemePref) => void }) {
-  const app = useApp();
   const tint = useTint();
-  const railTint = useRailTint();
   const lang = useLang();
   const quick = useQuickQuote();
   const full = useHostAccess();
@@ -951,22 +903,9 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         <Field label={t("looks.tint")}>
           <TintPicker value={tint} set={(v) => (setTint(v), tellTint(v))} />
         </Field>
-        {/* The rail is the app's: 侧栏 and 头像框 there alone (kumo #564: the rail's colour apart from
-            颜色, every look of before to be had again). */}
-        {app?.os && (
-          <Field label={t("looks.rail")}>
-            <TintPicker value={railTint} set={(v) => (setRailTint(v), tellRailTint(v))} preview={(c) => previewLook("rail", c)} />
-          </Field>
-        )}
-        {app?.os && (
-          <Field label={t("looks.frame")}>
-            <FramePicker />
-          </Field>
-        )}
         <Field label={t("me.lang")}>
           <LangSwitch lang={lang} />
         </Field>
-        {app && <AppVisualFields app={app} />}
         <SizeRows Row={Field} />
         <FaceShapeRows Row={Field} />
         <Field label={t("nav.sidebar")}>
@@ -1381,16 +1320,13 @@ function InstallField() {
 }
 
 /** The Iridium this page talks to (server-side node settings under 节点): face, node name,
- *  embedded desktop daemon start/stop (moved from AppSettingsPage), global idle reap (moved from
- *  Harness), server update/Beta, host computer info, and public access. */
+ *  global idle reap, server update/Beta, host computer info, and public access. */
 function IrPage({ host }: { host?: App }) {
   const qc = useQueryClient();
   const me = useMe().data;
-  const appState = useApp();
   const s = useSettings().data;
   const own = useApps().data?.ownName;
   const irFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
-  const hasLocalDesktopServer = !!(appState && (appState.hasLocal || appState.servers.some((x) => x.local)));
   const idle = s?.idleReap ?? "1h";
   const setIdle = (v: string) =>
     void api.putSettings({ idleReap: v }).then(
@@ -1415,22 +1351,17 @@ function IrPage({ host }: { host?: App }) {
       />
       {irFace.crop}
       {irFace.input}
-      {(hasLocalDesktopServer || !!me?.bash) && (
+      {!!me?.bash && (
         <Block>
-          {hasLocalDesktopServer && appState && <AppLocalServerField app={appState} />}
-          {me?.bash && s && (
+          {s && (
             <Field label={t("manage.idle")}>
               <Pills wrap label={t("manage.idle")} value={idle} onChange={setIdle} options={[...new Set([...IDLE, idle])].map((v) => ({ value: v, label: idleName(v) }))} />
             </Field>
           )}
-          {me?.bash && (
-            <>
-              <div className="flex flex-col px-2">
-                <UpdateItem manages shown />
-              </div>
-              <BetaSwitch />
-            </>
-          )}
+          <div className="flex flex-col px-2">
+            <UpdateItem manages shown />
+          </div>
+          <BetaSwitch />
         </Block>
       )}
       {host && (

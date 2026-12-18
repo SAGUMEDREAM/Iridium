@@ -121,6 +121,9 @@ const (
 	CapWriteScope = "fs.write.scope"
 	// CapIdle: it takes the event holds.idle (IdleEvent).
 	CapIdle = "holds.idle"
+	// CapCU: Computer Use over this executor connection (cu.run, cu.stream.open, cu.stream.close,
+	// and event cu.frame) without requiring a full local Iridium server or Link.
+	CapCU = "cu"
 )
 
 // AgentInfo is an agent installed there and how to start it. Argv is the program part, to which
@@ -450,6 +453,7 @@ type ButtonUser struct {
 // ask.
 type GrantParams struct {
 	Shell *bool    `json:"shell,omitempty"`
+	CU    *bool    `json:"cu,omitempty"`
 	Roots []string `json:"roots,omitempty"`
 	Only  bool     `json:"only,omitempty"`
 	By    string   `json:"by,omitempty"`
@@ -458,7 +462,29 @@ type GrantParams struct {
 // Grant answers grant: what it has now (as its hello says it).
 type Grant struct {
 	Shell bool     `json:"shell"`
+	CU    bool     `json:"cu,omitempty"`
 	Roots []string `json:"roots"`
+}
+
+// CUStreamOpen is cu.stream.open: subscribe to dirty-tile live screen preview Stream for WindowID.
+type CUStreamOpen struct {
+	Stream   string `json:"stream"`
+	WindowID uint32 `json:"windowId,omitempty"`
+	Tier     string `json:"tier,omitempty"`
+}
+
+// CUStreamClose is cu.stream.close: end live preview Stream.
+type CUStreamClose struct {
+	Stream string `json:"stream"`
+}
+
+// EventCUFrame is the event cu.frame from the executor: one binary preview packet for Stream.
+const EventCUFrame = "cu.frame"
+
+// CUFrameEvent carries one encoded packet (cuhost.EncodePacket) for Stream.
+type CUFrameEvent struct {
+	Stream string `json:"stream"`
+	Wire   []byte `json:"wire"`
 }
 
 // EventDenied is the event denied, to the executor: the Iridium turned down something that needs

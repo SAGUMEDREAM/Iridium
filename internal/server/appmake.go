@@ -317,8 +317,8 @@ func (s *Server) botChanged(id string) { s.tellLogins(id, "") }
 func (s *Server) tellLogins(id, only string) {
 	info, ok := s.gate().Endpoint(id)
 	// A computer renamed: its folder groups say its name (api.Workspace.ComputerName).
-	if ok && s.isComputer(info) && s.Discover != nil {
-		s.Discover.Changed()
+	if ok && s.isComputer(info) {
+		s.m.PublishGuilds()
 	}
 	if !ok || info.Kind != gate.KindChannel || info.Host() || s.isComputer(info) || s.sat == nil {
 		return

@@ -37,9 +37,88 @@ func setServer(on bool) (Config, error) {
 	return updateConfig(func(c *Config) {
 		c.NoServer = !on
 		if on {
+			c.ServerMode = "full"
 			c.setLocal(addr, c.current() == "")
+		} else if c.ServerMode == "full" {
+			c.ServerMode = "off"
 		}
 	})
+}
+
+// SetServerMode sets this computer's server mode: "off", "link" (headless Agent Link only,
+// zero TCP/web), or "full" (standard web + Link).
+func SetServerMode(mode string) error {
+	switch mode {
+	case "full", "on":
+		return SetServer(true)
+	case "link":
+		_, err := updateConfig(func(c *Config) {
+			c.NoServer = true
+			c.ServerMode = "link"
+			c.AgentOn = true
+		})
+		return err
+	case "off":
+		_, err := updateConfig(func(c *Config) {
+			c.NoServer = true
+			c.ServerMode = "off"
+		})
+		return err
+	default:
+		return fmt.Errorf("unknown server mode %q", mode)
+	}
+}
+
+// ServerMode reports the effective local daemon mode: "off", "link", or "full".
+func ServerMode() string {
+	c, _ := loadConfig()
+	return c.effectiveServerMode()
+}
+
+// SetICU turns the Computer Use module on or off in app.json.
+func SetICU(on bool) error {
+	_, err := updateConfig(func(c *Config) {
+		v := on
+		c.ICUOn = &v
+	})
+	return err
+}
+
+// ICUOn reports whether the Computer Use module is enabled in app.json (default true).
+func ICUOn() bool {
+	c, _ := loadConfig()
+	return c.icuEnabled()
+}
+
+func (c Config) icuEnabled() bool {
+	if c.ICUOn != nil {
+		return *c.ICUOn
+	}
+	return true
+}
+
+func (c Config) linkWanted() bool {
+	if c.ServerMode == "link" {
+		return true
+	}
+	return c.AgentOn && slices.ContainsFunc(c.Servers, func(s Server) bool { return !s.Local && s.Link })
+}
+
+func (c Config) effectiveServerMode() string {
+	if c.serverOn() {
+		return "full"
+	}
+	if c.linkWanted() {
+		return "link"
+	}
+	return "off"
+}
+
+func (c Config) joinWanted(s Server) bool {
+	if s.Local {
+		return false
+	}
+	return (!s.Off && !c.ShellModOff) || (c.icuEnabled() && s.CU)
 }
 
 // ServerOn: is this computer's own Iridium on in the settings?
@@ -59,7 +138,7 @@ func Needed() bool {
 }
 
 func (c Config) needed() bool {
-	return c.serverOn() || slices.ContainsFunc(c.Servers, func(s Server) bool { return !s.Local && !s.Off })
+	return c.effectiveServerMode() != "off" || slices.ContainsFunc(c.Servers, c.joinWanted)
 }
 
 // Join puts t's Iridiums in the settings, joined under t's terms (this computer's name there too,
@@ -87,6 +166,9 @@ func Join(t Terms) error {
 			}
 			if given("roots") {
 				e.Roots = s.Roots
+			}
+			if given("cu") {
+				e.CU = s.CU
 			}
 			if given("proxy") {
 				e.Proxy = s.Proxy
@@ -172,6 +254,7 @@ type JoinState struct {
 	// (none: all).
 	Name  string
 	Shell bool
+	CU    bool
 	Roots []string
 }
 
@@ -183,7 +266,7 @@ func JoinStates() (out []JoinState, running bool) {
 	for _, u := range Joined() {
 		st := JoinState{URL: u, Status: rec.Joins[u], Up: rec.Links[u].Up, RTT: rec.Links[u].RTT}
 		if s := c.server(u); s != nil {
-			st.Name, st.Shell, st.Roots = s.computerName(), !s.NoShell, s.Roots
+			st.Name, st.Shell, st.CU, st.Roots = s.computerName(), !s.Off && !c.ShellModOff && !s.NoShell, c.icuEnabled() && s.CU, s.Roots
 		}
 		out = append(out, st)
 	}
@@ -212,7 +295,7 @@ func Joined() []string {
 	c, _ := loadConfig()
 	var out []string
 	for _, s := range c.Servers {
-		if !s.Off && !s.Local && !slices.Contains(out, s.URL) {
+		if c.joinWanted(s) && !slices.Contains(out, s.URL) {
 			out = append(out, s.URL)
 		}
 	}

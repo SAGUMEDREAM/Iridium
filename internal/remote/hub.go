@@ -319,7 +319,7 @@ func (h *Hub) matchLocalMachine(process localProcess, states map[string]wire.Hol
 // computerCaps are the optional parts of the protocol another computer is taken to speak: its
 // command lines (by PowerShell too), its grant, its files in pieces, and idle-hold notifications.
 // What a host of agents adds is this computer's own door's alone.
-var computerCaps = []string{wire.CapRun, wire.CapRunPS, wire.CapGrant, wire.CapGrantOnly, wire.CapWritePart, wire.CapWriteScope, wire.CapTerm, wire.CapIdle}
+var computerCaps = []string{wire.CapRun, wire.CapRunPS, wire.CapGrant, wire.CapGrantOnly, wire.CapWritePart, wire.CapWriteScope, wire.CapTerm, wire.CapIdle, wire.CapCU}
 
 // Drop ends executor id's connection, if it has one: its Bot was revoked. Connecting again, its
 // TOKEN is turned away before it gets here.
@@ -353,9 +353,10 @@ type Machine struct {
 	conn   *wire.Conn
 	hello  *wire.Hello
 	relays map[string]*relay   // by unit
-	runs   map[string]*Run     // command lines running there (run), by ID
-	terms  map[string]TermSink // who hears of each terminal there, by its ID
-	change chan struct{}       // closed and replaced when the connection comes or goes
+	runs    map[string]*Run         // command lines running there (run), by ID
+	terms   map[string]TermSink     // who hears of each terminal there, by its ID
+	cuSinks map[string]chan []byte  // live preview frame streams (cu.frame), by stream ID
+	change  chan struct{}           // closed and replaced when the connection comes or goes
 	// local: it is on this computer (ServeLocal); localExec: connected via
 	// the local loopback credential file; hostAgents: its agents then.
 	local      bool
@@ -799,6 +800,10 @@ func (m *Machine) event(name string, params json.RawMessage) {
 		m.termEvent(name, params)
 		return
 	}
+	if name == wire.EventCUFrame {
+		m.onCUFrame(params)
+		return
+	}
 	var h wire.HoldParams
 	if err := json.Unmarshal(params, &h); err != nil || h.Hold == "" {
 		return
@@ -853,6 +858,13 @@ func (m *Machine) Grant(ctx context.Context, p wire.GrantParams) (wire.Grant, er
 	if m.conn == c && m.hello != nil {
 		hi := *m.hello
 		hi.Shell, hi.Roots = &g.Shell, g.Roots
+		if p.CU != nil {
+			if g.CU && !slices.Contains(hi.Caps, wire.CapCU) {
+				hi.Caps = append(slices.Clone(hi.Caps), wire.CapCU)
+			} else if !g.CU {
+				hi.Caps = slices.DeleteFunc(slices.Clone(hi.Caps), func(s string) bool { return s == wire.CapCU })
+			}
+		}
 		m.hello = &hi
 	}
 	m.mu.Unlock()

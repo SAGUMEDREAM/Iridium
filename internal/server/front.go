@@ -54,7 +54,9 @@ func newFront(tcp, unix net.Listener, tcpH, unixH http.Handler) *Front {
 		// hold the shutdown.
 		f.servers[i] = &http.Server{Handler: f.handler(i), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return base }}
 	}
-	f.serveTCP(tcp, 0)
+	if tcp != nil {
+		f.serveTCP(tcp, 0)
+	}
 	go func() { f.errs <- f.servers[1].Serve(unix) }()
 	return f
 }
@@ -70,10 +72,13 @@ func (f *Front) serveTCP(l net.Listener, gen uint64) {
 	}()
 }
 
-// Addr is the current TCP address.
+// Addr is the current TCP address (nil in link-only mode with no TCP listener).
 func (f *Front) Addr() net.Addr {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.tcp == nil {
+		return nil
+	}
 	return f.tcp.Addr()
 }
 
@@ -92,6 +97,19 @@ func (f *Front) RebindTCP(addr string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	old := f.tcp
+	if old == nil {
+		if addr == "" {
+			return nil
+		}
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			return err
+		}
+		nextGen := f.tcpGen.Add(1)
+		f.tcp = l
+		f.serveTCP(l, nextGen)
+		return nil
+	}
 	oldAddr := old.Addr().String()
 	if oldAddr == addr {
 		return nil
@@ -221,20 +239,32 @@ var startingCSP = func() string {
 // across a restart (internal/handoff). A socket file left by a daemon that is gone is replaced;
 // one a running daemon answers on is an error.
 func Listen(cfg config.Config) (tcp, unix net.Listener, err error) {
-	if tcp = handoff.Take("tcp"); tcp == nil {
-		if tcp, err = net.Listen("tcp", cfg.Listen); err != nil {
-			return nil, nil, err
+	return ListenMode(cfg, false)
+}
+
+// ListenMode opens cfg's unix socket and, unless linkOnly is true, cfg's TCP address.
+func ListenMode(cfg config.Config, linkOnly bool) (tcp, unix net.Listener, err error) {
+	if !linkOnly {
+		if tcp = handoff.Take("tcp"); tcp == nil {
+			if tcp, err = net.Listen("tcp", cfg.Listen); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	closeTCP := func() {
+		if tcp != nil {
+			tcp.Close()
 		}
 	}
 	path := cfg.SocketPath()
 	if unix = handoff.Take("unix"); unix == nil {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			tcp.Close()
+			closeTCP()
 			return nil, nil, err
 		}
 		if c, err := net.Dial("unix", path); err == nil {
 			c.Close()
-			tcp.Close()
+			closeTCP()
 			return nil, nil, fmt.Errorf("another daemon serves %s", path)
 		}
 		_ = os.Remove(path)
@@ -243,7 +273,7 @@ func Listen(cfg config.Config) (tcp, unix net.Listener, err error) {
 			err = os.Chmod(path, 0o600)
 		}
 		if err != nil {
-			tcp.Close()
+			closeTCP()
 			return nil, nil, err
 		}
 	}

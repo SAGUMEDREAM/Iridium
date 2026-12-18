@@ -32,8 +32,15 @@ func TestInprocPlugin(t *testing.T) {
 	}
 	const id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 	hub := &remote.Hub{Logf: t.Logf}
-	f := &heldFinder{desktopFinder: desktopFinder{id: id, here: true}}
-	r := newRig(t, func(_ *config.Config, o *Options) { o.Remote = hub; o.Discovery = f })
+	r := newRig(t, func(_ *config.Config, o *Options) { o.Remote = hub })
+	h := r.m.newHosted(meta{ID: id, Agent: api.AgentDsh, Cwd: r.cwd})
+	if err := os.MkdirAll(h.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.m.mu.Lock()
+	r.m.hosted[id] = h
+	r.m.mu.Unlock()
+	h.show()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { hub.ServeLocal(w, req, "m1", "pc") }))
 	t.Cleanup(srv.Close)
 	there := t.TempDir()

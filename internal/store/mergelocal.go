@@ -77,6 +77,7 @@ func (s *Store) MergeLocal(into, intoName string) (*MergeReport, error) {
 	if into == "" || into == hostID {
 		return nil, fmt.Errorf("merge local: no one to merge into")
 	}
+	defer s.msgs.changedAll()
 	rep := &MergeReport{Person: into, Changed: map[string]int64{}, Dropped: map[string]int64{}}
 	// A step of 0.2.115 (server upgrade.go): what it reads and writes is as kept before 0.2.126.
 	err := s.Tx(func(tx *sql.Tx) error { return mergeLocal(tx, rep, into, intoName, oldWebApp) })

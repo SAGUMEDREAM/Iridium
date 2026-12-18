@@ -154,8 +154,9 @@ func accessKey(c caller) string {
 
 // watching is, by accessKey, the open streams' signals to begin their WATCH again.
 type watching struct {
-	mu sync.Mutex
-	of map[string]map[chan struct{}]bool
+	mu       sync.Mutex
+	of       map[string]map[chan struct{}]bool
+	onChange func()
 }
 
 // add keeps a signal for a stream filtered by key's trust; done forgets it. key "": none comes.
@@ -186,12 +187,16 @@ func (w *watching) add(key string) (again <-chan struct{}, done func()) {
 // again signals each stream filtered by key's trust (one signal waiting is enough).
 func (w *watching) again(key string) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	fn := w.onChange
 	for ch := range w.of[key] {
 		select {
 		case ch <- struct{}{}:
 		default:
 		}
+	}
+	w.mu.Unlock()
+	if fn != nil {
+		fn()
 	}
 }
 

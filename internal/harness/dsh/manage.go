@@ -11,18 +11,13 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/dshhome"
 	"github.com/kumoSleeping/iridium/internal/harness"
 )
 
-// ComputerState reports dsh's configuration on this computer: the "sync new sessions" toggle and
-// whether a manual Desktop install path fallback is needed.
+// ComputerState reports dsh's configuration on this computer: whether a manual Desktop install path
+// fallback is needed.
 func (c *Channel) ComputerState() harness.ComputerState {
 	var st harness.ComputerState
-	if c.o.GetSync != nil {
-		on := c.o.GetSync()
-		st.Sync = &on
-	}
 	if mc := c.inprocHost(); mc != nil {
 		if ai, ok := mc.HostAgent(string(api.AgentDsh)); ok && ai.Version != "" {
 			st.Version = ai.Version
@@ -66,9 +61,6 @@ func (c *Channel) SetComputerConfig(ctx context.Context, cfg harness.ComputerCon
 		}
 	}
 	if cfg.Sync != nil {
-		if c.o.SetSync != nil {
-			c.o.SetSync(*cfg.Sync)
-		}
 		if mc := c.inprocHost(); mc != nil {
 			pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			if _, err := desktopConfigSet(pctx, mc, desktopConfigSetParams{SyncNewSessions: cfg.Sync}); err != nil {
@@ -134,20 +126,7 @@ func (c *Channel) SearchExternal(ctx context.Context, query string, limit int) (
 	return out, nil
 }
 
-// AdoptExternal brings a session picked from SearchExternal into Iridium's session list.
-func (c *Channel) AdoptExternal(ctx context.Context, s api.ExternalSession) error {
-	if c.o.Adopt == nil {
-		return fmt.Errorf("%w: adopt not configured", harness.ErrBadRequest)
-	}
-	if s.ID == "" {
-		return fmt.Errorf("%w: session id required", harness.ErrBadRequest)
-	}
-	return c.o.Adopt(ctx, dshhome.Session{
-		ID:        s.ID,
-		Cwd:       s.Cwd,
-		Title:     s.Title,
-		Last:      s.UpdatedAt,
-		UpdatedAt: s.UpdatedAt,
-		Archived:  s.Archived,
-	})
+// AdoptExternal refuses external wild session adoption (only hosted sessions are managed).
+func (c *Channel) AdoptExternal(_ context.Context, _ api.ExternalSession) error {
+	return fmt.Errorf("%w: external session adoption is disabled", harness.ErrBadRequest)
 }

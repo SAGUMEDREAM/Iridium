@@ -22,6 +22,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/cuhost"
 	cu "github.com/kumoSleeping/iridium/icu"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
@@ -65,7 +66,7 @@ func (b cuScreen) Capture(context.Context, cu.Display) (image.Image, error) { re
 
 func cuDisplay(img *image.RGBA) func(*Server, config.Config, string) {
 	return func(s *Server, _ config.Config, _ string) {
-		s.cu.open, s.cu.ready = func() (cu.Backend, error) { return cuScreen{img: img}, nil }, nil
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return cuScreen{img: img}, nil }, nil)
 	}
 }
 
@@ -157,7 +158,7 @@ func TestCULink(t *testing.T) {
 func TestCUCallingNode(t *testing.T) {
 	t.Parallel()
 	r := newFarRig(t)
-	r.b.s.cu.open, r.b.s.cu.ready = func() (cu.Backend, error) { return cuScreen{}, nil }, nil
+	r.b.s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return cuScreen{}, nil }, nil)
 	req := api.CURun{Computer: "host@Bravo", Script: "version"}
 	r.call(r.kumo)
 	code, raw := r.ir("POST", cuEndpoint, req)
@@ -236,8 +237,7 @@ func TestCULiveStreamDeltaAndFanout(t *testing.T) {
 	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{245, 245, 245, 255}}, image.Point{}, draw.Src)
 	scr := &liveTestScreen{img: img}
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.cu.open = func() (cu.Backend, error) { return scr, nil }
-		s.cu.ready = nil
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
 	})
 
 	// 1. Hosts endpoint reports local host supported.
@@ -281,16 +281,14 @@ func TestCULiveStreamDeltaAndFanout(t *testing.T) {
 	}
 
 	// Verify only 1 producer exists for 2 subscribers.
-	l.s.cu.live.mu.Lock()
-	prodCount := len(l.s.cu.live.producers)
-	l.s.cu.live.mu.Unlock()
+	prodCount := l.s.cu.host.ProducerCount()
 	if prodCount != 1 {
 		t.Fatalf("expected 1 shared producer for 2 viewers, got %d", prodCount)
 	}
 
 	// 3. Mutate a localized region -> subscriber receives a compact dirty patch.
 	scr.setPatch(image.Rect(64, 64, 160, 128), color.RGBA{20, 120, 240, 255})
-	l.s.cu.live.notifyAllProducers()
+	l.s.cu.host.NotifyProducers()
 	var patchHdr api.CUStreamHeader
 	var patchSlices [][]byte
 	for range 4 {
@@ -314,9 +312,7 @@ func TestCULiveStreamDeltaAndFanout(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		l.s.cu.live.mu.Lock()
-		prodCount = len(l.s.cu.live.producers)
-		l.s.cu.live.mu.Unlock()
+		prodCount = l.s.cu.host.ProducerCount()
 		if prodCount == 0 {
 			break
 		}

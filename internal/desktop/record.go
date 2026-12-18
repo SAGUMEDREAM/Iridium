@@ -13,8 +13,11 @@ import (
 // serve with its joins. One file each (<config dir>/Iridium/run/<pid>.json), gone when it ends;
 // one whose process is gone is taken as ended.
 type Record struct {
-	Kind   string `json:"kind"`             // "runtime", "window" or "serve"
-	Server string `json:"server,omitempty"` // the runtime's: this computer's Iridium's state
+	Kind       string `json:"kind"`                 // "runtime", "window" or "serve"
+	Server     string `json:"server,omitempty"`     // the runtime's: this computer's Iridium's state
+	ServerMode string `json:"serverMode,omitempty"` // "off", "link", "full"
+	ICUState   string `json:"icuState,omitempty"`   // "off", "sleeping", "running"
+	ICUTarget  string `json:"icuTarget,omitempty"`  // active window/display label
 	// ServerPID, Exe: the runtime's server's process, and its own binary (the service's): one
 	// started after it ended without a word (the service restarted) takes its server over, and
 	// the app puts its own binary in Exe's place (local.go takeOver).
