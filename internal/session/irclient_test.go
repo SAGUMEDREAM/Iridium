@@ -1,7 +1,6 @@
 package session
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +16,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/testagent"
-	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
 // The dsh plugin's ir (ir.js, put on the PATH by its executor's withIR, the address and the TOKEN
@@ -116,31 +114,6 @@ func TestSessionToken(t *testing.T) {
 	}
 }
 
-// desktopFinder stands in for discovery: one dsh session open in DSH Desktop, at m1, or (here)
-// on this computer.
-type desktopFinder struct {
-	id   string
-	cwd  string
-	here bool
-}
-
-func (f desktopFinder) Sessions(context.Context) ([]api.Session, error) { return nil, nil }
-func (f desktopFinder) Free(string) error                               { return nil }
-func (f desktopFinder) Found(id string) (api.Session, *transcript.File, bool) {
-	if id != f.id {
-		return api.Session{}, nil, false
-	}
-	cwd := f.cwd
-	if cwd == "" {
-		cwd = `C:\w`
-	}
-	machine := "m1"
-	if f.here {
-		machine = ""
-	}
-	return api.Session{ID: id, Agent: api.AgentDsh, Computer: machine, Status: api.StatusElsewhere, Live: true, Cwd: cwd}, nil, true
-}
-
 // A dsh session of this computer's DSH Desktop, whose plugin is connected by this computer's own
 // door (ServeLocal) speaking dsh.inproc, runs through an @dsh-desktop hold (no
 // held.send forwarding, no --profile sdk or --patch files): the fake inproc handler receives the
@@ -155,8 +128,18 @@ func TestToDesktop(t *testing.T) {
 	hub := &remote.Hub{Logf: t.Logf}
 	r := newRig(t, func(_ *config.Config, o *Options) {
 		o.Remote = hub
-		o.Discovery = desktopFinder{id: id, cwd: there, here: true}
 	})
+	h := r.m.newHosted(meta{ID: id, Agent: api.AgentDsh, Cwd: there})
+	if err := os.MkdirAll(h.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(filepath.Join(h.dir, fileMeta), h.meta); err != nil {
+		t.Fatal(err)
+	}
+	r.m.mu.Lock()
+	r.m.hosted[id] = h
+	r.m.mu.Unlock()
+	h.show()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { hub.ServeLocal(w, req, "m1", "pc") }))
 	t.Cleanup(srv.Close)
 	desktop := filepath.Join(there, "desktop")

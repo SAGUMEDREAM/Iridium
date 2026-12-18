@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -143,35 +144,53 @@ func (m *Manager) clearedInside(h *Hosted, proc int, nid string) {
 	if err := m.SetArchived(ctx, h.id, true); err != nil {
 		h.logf("archiving it after its agent cleared itself: %v", err)
 	}
-	// Taken up once its process is gone (Claude's registry names nid till then) and discovery
-	// found nid's transcript.
-	var n *Hosted
-	var err error
+	// Taken up once its process is gone (Claude's registry names nid till then).
 	for try := 0; try < 60; try++ {
 		if !h.isLive() {
-			if n, err = m.take(ctx, nid); err == nil {
-				break
-			}
+			break
 		}
 		if !wait(m.o.ClearPoll) {
 			return
 		}
 	}
-	if n == nil {
-		h.logf("taking up %s, where its agent went on: %v", nid, err)
+	if h.isLive() {
+		h.logf("taking up %s, where its agent went on: old process %d still live", nid, proc)
 		return
 	}
-	n.mu.Lock()
-	n.meta.Model, n.meta.Mode = mt.Model, mt.Mode
-	if n.meta.Launcher == "" && mt.Launcher != nid {
-		n.meta.Launcher = mt.Launcher
+	m.mu.Lock()
+	n := m.hosted[nid]
+	if n == nil {
+		nmt := meta{ID: nid, Agent: mt.Agent, Cwd: mt.Cwd, Created: time.Now().UnixMilli(), Model: mt.Model, Mode: mt.Mode}
+		if mt.Launcher != nid {
+			nmt.Launcher = mt.Launcher
+		}
+		n = m.newHosted(nmt)
+		if err := os.MkdirAll(n.dir, 0o700); err != nil {
+			m.mu.Unlock()
+			h.logf("taking up %s: %v", nid, err)
+			return
+		}
+		n.effort, n.ultracode, n.preset = h.effort, h.ultracode, h.preset
+		if err := writeJSON(filepath.Join(n.dir, fileMeta), n.meta); err != nil {
+			m.mu.Unlock()
+			h.logf("saving %s settings: %v", nid, err)
+			return
+		}
+		m.hosted[nid] = n
+	} else {
+		n.mu.Lock()
+		n.meta.Model, n.meta.Mode = mt.Model, mt.Mode
+		if n.meta.Launcher == "" && mt.Launcher != nid {
+			n.meta.Launcher = mt.Launcher
+		}
+		n.effort, n.ultracode, n.preset = h.effort, h.ultracode, h.preset
+		if err := writeJSON(filepath.Join(n.dir, fileMeta), n.meta); err != nil {
+			n.logf("saving its settings: %v", err)
+		}
+		n.mu.Unlock()
 	}
-	n.effort, n.ultracode, n.preset = h.effort, h.ultracode, h.preset
-	// Written under its lock, so a thread ID its agent reports meanwhile (Started) is not lost.
-	if err := writeJSON(filepath.Join(n.dir, fileMeta), n.meta); err != nil {
-		n.logf("saving its settings: %v", err)
-	}
-	n.mu.Unlock()
+	m.mu.Unlock()
+	n.show()
 	if err := m.o.Store.SetSettings(nid, settings); err != nil {
 		n.logf("saving its settings: %v", err)
 	}

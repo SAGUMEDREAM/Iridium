@@ -11,7 +11,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -273,16 +272,6 @@ func TestLinkRemoteGuildEvents(t *testing.T) {
 	})
 }
 
-// withStartedDiscover is withDiscover, running: what it finds told as it changes (the hub's
-// "guilds" among it).
-func withStartedDiscover(t *testing.T) func(*Server, config.Config, string) {
-	return func(s *Server, cfg config.Config, _ string) {
-		empty := t.TempDir()
-		x := discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf, Settle: 10 * time.Millisecond})
-		if err := x.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(x.Close)
-		s.Discover = x
-	}
+func withStartedDiscover(_ *testing.T) func(*Server, config.Config, string) {
+	return func(*Server, config.Config, string) {}
 }

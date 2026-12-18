@@ -23,14 +23,10 @@ import (
 )
 
 // discoverRoutes are the workspaces, what lies over a session, and the folder picker
-// (docs/api.md "工作区和目录"). Only when the server has a discovery index; the folder picker always
-// (another machine's folders need none).
+// (docs/api.md "工作区和目录").
 func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/folders", s.folders)
 	mux.HandleFunc("POST /v1/internal/folders", s.makeFolder)
-	if s.Discover == nil {
-		return
-	}
 	// Folder groups here are made as sessions go in them, or by hand; one of a folder at a
 	// computer joined here by hand alone (kumo, 2026-12-08). Their names, order: the panels'. A
 	// session's place (Satori's channel.update), a folder's marks (channel.update of
@@ -54,7 +50,7 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	g, err := s.Discover.CreateWorkspace(path, req.Name, req.Color)
+	g, err := s.m.CreateWorkspace(path, req.Name, req.Color)
 	if err != nil {
 		s.discoverError(w, err)
 		return
@@ -156,7 +152,7 @@ func (s *Server) adoptInto(ctx context.Context, ws int64) {
 	}
 	var ids []string
 	for _, row := range l {
-		if row.Workspace != 0 || row.Cwd == "" || row.Subagent || s.Discover.HolderOf(place.Key(place.Place{App: row.Computer, Path: row.Cwd})) != ws {
+		if row.Workspace != 0 || row.Cwd == "" || row.Subagent || s.m.HolderOf(place.Key(place.Place{App: row.Computer, Path: row.Cwd})) != ws {
 			continue
 		}
 		ok, err := s.st.AssignAuto(row.ID, ws)
@@ -192,7 +188,7 @@ func (s *Server) deleteGuild(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_guild", "no such group")
 		return
 	}
-	s.discoverDone(w, s.Discover.DeleteWorkspace(id))
+	s.discoverDone(w, s.m.DeleteWorkspace(id))
 }
 
 // patchGuild edits a group without moving the channels assigned to it.
@@ -231,19 +227,19 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 		req.Path = &path
 	}
 	if req.Name != nil || req.Path != nil {
-		err = s.Discover.UpdateWorkspace(id, req.Name, req.Path)
+		err = s.m.UpdateWorkspace(id, req.Name, req.Path)
 		if err == nil && req.Path != nil && *req.Path != "" {
 			s.adoptInto(r.Context(), id)
 		}
 	}
 	if err == nil && req.Color != nil {
-		err = s.Discover.SetWorkspaceColor(id, *req.Color)
+		err = s.m.SetWorkspaceColor(id, *req.Color)
 	}
 	if err == nil && req.Parent != nil {
-		err = s.Discover.SetWorkspaceParent(id, *req.Parent)
+		err = s.m.SetWorkspaceParent(id, *req.Parent)
 	}
 	if err == nil && req.Position != nil {
-		err = s.Discover.MoveGroup(id, *req.Position)
+		err = s.m.MoveGroup(id, *req.Position)
 	}
 	s.discoverDone(w, err)
 }
@@ -285,7 +281,7 @@ func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {
 		s.fault(w, r, err)
 		return
 	}
-	s.Discover.Changed()
+	s.m.PublishGuilds()
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -295,17 +291,10 @@ func (s *Server) putGuildOrder(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if s.Discover == nil {
-		s.discoverDone(w, errNotIndexed)
-		return
-	}
-	s.discoverDone(w, s.Discover.SetGroupOrder(req.Keys))
+	s.discoverDone(w, s.m.SetGroupOrder(req.Keys))
 }
 
-// errNotIndexed: no discovery index here (the session manager alone, in tests).
-var errNotIndexed = errors.New("sessions are not indexed here")
-
-// errPatchManager wraps an error of the session manager's in patch (the rest are Discover's).
+// errPatchManager wraps an error of the session manager's in patch.
 var errPatchManager = errors.New("session")
 
 type managerErr struct{ err error }
@@ -452,10 +441,7 @@ func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) err
 	if req == (api.SessionPatch{ByAgent: req.ByAgent, By: req.By}) {
 		return nil // nothing more to change
 	}
-	if s.Discover == nil {
-		return managerErr{errNotIndexed}
-	}
-	if err := s.Discover.Patch(id, req); err != nil {
+	if err := s.m.Patch(id, req); err != nil {
 		return err
 	}
 	// Moving a local channel into another group updates the channel's own default directory for

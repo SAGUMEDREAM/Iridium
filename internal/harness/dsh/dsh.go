@@ -15,7 +15,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/dshhome"
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/transcript"
@@ -30,12 +29,6 @@ type Options struct {
 
 	// EnsureHeadless, when set, overrides Headless.Ensure for tests.
 	EnsureHeadless func(ctx context.Context) (string, error)
-
-	// Discovery's hooks: this computer's "sync new sessions" (SetSync: as set here, or as DSH
-	// Desktop's desktop.config tells, in its order) and a session picked in a search (Adopt).
-	GetSync func() bool
-	SetSync func(on bool)
-	Adopt   func(ctx context.Context, s dshhome.Session) error
 }
 
 // Channel is dsh's channel.
@@ -212,8 +205,7 @@ func (c *Channel) onPresetsChanged(id string, _ json.RawMessage) {
 }
 
 // onDesktopConfig is desktop.config, told as the plugin connects and as its settings change: the
-// keys a new session may start with, where Desktop is installed, and the "sync new sessions"
-// switch (discovery's, through SetSync; on the reader, so in the order told).
+// keys a new session may start with, and where Desktop is installed.
 func (c *Channel) onDesktopConfig(id string, params json.RawMessage) {
 	var cfg DesktopConfigEvent
 	if json.Unmarshal(params, &cfg) != nil || !c.here(id) {
@@ -231,9 +223,6 @@ func (c *Channel) onDesktopConfig(id string, params json.RawMessage) {
 	}
 	if c.o.StateDir != "" {
 		go c.persistDesktopPath(cfg)
-	}
-	if cfg.SyncNewSessions != nil && c.o.SetSync != nil {
-		c.o.SetSync(*cfg.SyncNewSessions)
 	}
 }
 

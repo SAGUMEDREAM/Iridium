@@ -3,6 +3,7 @@ package session
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -22,8 +23,15 @@ func TestAttach(t *testing.T) {
 	hub := &remote.Hub{Logf: t.Logf}
 	r := newRig(t, func(_ *config.Config, o *Options) {
 		o.Remote = hub
-		o.Discovery = &heldFinder{desktopFinder: desktopFinder{id: id, here: true}}
 	})
+	h := r.m.newHosted(meta{ID: id, Agent: api.AgentDsh, Cwd: r.cwd})
+	if err := os.MkdirAll(h.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.m.mu.Lock()
+	r.m.hosted[id] = h
+	r.m.mu.Unlock()
+	h.show()
 	x := startHolderAs(t, hub, []string{wire.CapAttach}, "this-pc")
 	attach := func(session, place string, content any) {
 		t.Helper()

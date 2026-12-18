@@ -16,7 +16,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
-	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
 // shellAll reads run until it is done: all its output and its end.
@@ -60,17 +59,6 @@ func runAll(t *testing.T, run Run) (string, *wire.RunExit) {
 	}
 }
 
-// foundAt is a discovery that found one session.
-type foundAt api.Session
-
-func (f foundAt) Sessions(context.Context) ([]api.Session, error) {
-	return []api.Session{api.Session(f)}, nil
-}
-func (f foundAt) Free(string) error { return nil }
-func (f foundAt) Found(id string) (api.Session, *transcript.File, bool) {
-	return api.Session(f), nil, id == f.ID
-}
-
 // A command line at a computer: its $ waits for one just gone to come back (as ir sh and a
 // terminal do); ir sh's run to its end reads the same here, at an executor that speaks run, and
 // at one that does not (a holder there).
@@ -83,7 +71,12 @@ func TestShellAtAComputer(t *testing.T) {
 	far := t.TempDir()
 	r := newRig(t, func(_ *config.Config, o *Options) {
 		o.Remote = hub
-		o.Discovery = foundAt{ID: "far", Agent: api.AgentClaude, Computer: "m", Cwd: far}
+	})
+	r.m.SetChannels(nil, func(id string) (api.Session, bool) {
+		if id == "far" {
+			return api.Session{ID: "far", Channel: true, Computer: "m", Cwd: far}, true
+		}
+		return api.Session{}, false
 	})
 	join := func(id string, o executor.Options) *executor.Executor {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { hub.Serve(w, req, id, id) }))

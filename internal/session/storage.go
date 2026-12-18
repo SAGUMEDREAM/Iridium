@@ -211,12 +211,8 @@ func (m *Manager) cleanOneOutLog(ctx context.Context, x outLogEntry) error {
 }
 
 // PurgeArchives uses only the captured plan. New archives cannot join it.
-// On partial failure stop, rediscover the committed subset and require a rescan.
 func (m *Manager) PurgeArchives(ctx context.Context, plan ArchiveSpace) (n int, err error) {
 	defer func() {
-		if sc, ok := m.o.Discovery.(scanner); ok {
-			sc.Scan()
-		}
 		m.PublishListNow()
 	}()
 	for _, x := range plan.entries {
@@ -249,11 +245,6 @@ func (m *Manager) purgeOne(ctx context.Context, x archiveEntry) error {
 	h.mu.Unlock()
 	if active || h.discoveredAs() != x.as {
 		return errors.New("session state changed")
-	}
-	if f := m.finder(); f != nil {
-		if err := f.Free(x.as); err != nil {
-			return err
-		}
 	}
 	if path, err := h.findTranscript(); err != nil || len(x.files) == 2 && path != x.files[1].Path || len(x.files) == 1 && storage.Native(h.meta.Agent, x.as, path) {
 		return errors.New("transcript changed")

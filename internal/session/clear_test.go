@@ -1,13 +1,11 @@
 package session
 
 import (
-	"os"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 )
 
 // /clear goes on in a new session in the same place with the same settings; the old one, idle,
@@ -56,7 +54,9 @@ func TestClear(t *testing.T) {
 // it was.
 func TestClearedInside(t *testing.T) {
 	t.Parallel()
-	r, _ := clearRig(t, 20*time.Millisecond)
+	r := newRig(t, func(_ *config.Config, o *Options) {
+		o.ClearPoll = 20 * time.Millisecond
+	})
 	ws, err := r.store.AddWorkspace("w", r.cwd)
 	if err != nil {
 		t.Fatal(err)
@@ -109,27 +109,4 @@ func TestClearedInside(t *testing.T) {
 	if b := r.messages(old); len(b) != 4 {
 		t.Errorf("old blocks after resuming: %+v", b)
 	}
-}
-
-// clearRig is a rig with discovery, scanning often, and clearedInside looking every poll.
-func clearRig(t *testing.T, poll time.Duration) (*rig, *discover.Index) {
-	var d *discover.Index
-	r := newRig(t, func(c *config.Config, o *Options) {
-		d = discover.New(discover.Options{ClaudeDir: c.ClaudeHome, CodexHome: t.TempDir(), PiSessions: t.TempDir(), DshHome: t.TempDir(), Store: o.Store, Procs: &procs{}, UID: os.Getuid(), Logf: t.Logf})
-		o.Discovery = d
-		o.ClearPoll = poll
-	})
-	stop := make(chan struct{})
-	t.Cleanup(func() { close(stop) })
-	go func() {
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(20 * time.Millisecond):
-				d.Scan()
-			}
-		}
-	}()
-	return r, d
 }

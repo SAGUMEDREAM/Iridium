@@ -16,7 +16,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -546,6 +545,41 @@ func (s *Server) upgradeOwner() error {
 	return nil
 }
 
+func remoteSessionsIn(state string) (map[string]int64, error) {
+	out := map[string]int64{}
+	dir := filepath.Join(state, "remote-dsh")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return out, nil
+		}
+		return nil, err
+	}
+	for _, e := range ents {
+		if _, ok := strings.CutSuffix(e.Name(), ".json"); !ok || e.IsDir() {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		var d struct {
+			Sessions map[string]*struct {
+				Size int64 `json:"size"`
+			} `json:"sessions"`
+		}
+		if json.Unmarshal(b, &d) != nil {
+			continue
+		}
+		for id, s := range d.Sessions {
+			if s != nil {
+				out[id] = s.Size
+			}
+		}
+	}
+	return out, nil
+}
+
 // upgradeDshPlugin archives the sessions the dsh plugin told of at other machines (docs/node.md
 // "升级"): a computer runs no agent since 2026-12-04, and they filled the list.
 func (s *Server) upgradeDshPlugin() error {
@@ -553,16 +587,16 @@ func (s *Server) upgradeDshPlugin() error {
 	if dir == "" {
 		return nil
 	}
-	ids, err := discover.RemoteSessionsIn(dir)
+	ids, err := remoteSessionsIn(dir)
 	if err != nil {
 		return err
 	}
 	n := 0
 	for id, size := range ids {
-		if row, ok, err := s.st.ShownRow(string(discover.RemoteAgent), id); err == nil && ok && !row.Shown {
+		if row, ok, err := s.st.ShownRow(string(api.AgentDsh), id); err == nil && ok && !row.Shown {
 			continue
 		}
-		if err := s.st.Hide(string(discover.RemoteAgent), id, size, 0); err != nil {
+		if err := s.st.Hide(string(api.AgentDsh), id, size, 0); err != nil {
 			return err
 		}
 		n++
@@ -1346,9 +1380,7 @@ func (s *Server) upgradeUnbindComputerGroups() error {
 		}
 		moved = append(moved, c.ID)
 	}
-	if s.Discover != nil {
-		s.Discover.Changed()
-	}
+	s.m.PublishGuilds()
 	if len(moved) > 0 {
 		s.m.Refresh(moved)
 	}

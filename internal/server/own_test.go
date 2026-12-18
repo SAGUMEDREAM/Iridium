@@ -1,21 +1,18 @@
 package server
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/session"
 )
 
 // oldSession is the id of the session testdata/own has: one that is its own channel, as the
@@ -31,52 +28,19 @@ const (
 // and a channel is no agent to add to another.
 func TestSpokenToSession(t *testing.T) {
 	t.Parallel()
-	// The session manager's discovery is this index, as the daemon's is.
-	var ix *discover.Index
-	srv, cfg, work := setupWith(t, func(o *session.Options) {
-		empty := t.TempDir()
-		ix = discover.New(discover.Options{ClaudeDir: o.Config.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: o.Store, Hub: o.Hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf, Settle: 10 * time.Millisecond})
-		o.Discovery = ix
-	})
+	srv, _, work := setupWith(t, nil)
 	st := srv.st
-	// A record Iridium did not write: a session of this folder, found.
-	const found = "0c7a52d1-3e6b-4f0a-9d1c-5b2e8a4f6c3d"
-	record, err := os.ReadFile("testdata/own/record.jsonl")
+	found, err := srv.m.Create(context.Background(), api.NewSession{Agent: api.AgentClaude, Cwd: work}, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := strings.ReplaceAll(strings.ReplaceAll(string(record), "/the/folder/the/old/session/was/in", work), oldSession, found)
-	p := filepath.Join(cfg.ClaudeHome, "projects", strings.ReplaceAll(work, "/", "-"), found+".jsonl")
-	os.MkdirAll(filepath.Dir(p), 0o700)
-	if err := os.WriteFile(p, []byte(rec), 0o600); err != nil {
+	if err := srv.m.SetArchived(context.Background(), found, true); err != nil {
 		t.Fatal(err)
 	}
-	ix.SetOnChange(srv.m.Refresh)
-	if err := ix.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer ix.Close()
-	srv.Discover = ix
 	web := httptest.NewServer(srv.Handler(false))
 	defer web.Close()
 	d := struct{ base string }{web.URL}
 	c := logged(srv, web.Client())
-	row := func(id string) (api.Session, bool) {
-		for _, s := range sessionsAt(t, c, d.base) {
-			if s.ID == id {
-				return s, true
-			}
-		}
-		return api.Session{}, false
-	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(30 * time.Millisecond) {
-		if s, ok := row(found); ok && !s.Hosted {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the session is not found: %+v", sessionsAt(t, c, d.base))
-		}
-	}
 	// said waits for words of the session's agent in channel ch with these parts.
 	said := func(ch, by string, parts ...string) {
 		t.Helper()

@@ -26,8 +26,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	cucli "github.com/kumoSleeping/iridium/icu/cli"
 	"github.com/kumoSleeping/iridium/internal/desktop"
-	"github.com/kumoSleeping/iridium/internal/discover"
-	"github.com/kumoSleeping/iridium/internal/dshhome"
 	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/harness"
 	hdsh "github.com/kumoSleeping/iridium/internal/harness/dsh"
@@ -235,9 +233,6 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	// The upgrade steps of what an older Iridium left on disk, before anything reads it.
 	server.BeforeLoad(cfg, st, launcher(state), log.Printf)
 	h := hub.New()
-	do := discover.Defaults(cfg)
-	do.Store, do.Hub = st, h
-	d := discover.New(do)
 	var srv *server.Server // names terminals in source tags, once it is there
 	tag := func(id string) string { return srv.Tag(id) }
 	owner := func(id string) (string, string) { return srv.Owner(id) }
@@ -245,38 +240,21 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	// Closed once srv is made: the sessions are taken up first (m.Start), their turns going on
 	// meanwhile; a turn's usage waits for it (session.Options.Wired).
 	wired := make(chan struct{})
-	executors := &remote.Hub{Logf: log.Printf, LocalProcessStart: discover.ProcessStart}
+	executors := &remote.Hub{Logf: log.Printf, LocalProcessStart: platform.ProcessStart}
 	// The harnesses' own channels (internal/harness): only here is an agent's own code wired in.
 	dshChannel := hdsh.New(hdsh.Options{
 		Remote:   executors,
 		StateDir: state,
 		Logf:     log.Printf,
-		// "": this computer's (discovery keeps what it mirrored of other computers by their ids).
-		GetSync: func() bool { return d.Sync("") },
-		SetSync: func(on bool) {
-			d.SetSync("", on)
-			if srv != nil {
-				srv.TerminalsChanged()
-			}
-		},
-		Adopt: func(ctx context.Context, s dshhome.Session) error { return d.Adopt(ctx, "", s) },
 	})
 	defer dshChannel.Close()
 	channels := harness.Set{api.AgentDsh: dshChannel}
 	loginHome, _ := os.UserHomeDir() // the agents' logins (session.LoginMark)
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Discovery: d, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
 	if err != nil {
 		log.Print(err)
 		return 1, nil
 	}
-	d.SetOnChange(m.Refresh)
-	d.SetAlias(m.AgentID)
-	d.SetRemote(executors)
-	if err := d.Start(); err != nil {
-		log.Print(err)
-		return 1, nil
-	}
-	defer d.Close()
 	// The upgrade steps of what is in the store (internal/upgrade), with the sessions known and
 	// none taken up, before anything is served.
 	m.Load()
@@ -300,7 +278,7 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	srv.Updater = newUpdater(cfg, h, srv.Beta, srv.Follow, srv.UpdateGitHubTokens)
 	h.Set("update", srv.Updater.State())
 	srv.Prices = pricing.Open(state)
-	srv.Discover, srv.FolderRoots = d, cfg.FolderRoots
+	srv.FolderRoots = cfg.FolderRoots
 	var restarting atomic.Bool
 	log.Printf("iridium %s: serving http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
 	dumpStacksOn(state)

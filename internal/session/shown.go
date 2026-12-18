@@ -188,15 +188,11 @@ func (m *Manager) ArchiveBatch(ctx context.Context, ids []string, on bool) error
 			}
 			continue
 		}
-		s, f, ok := m.found(id)
+		s, _, ok := m.found(id)
 		if !ok {
 			return ErrNotFound
 		}
-		size, _ := m.sizeOf(id)
-		if f != nil && s.Computer == "" {
-			size, _ = f.Size()
-		}
-		items = append(items, store.HideItem{Agent: string(s.Agent), Session: id, Size: size})
+		items = append(items, store.HideItem{Agent: string(s.Agent), Session: id})
 	}
 	// Lock hosted sessions in ID order so overlapping batch archives cannot deadlock.
 	slices.SortFunc(hosted, func(a, b hostedItem) int { return cmp.Compare(a.h.id, b.h.id) })
@@ -291,14 +287,6 @@ func (h *Hosted) endedHidden() {
 	if err := h.hide(0); err != nil {
 		h.logf("noting its size: %v", err)
 	}
-}
-
-// sizeOf is how long discovery saw session id's transcript; false if it did not.
-func (m *Manager) sizeOf(id string) (int64, bool) {
-	if s, ok := m.o.Discovery.(interface{ Size(string) (int64, bool) }); ok {
-		return s.Size(id)
-	}
-	return 0, false
 }
 
 // adoptShown: a session an earlier daemon hosted, taken up. It is Iridium's, so shown, unless

@@ -25,7 +25,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -81,12 +80,8 @@ func pairBoth(t *testing.T, a, b *live) (rm *sessions.Remote, node string) {
 	}
 }
 
-// withDiscover gives the server its folder groups (Workspaces), as a daemon has them.
-func withDiscover(t *testing.T) func(*Server, config.Config, string) {
-	return func(s *Server, cfg config.Config, _ string) {
-		empty := t.TempDir()
-		s.Discover = discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf})
-	}
+func withDiscover(_ *testing.T) func(*Server, config.Config, string) {
+	return func(*Server, config.Config, string) {}
 }
 
 // followEvents is b's events as an app that takes messages whole has them, from now: each event
