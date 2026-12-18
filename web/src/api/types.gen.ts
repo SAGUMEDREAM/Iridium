@@ -2697,10 +2697,6 @@ export interface CUCap {
  */
 export interface CURun {
   computer?: string;
-  /**
-   * Always forward the input mode. Older nodes must reject a request for window input.
-   */
-  input: string;
   script: string;
   session?: string;
   format?: string;
