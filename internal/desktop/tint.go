@@ -3,6 +3,7 @@ package desktop
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -105,6 +106,36 @@ func waveHue(t float64) float64 {
 // waving: the rail is drawn again each second while 颜色 is 流动 (waveRail).
 var waving atomic.Bool
 
+// cachedRailTint mirrors Config.railTint() in memory so waveRail never reads app.json every second.
+var cachedRailTint atomic.Value // string
+
+func setRailTintCache(tint string) {
+	cachedRailTint.Store(tint)
+}
+
+func railTintCached() string {
+	if v, ok := cachedRailTint.Load().(string); ok && v != "" {
+		return v
+	}
+	return "wave"
+}
+
+// invalidateRails triggers a repaint on open main windows without reloading app.json; returns false
+// when no main windows are open.
+func (u *ui) invalidateRails() bool {
+	u.mu.Lock()
+	ms := slices.Clone(u.mains)
+	u.mu.Unlock()
+	open := false
+	for _, m := range ms {
+		if m.win != nil {
+			open = true
+			m.win.Invalidate()
+		}
+	}
+	return open
+}
+
 // waveRail draws the rails again each second while 颜色 is 流动, its hue drifting as the pages'.
 func (u *ui) waveRail() {
 	if !waving.CompareAndSwap(false, true) {
@@ -112,11 +143,15 @@ func (u *ui) waveRail() {
 	}
 	go func() {
 		defer waving.Store(false)
-		for range time.Tick(time.Second) {
-			if c, _ := loadConfig(); c.railTint() != "wave" {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for range t.C {
+			if railTintCached() != "wave" {
 				return
 			}
-			u.railRefresh()
+			if !u.invalidateRails() {
+				return
+			}
 		}
 	}()
 }

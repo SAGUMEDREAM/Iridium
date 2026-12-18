@@ -154,6 +154,7 @@ func loadConfig() (Config, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		c.RailMixed = true
 		c.JoinGrantsChecked = true
+		setRailTintCache(c.railTint())
 		return c, nil
 	}
 	if err != nil {
@@ -169,6 +170,7 @@ func loadConfig() (Config, error) {
 	if c.RailAt == "right" { // no rail at the right (kumo #303): at the left
 		c.RailAt = ""
 	}
+	setRailTintCache(c.railTint())
 	return c, nil
 }
 
@@ -250,7 +252,11 @@ func saveConfig(c Config) error {
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
 		return err
 	}
-	return replaceAppFile(tmp, p)
+	if err := replaceAppFile(tmp, p); err != nil {
+		return err
+	}
+	setRailTintCache(c.railTint())
+	return nil
 }
 
 // update changes the config on disk under its lock.

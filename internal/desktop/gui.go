@@ -70,6 +70,7 @@ type ui struct {
 	hubDue      bool
 	settingsMu  sync.Mutex
 	settingsDue map[string]settingsIntent
+	console     consoleMem
 }
 
 type settingsIntent struct {
@@ -321,11 +322,6 @@ func (u *ui) startLocal(address string, logf func(string, ...any)) {
 		u.here.mu.Lock()
 		u.here.started = func(a string) { u.recookie(a, logf) }
 		u.here.mu.Unlock()
-		go func() {
-			for range time.Tick(15 * time.Second) {
-				u.recookie(address, func(string, ...any) {})
-			}
-		}()
 	})
 	u.redraw()
 	u.mu.Lock()
@@ -850,6 +846,23 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		u.noticeAction(p, arg)
 	case "detail":
 		u.detailAction(p, arg)
+	case "console":
+		u.consoleAction(p, arg)
+	case "add":
+		if m := u.mainOf(p.Window()); m != nil {
+			go u.showHomeIn(m, "add")
+		} else {
+			go u.showHome("add")
+		}
+	case "theme":
+		if arg == "dark" || arg == "light" || arg == "auto" {
+			if _, err := updateConfig(func(c *Config) { c.Theme = arg }); err == nil {
+				mygo.Theme.SetSource(themeSource(arg))
+				u.railRefresh()
+				go u.tellTheme(p, arg)
+				go u.paintPaper()
+			}
+		}
 	case "hidelocal":
 		// AddField's "添加此电脑" key brings this computer back into the rail.
 		u.hideLocal(arg == "on")

@@ -254,7 +254,7 @@ func (u *ui) menuBar() *mygo.Menu {
 		Click: click(func() { go u.setRailHidden(!railHiddenNow()) })})
 	if runtime.GOOS != "darwin" {
 		file := []*item{
-			{Label: say("APP 设置"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })},
+			{Label: say("本机控制台"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openConsole() })},
 			{Label: say("收件箱与收藏"), Accelerator: "CmdOrCtrl+Shift+I", Click: click(func() { go u.openHub("") })},
 			{Label: say("添加服务器…"), Accelerator: "CmdOrCtrl+N", Click: click(func() { go u.showHome("add") })},
 			closeItem,
@@ -265,7 +265,7 @@ func (u *ui) menuBar() *mygo.Menu {
 	return mygo.NewMenu([]*item{
 		{Label: "Iridium", Submenu: []*item{
 			{Role: mygo.RoleAbout}, mygo.Separator(),
-			{Label: say("APP 设置…"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })},
+			{Label: say("本机控制台"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openConsole() })},
 			{Label: say("辅助功能授权…"), Click: click(showAccessibility)}, mygo.Separator(),
 			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(),
 			{Role: mygo.RoleQuit},
