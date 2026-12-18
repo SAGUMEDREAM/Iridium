@@ -443,7 +443,7 @@ const zh: GuideContent = {
             },
             {
               title: "Member",
-              detail: "全量管理与机器权限：宿主机文件与终端、凭据、公网配置、服务更新、Harness 安装、存储维护、出站 Link、全部群组，以及管理 Restricted 账号、Bot 与脚本权限（不可修改或授予其他成员；非 Master 发起出站 Link 时，对端确认方默认 Restricted）。",
+              detail: "全量管理与机器权限：宿主机文件与终端、凭据、公网配置、服务更新、Harness 安装、存储维护、出站 Link、全部群组，以及管理其他成员、Restricted 账号、Bot 与脚本权限。",
             },
             {
               title: "Restricted",
@@ -968,7 +968,7 @@ const en: GuideContent = {
             },
             {
               title: "Member",
-              detail: "Full administration and machine access: host files and shell, credentials, public access, updates, harness installation, storage cleanup, outgoing Links, all groups, and managing Restricted, bot, script and cron tiers (cannot grant or edit other Members; outgoing Links created by a non-Master default the confirmer to Restricted).",
+              detail: "Full administration and machine access: host files and shell, credentials, public access, updates, harness installation, storage cleanup, outgoing Links, all groups, and managing other Members and Restricted, bot, script and cron tiers.",
             },
             {
               title: "Restricted",

@@ -270,7 +270,7 @@ func granting(c caller, need access.Need, at rightsOf) string {
 	case access.NeedUser:
 		return give("a Member", "all-group Restricted access")
 	case access.NeedAdmin, access.NeedBash:
-		return give("the Master", "Member")
+		return give("a Member", "Member")
 	case access.NeedShared:
 		return "the Master or a Member of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
 	}

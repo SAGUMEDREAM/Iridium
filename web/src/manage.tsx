@@ -1659,7 +1659,7 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const me = useMe().data;
-  const [grant, setGrant] = useState<MachineGrant>(() => (isMaster(me) ? grantOfTier("admin") : grantOfTier("user")));
+  const [grant, setGrant] = useState<MachineGrant>(() => (isMaster(me) || !!me?.admin ? grantOfTier("admin") : grantOfTier("user")));
   const [busy, setBusy] = useState(false);
   const ok = !!grant.admin || !!grant.bash || !!grant.all || !!grant.guilds?.length || (!me?.admin && !me?.bash && !me?.guilds?.length);
   const make = async () => {
@@ -1763,7 +1763,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   const mine = l.id === me?.login;
   const face = useFacePick((b) => api.profile({ avatar: b }, full ? l.id : undefined).then(() => Promise.all([qc.invalidateQueries({ queryKey: ["apps"] }), mine && qc.invalidateQueries({ queryKey: ["me"] })])));
   const editable = canEditAccess(me, member, l);
-  const removable = full && !mine && !l.master && (!l.admin || isMaster(me));
+  const removable = full && !mine && !l.master;
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -1952,7 +1952,7 @@ function NewLinkPage({ target, done }: NewLinkProps) {
 function NewLink({ target, done }: NewLinkProps) {
   const qc = useQueryClient();
   const me = useMe().data;
-  const master = isMaster(me);
+  const canAdmin = isMaster(me) || !!me?.admin;
   const [input, setInput] = useState("");
   const url = target ?? input;
   const [busy, setBusy] = useState(false);
@@ -1962,11 +1962,11 @@ function NewLink({ target, done }: NewLinkProps) {
   const [groups, setGroups] = useState<number[]>([]);
   const [initUsers, setInitUsers] = useState<MachineMember[]>([]);
   const [whoInput, setWhoInput] = useState("");
-  const [roleInput, setRoleInput] = useState<"admin" | "user">(() => (master ? "admin" : "user"));
+  const [roleInput, setRoleInput] = useState<"admin" | "user">(() => (canAdmin ? "admin" : "user"));
   const addInitUser = () => {
     const who = whoInput.trim();
     if (!who) return;
-    const isAdmin = master && roleInput === "admin";
+    const isAdmin = canAdmin && roleInput === "admin";
     const entry: MachineMember = { who, admin: isAdmin, bash: isAdmin, all: true };
     setInitUsers((prev) => [...prev.filter((u) => u.who !== who), entry]);
     setWhoInput("");
@@ -2091,7 +2091,7 @@ function NewLink({ target, done }: NewLinkProps) {
             spellCheck={false}
             className={cn(FIELD_BOX, "flex-1")}
           />
-          {master && (
+          {canAdmin && (
             <Pills
               label={t("access.tier")}
               value={roleInput}
@@ -2620,7 +2620,7 @@ function AppLoginRow({ a, l }: { a: App; l: Login }) {
           {!!l.approvedAt && <AccessPopover machine="host" who={member} value={l} tiers={editable} disabled={!editable}>
             {({ triggerProps }) => <button type="button" {...triggerProps} className={TIER_KEY}>{tierLabel(l) || t("access.none")}</button>}
           </AccessPopover>}
-          {(!l.admin && !l.bash || isMaster(me)) ? <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
+          {(isMaster(me) || !!me?.admin) ? <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
             <Trash2 size={15} />
           </SureKey> : <span className="size-8 shrink-0" aria-hidden />}
         </>}

@@ -135,28 +135,27 @@ describe("the invite form", () => {
     await click(make());
     expect(invite).toHaveBeenCalledWith("", expect.objectContaining({ bash: false, all: false, guilds: [1] }));
 
-    // A non-Master Admin starts at User and cannot invite as Admin.
+    // A non-Master Member also starts at Member and can invite as Member.
     as(FULL);
     const elAdmin = await draw(<NewInvite done={() => {}} />);
-    expect(pillOf(elAdmin, t("access.user"))?.getAttribute("aria-checked")).toBe("true");
-    expect(pillOf(elAdmin, t("access.admin"))).toBeUndefined();
+    expect(pillOf(elAdmin, t("access.admin"))?.getAttribute("aria-checked")).toBe("true");
+    expect(pillOf(elAdmin, t("access.user"))).toBeTruthy();
   });
 });
 
 describe("a login's host access in 管理", () => {
   const mika: Login = { app: "home", id: "m1", name: "mika", online: false, usedToday: 0, approvedAt: 1, admin: false, bash: true, all: true };
 
-  test("one's own login: no tier picker; Master can edit another Admin, non-Master can edit Users", async () => {
+  test("one's own login and Master: no tier picker; Members can edit peer Members and Restricted users", async () => {
     as(FULL);
     const own = await draw(<LoginDetail l={{ ...mika, id: "k1", name: "kumo" }} />);
     expect(line(own, t("access.tier"))).toBeUndefined();
     const peerAdmin = await draw(<LoginDetail l={mika} />);
-    expect(line(peerAdmin, t("access.tier"))).toBeUndefined();
+    expect(line(peerAdmin, t("access.tier"))).toBeTruthy();
+    const masterLogin = await draw(<LoginDetail l={{ ...mika, id: "m0", master: true, admin: true }} />);
+    expect(line(masterLogin, t("access.tier"))).toBeUndefined();
     const user = await draw(<LoginDetail l={{ ...mika, id: "u2", admin: false, bash: false }} />);
     expect(line(user, t("access.tier"))).toBeTruthy();
-    as(MASTER);
-    const other = await draw(<LoginDetail l={mika} />);
-    expect(line(other, t("access.tier"))).toBeTruthy();
   });
 
   test("a non-guest sees and unbinds the selected member's GitHub account", async () => {
@@ -184,24 +183,22 @@ describe("a login's host access in 管理", () => {
   });
 });
 
-test("only Master can grant or edit Admin; Admin peers cannot edit each other", async () => {
+test("Members can grant or edit peer Members, never Master", async () => {
   const login: Login = { app: "home", id: "m2", name: "other", online: false, usedToday: 0 };
   as(FULL);
   const change = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/m2", admin: false, bash: false, all: true });
   const el = await draw(<LoginDetail l={login} />);
   await click(line(el, t("access.tier")));
-  expect(menuItem(t("access.admin"))).toBeUndefined();
+  expect(menuItem(t("access.admin"))).toBeTruthy();
   await click(menuItem(t("access.user")));
   expect(change).toHaveBeenCalledWith("host", "home/m2", expect.objectContaining({ admin: false, bash: false, all: true }));
-  const protectedLogin = { ...login, admin: true, bash: true };
-  const restricted = await draw(<LoginDetail l={protectedLogin} />);
-  expect(line(restricted, t("access.tier"))).toBeUndefined();
-  as(MASTER);
   const peer = await draw(<LoginDetail l={{ ...login, admin: true, bash: true }} />);
   await click(line(peer, t("access.tier")));
   expect(menuItem(t("access.admin"))).toBeTruthy();
   expect(menuItem(t("access.user"))).toBeTruthy();
   expect([...document.body.querySelectorAll('button[role="menuitemradio"]')].some((b) => b.textContent?.includes("Admin[Bash]"))).toBe(false);
+  const masterLogin = await draw(<LoginDetail l={{ ...login, id: "m0", master: true, admin: true, bash: true }} />);
+  expect(line(masterLogin, t("access.tier"))).toBeUndefined();
 });
 
 describe("an agent's invite need", () => {
@@ -221,10 +218,10 @@ describe("an agent's invite need", () => {
     await click(allow());
     expect(answer).toHaveBeenLastCalledWith("n1", true, { bash: false, channels: ["c1"] });
 
-    // Non-Master Admin cannot toggle host-access (Admin) on an invite card.
+    // Non-Master Member can also toggle host-access on an invite card.
     as(FULL);
     const elAdmin = await draw(<ConfirmCard c={need} at="a1" />);
-    expect(toggle(elAdmin)).toBeNull();
+    expect(toggle(elAdmin)).not.toBeNull();
   });
 
   test("host access off, or on with none", async () => {

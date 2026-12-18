@@ -7,10 +7,10 @@
 - **轻量 Bash 连接（Lite Bash）**是原生轻量连接脚本（Linux/macOS 由服务端下发 `/connect.sh` + `/connect.py`，Windows 下发 `/connect.ps1`；连接时自动停止同机遗留的 `iridium computer` 进程/服务）。不运行 Agent，给 Master 和名单上的登录提供交互式终端（PTY/ConPTY）、shell 和文件访问。
 - **凭据**（`secret:<NAME>`）的名单决定谁能看见和使用它。
 - **Agent 种类**（`agent:<kind>`，claude/codex/pi/dsh/agy）的名单决定谁能在本机新建这种 agent（`使用`），谁能经 Link 把它提供给别的 Iridium（`Link`）（kumo #335、#338）。
-- **Master** 是本机最高权限，权限同 `Admin`；唯一区别是其他管理员不能移除、降级或修改它。单向 Link 不设独立 Master，其 `Admin` 行由提供方本机 Master（或本机入口）管理，同级 `Admin` 互不干涉。
+- **Master** 是本机最高权限，权限同 `Admin`；唯一区别是其他管理员不能移除、降级或修改它（`agent:<kind>` 名单的 `Link` 档位与通配行仍仅由 Master 管理）。单向 Link 不设独立 Master，提供方 `Member` 可互相管理其名单。
 - **权限**分三种身份（本机与单向 Link 齐平，原 `Admin[Bash]` 已并入 `Admin`；迁移 104 将旧无 Bash 的 `admin=1` 行自动升为 `admin=1, bash=1, all_groups=1`；界面统一用英文 **Master / Member / Restricted**，中文界面也不译（kumo #530），被动展示隐藏 Member 标签；单向 Link 受限于 `on`/`offered`/`groups` 与三节点路由规则）：
-  - `机主` / `Master`（仅本机）：最高权限，拥有完整成员能力，不能被其他成员移除、降级或修改，负责授予或修改本机与出站 Link 上的 `成员` 行（及删改含成员登录的 Bot 应用令牌）。
-  - `成员` / `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部群组与共享 Agent，以及管理 `受限`、Bot、脚本与定时任务权限（不可授予、修改或移除其他 `成员` 或 `机主`；非机主发起或批准出站/回程 Link 时，对端确认方默认仅获 `受限`）。
+  - `Master`（仅本机）：最高权限，拥有完整 `Member` 能力，不能被其他成员移除、降级或修改，并管理各 `agent:<kind>` 的 `Link` 档位与通配行。
+  - `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部群组与共享 Agent，以及管理其他 `Member`、`Restricted`、Bot、脚本与定时任务权限（仅不能修改或移除 `Master`；发起或批准出站/回程 Link 时，对端确认方默认获 `Member`）。
   - `受限` / `Restricted`（`admin=0, bash=0`，原 `User` / `User[Guild]`）：按全部群组（`all=1`）或指定群组（`guilds=[…]`）限定可见范围，可聊天、叫起共享 Agent（全部组时）与只读角色/命名池；不可改配置，无宿主机文件或终端权限（仍可使用自己名下的轻量 Bash 连接）。Link 通配行 `<对面节点>/*` 默认落在此档。
 
 > **群组与权限分离**：共享文件夹组（`groups` / `guilds`）仅决定频道与侧栏可见范围，不再提供 `files only` 磁盘访问，也不再限制 `Admin` 启动远端 Agent 的工作目录。设置页新增「群组可视」（`GET /v1/internal/guilds/visibility`）统一管理各成员/自动化/Link 的可见组。
@@ -57,7 +57,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 - 凭据：谁存了新名字，谁就是它的 Master（网页、聊天里的“存凭据”、输入框的“存”、回答 `secret_set` 的人、批准 Bot TOKEN 入库的人；本机入口存的，Master 是本机 Master）。本机的任一登录本人（访客也是；不是 Bot、应用或 agent）都能存新名字。名单上的行可以看见和使用；Master、`admin` 行和本机入口还能替换值、改说明与范围、改名单和删除。凭据的 Master 同电脑的一样，只能由它本人转让给本机另一个登录（`PUT machines/secret:<名>/master`），转让后清空名单；Master 的登录删除后凭据没有 Master。Master 回合里的 `ir run` 同名单上的行（访客回合和 `always` 的确认照旧）。
 - Agent 种类：Master 是本机 Master，不能转让。每种首次启动时写入 `<本机>/* → 使用`，之后按名单。`使用` 拦本机新建会话和人唤醒这种 agent（@ 点名被拒，默认触发的不唤醒；agent 之间的唤醒不拦）；`Link` 只拦新建 Link、改 Link 新勾的种类和配对时回给的种类，已勾的照旧。`Link` 只能由 Master 授予或撤下；本机 `admin` 自己能用这种 agent 时可以增删单个登录的 `使用` 行；通配行只给 `使用`，只有 Master 能增删。
 - `ir run` 先查范围，再查回合代表的登录在不在名单上。不在名单上不直接拒绝，而是发出 `secret_use` 请求，只有该凭据的 Master 或 `admin` 行能批，且没有“本会话一直允许”。本机终端里的人照旧直接用。Bot TOKEN 的凭据名已被别人的凭据占用且批准人管不了它时，回 409 `name_taken`，不覆盖。
-- 在本机和出站 Link 名单中，只有本机 Master（或本机入口）可以授予、调整或移除 `Admin` 权限。普通 `Admin` 可管理 `User`、Bot、脚本与定时任务的权限并移除非管理员登录，不能修改自己，也不能修改或移除其他 `Admin` 或 `Master`。邀请新成员与配对初始名单（`users`）同样受此约束。
+- 在本机和出站 Link 名单中，本机 Master（含本机入口）与 `Member` 均可授予、调整或移除其他 `Member`、`Restricted`、Bot、脚本与定时任务的权限，并移除非 Master 登录；任何人均不能在网页修改自己，也不能修改或移除 Master。邀请新成员与配对初始名单（`users`）同样适用（`agent:<kind>` 名单的 `Link` 档位与通配行仍限 Master）。
 
 ## 拒绝
 
@@ -77,12 +77,12 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 
 ### 谁管
 
-- 给的一方 A 的本机机主或 `admin` 直接负责创建、删除、开关、选择给出的 Agent 和组，以及维护 `link:<ID>` 成员名单（非机主 `admin` 不可授予超出自身范围的权限）。
+- 给的一方 A 的本机机主或 `admin` 直接负责创建、删除、开关、选择给出的 Agent 和组，以及维护 `link:<ID>` 成员名单。
 - 收的一方 B 仅读取推送过来的只读授权摘要。B 的本机 `admin` 可查看摘要、管理同步更新或断开连接。
 
 ### 新配对
 
-1. A 的 `成员` 填 B 的地址发起创建（`name`、`as` 均可选，默认使用双方节点名），向 B 发 `POST internal/pair`，带 `v: 2` 和发起人的 `by`（`<A>/<登录>` 和名字）。发起方可在请求中附带可选初始名单 `users`（仅由发起方指定，不含确认方挑选）；配对完成后写入 A 侧 `link:<ID>` 名单，若确认登录未在 `users` 中：A 侧发起方为**机主**（或本机入口）时确认登录自动获 `成员`（`admin=1, bash=1, all=1`），为非机主 `成员` 时默认获 `受限`（`all=1`），防止绕过同级互不干涉。
+1. A 的 `Member` 填 B 的地址发起创建（`name`、`as` 均可选，默认使用双方节点名），向 B 发 `POST internal/pair`，带 `v: 2` 和发起人的 `by`（`<A>/<登录>` 和名字）。发起方可在请求中附带可选初始名单 `users`（仅由发起方指定，不含确认方挑选）；配对完成后写入 A 侧 `link:<ID>` 名单，若确认登录未在 `users` 中，自动获 `Member`（`admin=1, bash=1, all=1`）。
 2. B 返回配对码和确认地址 `<B>/_ir/link?code=…`（`confirm`），打开后跳转至 B 的 Iridium 确认弹窗。A 仅向发起账号展示确认链接；同时 B 管理员的「设置 › 请求」也会显示一条不含配对码的待批条目。
 3. 发起人在 B 登录确认。B 用 A 的节点 ID 建立应用（已有的沿用），并回传本节点名与确认登录。
 4. A 轮询 `GET internal/pair/{request}`，拿到 TOKEN、B 的节点 ID、B 的节点名和确认登录信息后直接开通，并立即将该确认登录写入 A 侧 `link:<ID>` 名单（`bash=1`）。

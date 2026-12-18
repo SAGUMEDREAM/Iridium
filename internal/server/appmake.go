@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/secrets"
@@ -137,27 +136,7 @@ func (s *Server) renewAppAs(c caller, id string) (gate.EndpointInfo, string, err
 
 // The caller holds accessMu for the role check and token change.
 func (s *Server) renewAppLocked(c caller, id string) (gate.EndpointInfo, string, error) {
-	if !s.mayChangePrivilegedApp(c, id) {
-		return gate.EndpointInfo{}, "", access.ErrManage
-	}
 	return s.gate().RenewToken(id)
-}
-
-func (s *Server) mayChangePrivilegedApp(c caller, app string) bool {
-	if s.isMasterCaller(c) {
-		return true
-	}
-	list, err := s.st.AccessList(store.Host)
-	if err != nil {
-		return false
-	}
-	prefix := s.self + "/" + app + "/"
-	for who, grant := range list.Users {
-		if (grant.Admin || grant.Bash) && strings.HasPrefix(who, prefix) {
-			return false
-		}
-	}
-	return true
 }
 
 // askForToken makes need nd of agent c, its TOKEN to be stored as the credential secret (none:

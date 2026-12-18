@@ -65,9 +65,12 @@ func TestScriptAndCronUnifiedAccessAndUpgrade(t *testing.T) {
 		t.Fatalf("cron not seeded as Admin: ok=%t %+v", ok, a)
 	}
 
-	// Non-Master Admin cannot edit an Admin script; Master can downgrade it to User.
-	if code := l.asLogin(l.s.webToken, admin, "PUT", grantPath(store.Host, scriptWho), api.MachineGrant{All: true}, nil); code != 403 {
-		t.Fatalf("admin downgrade admin script: %d, want 403", code)
+	// Member can edit an Admin script as well as Restricted scripts (#612).
+	if code := l.asLogin(l.s.webToken, admin, "PUT", grantPath(store.Host, scriptWho), api.MachineGrant{All: true}, nil); code != 200 {
+		t.Fatalf("admin downgrade admin script: %d, want 200", code)
+	}
+	if code := l.asLogin(l.s.webToken, admin, "PUT", grantPath(store.Host, scriptWho), api.MachineGrant{Admin: true}, nil); code != 200 {
+		t.Fatalf("admin promote script: %d, want 200", code)
 	}
 	if code := l.asLogin(l.s.webToken, master, "PUT", grantPath(store.Host, scriptWho), api.MachineGrant{Guilds: []int64{g.ID}}, nil); code != 200 {
 		t.Fatalf("master downgrade script: %d", code)
@@ -260,30 +263,28 @@ func TestPairingInitialUsersList(t *testing.T) {
 	peerKumo := peer.addGuest("kumo")
 	peerReader := peer.addGuest("reader")
 
-	// Non-Master Admin cannot specify Admin in initial Users; wildcard cannot be Admin.
-	if code := initSrv.asLogin(initSrv.s.webToken, admin, "POST", "/v1/internal/serverlinks", serverlink.NewLink{
-		Name: "Hub", URL: peer.base, As: "spoke",
-		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}},
-		Users:   []api.MachineMember{{Who: peerKumo, Admin: true}},
-	}, nil); code != 403 {
-		t.Fatalf("non-master initial Admin user: %d, want 403", code)
-	}
+	// Wildcard cannot be Admin.
 	initSrv.want(403, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{
 		Name: "Hub", URL: peer.base, As: "spoke",
 		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}},
 		Users:   []api.MachineMember{{Who: "*", Admin: true}},
 	}, nil)
 
-	// Master creates Link with initial Users (bare login ID + node-name prefix).
+	// Member (with agent:claude Link right) creates Link with initial Users including Admin (#612).
+	if err := initSrv.s.st.ChangeAccess(store.AgentMachine("claude"), initSrv.s.personID(admin), "", &store.Access{Admin: true, Bash: true}); err != nil {
+		t.Fatal(err)
+	}
 	var created serverlink.View
-	initSrv.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{
+	if code := initSrv.asLogin(initSrv.s.webToken, admin, "POST", "/v1/internal/serverlinks", serverlink.NewLink{
 		Name: "Hub", URL: peer.base, As: "spoke",
 		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}},
 		Users: []api.MachineMember{
 			{Who: peerKumo, Admin: true},
 			{Who: "Hub/" + peerReader, All: true},
 		},
-	}, &created)
+	}, &created); code != 200 {
+		t.Fatalf("member initial Admin user: %d, want 200", code)
+	}
 
 	// Approve on peer as peer's confirmer (NOT listed in Users -> also gets Admin).
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {

@@ -136,8 +136,8 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 	}
 
 	// 5. MemberCard.Access returns accurate tier & manage flag for both local and linked users.
-	//    Admin is merged with Bash (kumo #206, #208), so Admin reads and changes host settings,
-	//    while only Master manages other Admins (including on outgoing Links).
+	//    Admin is merged with Bash (kumo #206, #208), so any Member reads and changes host settings
+	//    and manages other Members (including on outgoing Links; #612), never Master.
 	providerMaster := provider.addPanel("master")
 	provider.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: provider.s.personID(providerMaster)}, nil)
 	providerAdmin := provider.addGuest("hostadmin")
@@ -189,13 +189,13 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 	if card.Access == nil || card.Access.Machine != linkMachine || !card.Access.Admin || !card.Access.Bash || !card.Access.Manage {
 		t.Fatalf("linked admin card access by master: %+v", card.Access)
 	}
-	// A non-Master host Admin cannot edit a linked Admin (only Master manages Admins), but can edit a linked User.
+	// A non-Master host Member can edit a linked Member as well as a linked Restricted user (#612).
 	card = api.MemberCard{}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/members/"+url.PathEscape(viewer.s.personID(viewerAdmin)), nil, &card); code != 200 {
 		t.Fatalf("host admin GET linked admin card: %d", code)
 	}
-	if card.Access == nil || !card.Access.Admin || card.Access.Manage {
-		t.Fatalf("non-master host admin must not manage linked admin: %+v", card.Access)
+	if card.Access == nil || !card.Access.Admin || !card.Access.Manage {
+		t.Fatalf("non-master host admin should manage linked admin: %+v", card.Access)
 	}
 	card = api.MemberCard{}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/members/"+url.PathEscape(viewer.s.personID(viewerUser)), nil, &card); code != 200 {

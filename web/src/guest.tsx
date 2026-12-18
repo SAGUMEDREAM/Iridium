@@ -148,7 +148,7 @@ export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean
 
 export function canEditAccess(me: Me | null | undefined, who: string, target: { master?: boolean; admin?: boolean; bash?: boolean }) {
   if (!me || who === me.id || target.master) return false;
-  return !!me.admin && (!(target.admin || target.bash) || isMaster(me));
+  return !!me.admin;
 }
 
 function accessTierOptions(
@@ -156,7 +156,7 @@ function accessTierOptions(
   current: AccessTier | undefined,
   { wildcard, groups }: { wildcard?: boolean; groups?: Shown[] },
 ): { value: AccessTier; label: string }[] {
-  const allowAdmin = !wildcard && isMaster(me);
+  const allowAdmin = !wildcard && (isMaster(me) || !!me?.admin);
   const allowUser = canUseAll(me);
   const options: { value: AccessTier; label: string }[] = [];
   if (allowAdmin) options.push({ value: "admin", label: t("access.admin") });

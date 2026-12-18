@@ -152,7 +152,7 @@ function InviteNeedCard({ c, at: here }: { c: Need; at: string }) {
         }
         extra={
           <div className="flex flex-col">
-            {isMaster(me) && <div className="flex min-h-8 items-center gap-2">
+            {(isMaster(me) || !!me?.admin) && <div className="flex min-h-8 items-center gap-2">
                 <span className="min-w-0 flex-1 text-sm">{t("access.bash")}</span>
                 <Switch label={t("access.bash")} on={bash} onChange={setBash} />
               </div>}

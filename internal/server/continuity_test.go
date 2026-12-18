@@ -195,14 +195,13 @@ func TestManagedAppRoles(t *testing.T) {
 			t.Fatalf("ordinary admin granting app role: status %d, want %d", code, want)
 		}
 	}
-	// Non-Master Admin can grant User, not Admin/Bash; Master (socket) grants Admin.
-	put(api.MachineGrant{Bash: true}, 403)
-	put(api.MachineGrant{Admin: true}, 403)
+	// Any Member can grant Restricted or Member on a managed app login.
 	put(api.MachineGrant{All: true}, 200)
 	if me := get(app.Token, "member", 200); !me.All || me.Admin || me.Bash || me.Master {
 		t.Fatal("approved login did not get its assigned User role")
 	}
-	l.want(200, "socket", "PUT", role, api.MachineGrant{Admin: true}, nil)
+	put(api.MachineGrant{Bash: true}, 200)
+	put(api.MachineGrant{Admin: true}, 200)
 	if me := get(app.Token, "member", 200); !me.Admin || !me.Bash || me.Master {
 		t.Fatal("approved login did not get its merged Admin role")
 	}
@@ -231,11 +230,15 @@ func TestManagedAppRoles(t *testing.T) {
 	}
 	l.want(200, "socket", "PUT", role, api.MachineGrant{Bash: true}, nil)
 	appCannotEditRoster()
-	put(api.MachineGrant{Admin: true}, 403)
-	if code := l.asLogin(l.s.webToken, admin, "POST", appPath+"/token", nil, nil); code != 403 {
-		t.Fatalf("ordinary admin could acquire app's privileged token: %d", code)
+	put(api.MachineGrant{Admin: true}, 200)
+	var renewed api.AppToken
+	if code := l.asLogin(l.s.webToken, admin, "POST", appPath+"/token", nil, &renewed); code != 200 || renewed.Token == "" {
+		t.Fatalf("member renewing privileged app token: %d (%+v), want 200", code, renewed)
 	}
-	l.want(200, "socket", "DELETE", appPath+"/logins/member", nil, nil)
+	app.Token = renewed.Token
+	if code := l.asLogin(l.s.webToken, admin, "DELETE", appPath+"/logins/member", nil, nil); code != 200 {
+		t.Fatalf("member deleting privileged app login: %d, want 200", code)
+	}
 	toggle(admin, appPath, true, 200)
 	if me := get(app.Token, "member", 200); me.Admin || me.Bash {
 		t.Fatal("re-created login inherited its removed role")

@@ -89,11 +89,12 @@ func TestAdminRemoval(t *testing.T) {
 		}
 	}
 	remove(admin, user, 200)
-	remove(admin, second, 403)
+	remove(admin, second, 200)
 	if err := l.s.st.Keep("master", l.s.personID(master)); err != nil {
 		t.Fatal(err)
 	}
-	remove(admin, second, 403)
+	third := l.addPanel("third")
+	remove(admin, third, 200)
 	remove(admin, master, 403)
 	if code := l.asLogin(l.s.webToken, admin, "POST", "/v1/internal/invites", api.NewInvite{Login: master}, nil); code != 403 {
 		t.Fatalf("issue for Master: %d", code)
@@ -115,9 +116,9 @@ func TestAdminRemoval(t *testing.T) {
 	if code := l.asLogin(l.s.webToken, bash, "DELETE", "/v1/internal/machines/host/access/"+url.PathEscape(l.s.personID(master)), nil, nil); code != 403 {
 		t.Fatalf("Admin[Bash] revokes the Master's grant: %d, want 403", code)
 	}
-	// Admin peers cannot remove each other; only Master can remove an Admin.
-	remove(bash, second, 403)
-	remove(master, second, 200)
+	// Member peers can remove each other; Master remains protected.
+	fourth := l.addPanel("fourth")
+	remove(bash, fourth, 200)
 	remove(master, bash, 200)
 }
 

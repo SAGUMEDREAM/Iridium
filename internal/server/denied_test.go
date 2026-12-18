@@ -25,10 +25,10 @@ func TestDeniedWords(t *testing.T) {
 		c            caller
 		lacks, gives string
 	}{
-		{access.NeedAdmin, here, caller{}, "Member on otae", "the Master of otae can give natsu Member in Settings › 成员"},
-		{access.NeedBash, here, caller{}, "Member on otae", "the Master of otae can give natsu Member in Settings › 成员"},
-		{access.NeedBash, link, caller{}, "Member on otae's Link for Kumo-2", "the Master of otae can give kumo Member in Settings › Link › Kumo-2"},
-		{access.NeedAdmin, pair, caller{}, "Member on otae's Link for Kumo-2", "the Master of otae can give kumo Member in Settings › Link › Kumo-2, or give natsu (the same person here) Member in Settings › 成员"},
+		{access.NeedAdmin, here, caller{}, "Member on otae", "a Member of otae can give natsu Member in Settings › 成员"},
+		{access.NeedBash, here, caller{}, "Member on otae", "a Member of otae can give natsu Member in Settings › 成员"},
+		{access.NeedBash, link, caller{}, "Member on otae's Link for Kumo-2", "a Member of otae can give kumo Member in Settings › Link › Kumo-2"},
+		{access.NeedAdmin, pair, caller{}, "Member on otae's Link for Kumo-2", "a Member of otae can give kumo Member in Settings › Link › Kumo-2, or give natsu (the same person here) Member in Settings › 成员"},
 		{access.NeedShared, link, caller{}, "the channel's folder group shared on otae's Link for Kumo-2", "the Master or a Member of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
 		{access.NeedBash, back, caller{}, "Member on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
 		{access.NeedPerson, here, agent, "a person, in person, not an agent's ir", "ask natsu to do it in person"},

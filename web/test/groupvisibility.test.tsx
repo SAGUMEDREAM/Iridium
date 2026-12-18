@@ -99,7 +99,7 @@ test("PeerActors is strictly read-only while LocalScriptsBlock exposes AccessPop
   expect(peerEl.textContent).toContain("nightly");
   expect(peerEl.querySelectorAll("button")).toHaveLength(0);
 
-  // Non-Master Admin can edit a non-admin local script, not an admin local script.
+  // Non-Master Member can edit both non-admin and admin local scripts/crons (#612).
   queryClient.setQueryData(["me"], ADMIN);
   queryClient.setQueryData(actorsQ().queryKey, {
     ...list,
@@ -109,5 +109,5 @@ test("PeerActors is strictly read-only while LocalScriptsBlock exposes AccessPop
   const localEl = await draw(<LocalScriptsBlock />);
   const buttons = [...localEl.querySelectorAll("button")];
   expect(buttons.some((b) => b.textContent?.includes(t("access.user")))).toBe(true);
-  expect(buttons.some((b) => b.textContent?.includes(t("access.admin")))).toBe(false);
+  expect(buttons.some((b) => b.textContent?.includes(t("access.admin")))).toBe(true);
 });

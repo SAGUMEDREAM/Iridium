@@ -130,7 +130,6 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 				return
 			}
 			back.receive = false
-			back.byMaster = s.isMasterCaller(c)
 			back.all, back.groups, back.offered = l.All, l.Groups, scope.Offered
 			for _, o := range l.Offered {
 				logins = append(logins, api.PairLogin{ID: o.Login, Name: o.Login})
@@ -158,7 +157,7 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 	finish("allowed")
 }
 
-func (s *Server) allowReturn(n api.Need, a api.NeedAnswer, master bool) error {
+func (s *Server) allowReturn(n api.Need, a api.NeedAnswer) error {
 	scope, ok, err := s.backOffer(n, a)
 	if err != nil {
 		return err
@@ -170,10 +169,7 @@ func (s *Server) allowReturn(n api.Need, a api.NeedAnswer, master bool) error {
 		return err
 	}
 	if n.ReturnWho != "" {
-		grant := store.Access{All: true}
-		if master {
-			grant = store.Access{Admin: true, Bash: true, All: true}
-		}
+		grant := store.Access{Admin: true, Bash: true, All: true}
 		if err := s.st.ChangeAccess("link:"+n.ReturnLink, n.ReturnWho, "", &grant); err != nil {
 			return err
 		}

@@ -558,7 +558,7 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 }
 
 // Managing an existing login can also give its holder's rights to another
-// device. None may for the Master; for another admin, only Admin[Bash].
+// device. None may for the Master.
 func (s *Server) managesLogin(c caller, login string) bool {
 	if !s.panel(c) {
 		return false
@@ -568,7 +568,7 @@ func (s *Server) managesLogin(c caller, login string) bool {
 		return false
 	}
 	who := s.personID(login)
-	return who != m.Master && (!m.Users[who].Admin || s.isMasterCaller(c))
+	return who != m.Master
 }
 
 // removeRef removes the app or login of this node ref (gate.Find's), or else the pending invite
@@ -590,13 +590,6 @@ func (s *Server) removeRef(c caller, ref string) error {
 		}
 		if err := s.web().MayRemove(info.ID); err != nil {
 			return err
-		}
-	}
-	if s.appMayManageLogins(info) {
-		s.accessMu.Lock()
-		defer s.accessMu.Unlock()
-		if !s.mayChangePrivilegedApp(c, info.ID) {
-			return access.ErrManage
 		}
 	}
 	return s.gate().Revoke(info.ID)
@@ -628,15 +621,6 @@ func (s *Server) dropLogin(w http.ResponseWriter, r *http.Request, appRef, login
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
 	who := s.loginID(info.ID, login)
-	list, err := s.st.AccessList(store.Host)
-	if err != nil {
-		s.error(w, r, err)
-		return
-	}
-	if (list.Users[who].Admin || list.Users[who].Bash) && !s.isMasterCaller(callerOf(r)) {
-		s.forbid(w, r, errManageApps)
-		return
-	}
 	gone, err := s.st.DeleteLogin(info.ID, login)
 	if err != nil {
 		s.error(w, r, err)
@@ -916,7 +900,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	case cf.Kind == api.NeedSecretUse:
 		s.allowSecretUse(cf, a.ForSession)
 	case cf.Kind == api.NeedAppJoin && cf.ReturnLink != "":
-		err = s.allowReturn(cf, a, s.isMasterCaller(c))
+		err = s.allowReturn(cf, a)
 	case cf.Kind == api.NeedAppJoin:
 		// The TOKEN goes to the asker alone, by its request; the person never sees it.
 		var tok *api.Token

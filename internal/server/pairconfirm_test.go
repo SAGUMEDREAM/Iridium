@@ -114,8 +114,8 @@ func TestPrivateLinkPair(t *testing.T) {
 				if ok {
 					fwd, err := a.s.st.AccessList("link:" + made.ID)
 					got := fwd.Users[b.s.personID(receiver)]
-					if err != nil || len(fwd.Users) != 1 || !got.All || got.Admin || got.Bash {
-						t.Fatalf("non-Master initiator should grant confirmer Restricted only: %+v err=%v", fwd, err)
+					if err != nil || len(fwd.Users) != 1 || !got.All || !got.Admin || !got.Bash {
+						t.Fatalf("confirmer should receive Member: %+v err=%v", fwd, err)
 					}
 					a.want(400, "socket", "PUT", "/v1/internal/machines/link:"+made.ID+"/master", api.SetMaster{Who: b.s.personID(receiver)}, nil)
 					pending := tc.back && (!tc.admin || tc.later)
@@ -153,9 +153,8 @@ func TestPrivateLinkPair(t *testing.T) {
 						}
 						ret, err := b.s.st.AccessList("link:" + l.ID)
 						rg := ret.Users[a.s.personID(source)]
-						wantAdmin := pending // Deferred requests are approved over the host socket.
-						if err != nil || !rg.All || rg.Admin != wantAdmin || rg.Bash != wantAdmin {
-							t.Fatalf("return Link grant = %+v (wantAdmin=%v) err=%v", ret, wantAdmin, err)
+						if err != nil || !rg.All || !rg.Admin || !rg.Bash {
+							t.Fatalf("return Link grant = %+v, want Member err=%v", ret, err)
 						}
 					}
 					break
