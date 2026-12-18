@@ -604,6 +604,7 @@ export const en: Dict = {
   "channel.compact": "Compact",
   "channel.stop": "Stop",
   "channel.recv": "Wakes on",
+  "channel.wakeSelf": "Wake when I speak",
   "channel.approve": "Approvals",
   "channel.approveDefault": "Default",
   "channel.approveOrigin": "Turn caller",
