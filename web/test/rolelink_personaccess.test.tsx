@@ -141,7 +141,9 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover without
   await act(async () => localAdminItem.click());
   expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, bash: true, all: true });
 
-  // The Otae Link's block, stacked under this Iridium's: grant a peer login following 全体成员.
+  // Switch to the Otae Link's member page under 成员与 Bot: grant a peer login following 全体成员.
+  const otaeNav = el.querySelector<HTMLElement>('[data-flip="settings:m:lk1"]')!;
+  await act(async () => otaeNav.click());
   expect(el.textContent).toContain(t("link.peerEveryone", { node: "Otae" }));
   expect(el.textContent).toContain("otae");
   expect(el.textContent).toContain("rin");
@@ -154,7 +156,8 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover without
   await act(async () => adminItem.click());
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, bash: true, all: true });
 
-  // Open sora's LoginDetail, where ownership is also outside the tier menu.
+  // Switch back to 本机 and open sora's LoginDetail, where ownership is also outside the tier menu.
+  await act(async () => el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!.click());
   const soraRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("sora"))!;
   await act(async () => soraRow.click());
 
@@ -225,8 +228,9 @@ for (const pointerType of ["mouse", "touch"] as const) {
     await assertToggle(soraTierBtn);
     expect(el.textContent).toContain(t("access.owner"));
 
-    // 2. LinkRoster (the Link's block, stacked): a peer login following 全体成员, one given a tier,
+    // 2. LinkRoster on the Otae child page under 成员与 Bot: a peer login following 全体成员, one given a tier,
     // and the wildcard row: the same tier key on each.
+    await act(async () => el.querySelector<HTMLElement>('[data-flip="settings:m:lk1"]')!.click());
     await assertToggle(keyOf(el, "rin", t("link.inheritsRule", { tier: t("access.user") })));
     await assertToggle(keyOf(el, "otae", t("access.admin")));
     await assertToggle(keyOf(el, t("link.peerEveryone", { node: "Otae" })));
@@ -239,10 +243,11 @@ for (const pointerType of ["mouse", "touch"] as const) {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(loginInput, "alice");
       loginInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const manualGrantBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("link.grantMember")))!;
+    const manualGrantBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("link.grantMember"))!;
     await assertToggle(manualGrantBtn);
 
-    // 3. LoginDetail LoginAccess Field toggles cleanly.
+    // 3. Switch back to 本机 and verify LoginDetail LoginAccess Field toggles cleanly.
+    await act(async () => el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!.click());
     const soraRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("sora"))!;
     await act(async () => soraRow.click());
     const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes(t("access.user")))!;
