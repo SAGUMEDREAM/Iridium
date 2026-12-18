@@ -1,6 +1,6 @@
 // Settings v3 (S2): phone full-width overview -> drill-down detail, non-truncating Field labels,
 // compact Head identity banner, merged single-page Link with direct link:<ID> roster, simplified
-// New Link form, and 0.3.0 terminology (机主, 接入电脑, 双向连接, 全部群组; zero Master / 私人电脑).
+// New Link form, and 0.3.0 terminology (Master, 接入电脑, 双向连接, 全部群组; zero 私人电脑).
 import { Dialog } from "@base-ui/react/dialog";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";

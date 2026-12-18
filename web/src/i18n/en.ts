@@ -1609,7 +1609,7 @@ export const en: Dict = {
   "link.as": "Name there",
   "link.add": "New Link",
   "link.whoUses": "Who can use",
-  "link.peerEveryoneLine": "Members without their own tier",
+  "link.peerEveryoneLine": "Default for everyone else",
   "pkg.busy": "Running or awaiting approval {n}",
   "pkg.desktop": "Desktop is managed separately. Actions apply only to the CLI.",
   "pkg.uninstallKeep": "Confirm uninstall (keeps old versions and sessions)",

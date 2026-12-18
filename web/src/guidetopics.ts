@@ -88,7 +88,7 @@ const zh: GuideContent = {
               title: "第二步：生成签发链接发给朋友",
               tag: "ir invite",
               detail:
-                "在「设置 › 成员 › 邀请」或终端运行 ir invite 创建邀请链接。你可以按需把对方设为访问全部或指定群组的受限身份，或授予成员身份，互不打扰。",
+                "在「设置 › 成员 › 邀请」或终端运行 ir invite 创建邀请链接。你可以按需把对方设为访问全部或指定群组的 Restricted，或授予 Member，互不打扰。",
             },
           ],
         },
@@ -429,7 +429,7 @@ const zh: GuideContent = {
       title: "成员与权限",
       tag: "三级权限与统一名单",
       summary: "本机与 Link 采用三级授权，群组仅管可见范围，轻量 Bash 连接与凭据按使用和管理两级授权。",
-      highlights: ["机主 / 成员 / 受限", "群组可视独立管理", "统一名单"],
+      highlights: ["Master / Member / Restricted", "群组可视独立管理", "统一名单"],
       lead: "在本机、Link、轻量 Bash 连接或凭据的名单中选择成员，按需授予权限。",
       actions: [{ target: "members", label: "前往「设置 › 成员」" }],
       sections: [
@@ -437,16 +437,16 @@ const zh: GuideContent = {
           title: "本机与 Link 的三种身份",
           points: [
             {
-              title: "机主（仅本机）",
-              tag: "Master",
+              title: "Master",
+              tag: "仅本机",
               detail: "本机最高权限，拥有完整成员能力，可在「设置 › 群组可视」将群组设为仅自己可见，不会被其他成员修改或移除；仅可在本机终端运行 ir master 变更。",
             },
             {
-              title: "成员",
-              detail: "全量管理与机器权限：宿主机文件与终端、凭据、公网配置、服务更新、Harness 安装、存储维护、出站 Link、全部未隐藏群组，以及管理受限账号、Bot 与脚本权限（不可修改或授予其他成员；非机主发起出站 Link 时，对端确认方默认受限）。",
+              title: "Member",
+              detail: "全量管理与机器权限：宿主机文件与终端、凭据、公网配置、服务更新、Harness 安装、存储维护、出站 Link、全部未隐藏群组，以及管理 Restricted 账号、Bot 与脚本权限（不可修改或授予其他成员；非 Master 发起出站 Link 时，对端确认方默认 Restricted）。",
             },
             {
-              title: "受限",
+              title: "Restricted",
               detail: "可进入已分配群组（全部或指定）及其中频道、调用共享 Agent、只读角色卡和命名池；不能改节点配置，也不可访问宿主机文件或终端（仍可使用自己名下的轻量 Bash 连接）。群组仅管可见，不开放绑定目录。",
             },
           ],
@@ -559,7 +559,7 @@ const zh: GuideContent = {
             },
             {
               title: "第三方接口联调与按名单共享",
-              detail: "托管测试环境 API Key，并限定仅在指定群组生效、配置允许使用的成员名单；名单外调用会自动弹审批卡给凭据机主或名单管理员确认。",
+              detail: "托管测试环境 API Key，并限定仅在指定群组生效、配置允许使用的成员名单；名单外调用会自动弹审批卡给凭据的 Master 或名单管理员确认。",
             },
           ],
         },

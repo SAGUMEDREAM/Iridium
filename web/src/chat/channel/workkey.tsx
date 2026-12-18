@@ -291,7 +291,6 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
                     (() => {
                       const h = uniqueHolders[0]!;
                       if (h.role === "restricted") return <span className="flex-1 rounded-full bg-ink-4/45" />;
-                      if (isSelfHolder(h.who, me, binds)) return <span className="flex-1 rounded-full bg-ink-3/55" />;
                       return <span className="flex-1 rounded-full" style={{ backgroundColor: hues.get(h.who), opacity: 0.72 }} />;
                     })()
                   ) : (

@@ -2,13 +2,13 @@
 
 ## 词
 
-- **机器**按接入记录区分，本机、单向 Link、个人电脑（Computer）和凭据共用一套名单（kumo，2026-12-15）。本机有唯一的 Master（界面称“机主”）和名单；每条单向 Link 不设 Master，由提供方管理员直接维护名单；每台 Computer 的 Master 是配对它的登录，每个凭据的 Master 是第一个存它的登录，二者都按名单共享。
+- **机器**按接入记录区分，本机、单向 Link、个人电脑（Computer）和凭据共用一套名单（kumo，2026-12-15）。本机有唯一的 Master和名单；每条单向 Link 不设 Master，由提供方管理员直接维护名单；每台 Computer 的 Master 是配对它的登录，每个凭据的 Master 是第一个存它的登录，二者都按名单共享。
 - **单向 Link** 由 A 把本机的部分能力给 B。记录和名单保存在 A，由 A 判权。拨号方向取决于哪一方有公网地址。
 - **轻量 Bash 连接（Lite Bash）**是原生轻量连接脚本（Linux/macOS 由服务端下发 `/connect.sh` + `/connect.py`，Windows 下发 `/connect.ps1`；连接时自动停止同机遗留的 `iridium computer` 进程/服务）。不运行 Agent，给 Master 和名单上的登录提供交互式终端（PTY/ConPTY）、shell 和文件访问。
 - **凭据**（`secret:<NAME>`）的名单决定谁能看见和使用它。
 - **Agent 种类**（`agent:<kind>`，claude/codex/pi/dsh/agy）的名单决定谁能在本机新建这种 agent（`使用`），谁能经 Link 把它提供给别的 Iridium（`Link`）（kumo #335、#338）。
-- **Master** 是本机最高权限（界面称“机主”），权限同 `Admin`；唯一区别是其他管理员不能移除、降级或修改它，且只有 Master 可把群组设为仅自己可见（`masterOnly`）。单向 Link 不设独立 Master，其 `Admin` 行由提供方本机 Master（或本机入口）管理，同级 `Admin` 互不干涉。
-- **权限**分三种身份（本机与单向 Link 齐平，原 `Admin[Bash]` 已并入 `Admin`；迁移 104 将旧无 Bash 的 `admin=1` 行自动升为 `admin=1, bash=1, all_groups=1`；界面与拒绝文案统一称 **机主 / 成员 / 受限**，英文 `Master / Member / Restricted`，被动展示隐藏「成员」标签；单向 Link 受限于 `on`/`offered`/`groups` 与三节点路由规则）：
+- **Master** 是本机最高权限，权限同 `Admin`；唯一区别是其他管理员不能移除、降级或修改它，且只有 Master 可把群组设为仅自己可见（`masterOnly`）。单向 Link 不设独立 Master，其 `Admin` 行由提供方本机 Master（或本机入口）管理，同级 `Admin` 互不干涉。
+- **权限**分三种身份（本机与单向 Link 齐平，原 `Admin[Bash]` 已并入 `Admin`；迁移 104 将旧无 Bash 的 `admin=1` 行自动升为 `admin=1, bash=1, all_groups=1`；界面统一用英文 **Master / Member / Restricted**，中文界面也不译（kumo #530），被动展示隐藏 Member 标签；单向 Link 受限于 `on`/`offered`/`groups` 与三节点路由规则）：
   - `机主` / `Master`（仅本机）：最高权限，拥有完整成员能力，不能被其他成员移除、降级或修改，可切换群组 `masterOnly`（仅自己可见），负责授予或修改本机与出站 Link 上的 `成员` 行（及删改含成员登录的 Bot 应用令牌）。
   - `成员` / `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部未隐藏群组与共享 Agent，以及管理 `受限`、Bot、脚本与定时任务权限（不可授予、修改或移除其他 `成员` 或 `机主`；非机主发起或批准出站/回程 Link 时，对端确认方默认仅获 `受限`）。
   - `受限` / `Restricted`（`admin=0, bash=0`，原 `User` / `User[Guild]`）：按全部未隐藏群组（`all=1`）或指定群组（`guilds=[…]`）限定可见范围，可聊天、叫起共享 Agent（全部组时）与只读角色/命名池；不可改配置，无宿主机文件或终端权限（仍可使用自己名下的轻量 Bash 连接）。Link 通配行 `<对面节点>/*` 默认落在此档。
