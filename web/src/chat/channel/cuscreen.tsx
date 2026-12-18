@@ -12,7 +12,7 @@ import { t, useLang } from "../../i18n";
 import { isFar } from "../../node";
 import { useCarried } from "../../store";
 import { cn, PHONE, Tip, useMedia } from "../../ui";
-import { CUFrameDecoder, formatBytesCompact, paintCUPacket, setCUScreenMode, useCUScreenMode } from "./custream";
+import { CUFrameDecoder, formatBytesCompact, isCUScreenShown, paintCUPacket, setCUScreenMode, useCUScreenAuto, useCUScreenMode } from "./custream";
 
 type StreamStatus = "connecting" | "live" | "idle" | "paused" | "error";
 
@@ -214,9 +214,10 @@ export function CUScreenKey({ id }: { id: string }) {
   const full = useHostAccess();
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
+  const autoOn = useCUScreenAuto();
   if (!full || isFar(id)) return null;
 
-  const shown = mode === "open" || (mode === "auto" && !!live?.active);
+  const shown = isCUScreenShown(mode, autoOn, !!live?.active);
   const active = !!live?.active;
 
   return (
@@ -251,6 +252,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const phone = useMedia(PHONE);
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
+  const autoOn = useCUScreenAuto();
 
   const [expanded, setExpanded] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -260,7 +262,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const miniCanvas = useRef<HTMLCanvasElement>(null);
   const largeCanvas = useRef<HTMLCanvasElement>(null);
 
-  const visible = full && !isFar(id) && (mode === "open" || (mode === "auto" && !!live?.active));
+  const visible = full && !isFar(id) && isCUScreenShown(mode, autoOn, !!live?.active);
 
   // Fetch available hosts once when the screen is opened so the enlarged view can switch hosts.
   useEffect(() => {

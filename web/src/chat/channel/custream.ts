@@ -2,6 +2,7 @@
 // Wire packet: [4-byte big-endian headerLen][UTF-8 JSON CUStreamHeader][raw JPEG patch bytes...].
 import { useSyncExternalStore } from "react";
 import type { CUStreamHeader } from "../../api/types.gen";
+import { keep, kept } from "../../ui";
 
 export interface CUPacket {
   header: CUStreamHeader;
@@ -121,18 +122,87 @@ export async function paintCUPacket(canvas: HTMLCanvasElement, pkt: CUPacket): P
 /** Per-channel visibility state shared between TopRight's toggle key and ChannelPage's mini-screen. */
 export type CUScreenMode = "auto" | "open" | "hidden";
 
-const modes = new Map<string, CUScreenMode>();
+const AUTO_KEY = "cu-screen-auto";
+const HIDDEN_KEY = "cu-screen-hidden";
+const MAX_HIDDEN_CHANNELS = 200;
+
+const openChannels = new Set<string>();
+let hiddenCache: string[] | null = null;
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
 
+function readHidden(): string[] {
+  if (hiddenCache !== null) return hiddenCache;
+  const raw = kept(HIDDEN_KEY);
+  if (!raw) {
+    hiddenCache = [];
+    return hiddenCache;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    hiddenCache = Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+  } catch {
+    hiddenCache = [];
+  }
+  return hiddenCache;
+}
+
+function writeHidden(list: string[]) {
+  const next = list.length > MAX_HIDDEN_CHANNELS ? list.slice(-MAX_HIDDEN_CHANNELS) : list;
+  hiddenCache = next;
+  keep(HIDDEN_KEY, next.length > 0 ? JSON.stringify(next) : null);
+}
+
+/** Resets in-memory caches (for tests simulating a page reload). */
+export function resetCUScreenMemoryForTest() {
+  openChannels.clear();
+  hiddenCache = null;
+}
+
+/** Whether the ICU mini-screen opens automatically when a channel uses ICU (default: on). */
+export const cuScreenAutoOn = () => kept(AUTO_KEY) !== "0";
+
+/** Persists the "Auto-show ICU mini screen" preference on this device. */
+export function setCUScreenAuto(on: boolean) {
+  keep(AUTO_KEY, on ? null : "0");
+  notify();
+}
+
+export const useCUScreenAuto = () =>
+  useSyncExternalStore(
+    (f) => (subs.add(f), () => void subs.delete(f)),
+    cuScreenAutoOn,
+    () => true,
+  );
+
 export function setCUScreenMode(channel: string, mode: CUScreenMode) {
-  if (modes.get(channel) === mode) return;
-  modes.set(channel, mode);
+  const hidden = readHidden();
+  const isHidden = hidden.includes(channel);
+  const isOpen = openChannels.has(channel);
+  if (mode === "hidden") {
+    if (isHidden && !isOpen) return;
+    openChannels.delete(channel);
+    if (!isHidden) writeHidden([...hidden, channel]);
+    notify();
+    return;
+  }
+  if (mode === "open") {
+    if (isOpen && !isHidden) return;
+    openChannels.add(channel);
+    if (isHidden) writeHidden(hidden.filter((c) => c !== channel));
+    notify();
+    return;
+  }
+  if (!isOpen && !isHidden) return;
+  openChannels.delete(channel);
+  if (isHidden) writeHidden(hidden.filter((c) => c !== channel));
   notify();
 }
 
 export function getCUScreenMode(channel: string): CUScreenMode {
-  return modes.get(channel) ?? "auto";
+  if (openChannels.has(channel)) return "open";
+  if (readHidden().includes(channel)) return "hidden";
+  return "auto";
 }
 
 export function useCUScreenMode(channel: string): CUScreenMode {
@@ -141,6 +211,11 @@ export function useCUScreenMode(channel: string): CUScreenMode {
     () => getCUScreenMode(channel),
     () => "auto",
   );
+}
+
+/** Resolves whether the mini-screen should currently be shown for a channel. */
+export function isCUScreenShown(mode: CUScreenMode, autoOn: boolean, liveActive: boolean): boolean {
+  return mode === "open" || (mode === "auto" && autoOn && liveActive);
 }
 
 export function formatBytesCompact(n: number): string {

@@ -23,6 +23,7 @@ export const en: Dict = {
   "cu.pause": "Pause",
   "cu.resume": "Resume",
   "cu.desktop": "Desktop",
+  "cu.autoShow": "Auto-show ICU mini screen",
   "space.both": "Iridium and native history",
   "space.reviewRepair": "Review sessions to archive",
   "space.title": "Storage and maintenance",

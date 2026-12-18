@@ -1,6 +1,14 @@
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import type { CUStreamHeader } from "../src/api/types.gen";
-import { CUFrameDecoder } from "../src/chat/channel/custream";
+import {
+  CUFrameDecoder,
+  cuScreenAutoOn,
+  getCUScreenMode,
+  isCUScreenShown,
+  resetCUScreenMemoryForTest,
+  setCUScreenAuto,
+  setCUScreenMode,
+} from "../src/chat/channel/custream";
 
 function pack(header: CUStreamHeader, payloads: Uint8Array[]): Uint8Array {
   const meta = new TextEncoder().encode(JSON.stringify(header));
@@ -61,5 +69,43 @@ describe("CUFrameDecoder", () => {
     expect(got[2]!.slices).toHaveLength(2);
     expect(Array.from(got[2]!.slices[0]!)).toEqual(Array.from(p2a));
     expect(Array.from(got[2]!.slices[1]!)).toEqual(Array.from(p2b));
+  });
+});
+
+describe("CU mini-screen preferences", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetCUScreenMemoryForTest();
+  });
+
+  test("auto-show defaults on and persists across reloads", () => {
+    expect(cuScreenAutoOn()).toBe(true);
+    expect(isCUScreenShown(getCUScreenMode("ch-1"), cuScreenAutoOn(), true)).toBe(true);
+
+    setCUScreenAuto(false);
+    resetCUScreenMemoryForTest();
+    expect(cuScreenAutoOn()).toBe(false);
+    expect(isCUScreenShown(getCUScreenMode("ch-1"), cuScreenAutoOn(), true)).toBe(false);
+    // Manual open still works when auto-show is off.
+    setCUScreenMode("ch-1", "open");
+    expect(isCUScreenShown(getCUScreenMode("ch-1"), cuScreenAutoOn(), true)).toBe(true);
+  });
+
+  test("manually hiding a channel persists across reloads until reopened", () => {
+    setCUScreenMode("ch-a", "hidden");
+    expect(getCUScreenMode("ch-a")).toBe("hidden");
+    expect(isCUScreenShown(getCUScreenMode("ch-a"), cuScreenAutoOn(), true)).toBe(false);
+    // Another channel is unaffected.
+    expect(getCUScreenMode("ch-b")).toBe("auto");
+
+    // Simulate reload.
+    resetCUScreenMemoryForTest();
+    expect(getCUScreenMode("ch-a")).toBe("hidden");
+    expect(isCUScreenShown(getCUScreenMode("ch-a"), cuScreenAutoOn(), true)).toBe(false);
+
+    // Reopening clears the persisted hidden entry.
+    setCUScreenMode("ch-a", "open");
+    resetCUScreenMemoryForTest();
+    expect(getCUScreenMode("ch-a")).toBe("auto");
   });
 });

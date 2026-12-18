@@ -47,7 +47,7 @@ import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { useAgentAbout, useOffers } from "./offers";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { adminBash, canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useHostAccess, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -92,6 +92,7 @@ import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
 import { FlavorSettings } from "./flavor-settings";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
+import { setCUScreenAuto, useCUScreenAuto } from "./chat/channel/custream";
 import { sidebarMode, type SidebarMode } from "./sidebarmode";
 import { oldText } from "./nodebadge";
 import { waveTint } from "./wavehue";
@@ -1117,6 +1118,8 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   const railTint = useRailTint();
   const lang = useLang();
   const quick = useQuickQuote();
+  const full = useHostAccess();
+  const cuAuto = useCUScreenAuto();
   return (
     <div className="flex flex-col">
       <Head name={t("settings.looks")} />
@@ -1160,6 +1163,11 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         <Field label={t("me.quickQuote")}>
           <Switch on={quick} onChange={setQuickQuote} label={t("me.quickQuote")} />
         </Field>
+        {full && (
+          <Field label={t("cu.autoShow")}>
+            <Switch on={cuAuto} onChange={setCUScreenAuto} label={t("cu.autoShow")} />
+          </Field>
+        )}
       </Block>
     </div>
   );

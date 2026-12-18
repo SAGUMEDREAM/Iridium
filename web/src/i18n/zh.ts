@@ -23,6 +23,7 @@ export const zh = {
   "cu.pause": "暂停",
   "cu.resume": "恢复",
   "cu.desktop": "桌面",
+  "cu.autoShow": "自动显示 ICU 小屏",
   "space.both": "Iridium 和原生记录",
   "space.reviewRepair": "查看待归档会话",
   "space.title": "存储与维护",
