@@ -304,9 +304,20 @@ func adjacent(a, b image.Rectangle) bool {
 func area(r image.Rectangle) int { return r.Dx() * r.Dy() }
 
 func duplicate(boxes []image.Rectangle, r image.Rectangle) bool {
+	ar := area(r)
+	rmid := r.Min.Y + r.Dy()/2
 	for _, b := range boxes {
 		overlap := area(b.Intersect(r))
-		if overlap*5 >= min(area(r), area(b))*4 {
+		if overlap == 0 {
+			continue
+		}
+		ab := area(b)
+		small, large := min(ar, ab), max(ar, ab)
+		if overlap*5 >= small*4 {
+			return true
+		}
+		// Suppress double-stacked badges on the same compact sidebar/list line.
+		if max(r.Dy(), b.Dy()) <= 28 && abs(rmid-(b.Min.Y+b.Dy()/2)) <= 5 && large <= small*5 && overlap*4 >= small*3 {
 			return true
 		}
 	}

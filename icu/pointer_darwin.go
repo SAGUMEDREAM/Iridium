@@ -109,7 +109,8 @@ func RunPointer() {
 	panel.Send(sel("setIgnoresMouseEvents:"), true)
 	panel.Send(sel("setHidesOnDeactivate:"), false)
 	panel.Send(sel("setHasShadow:"), true)
-	panel.Send(sel("setLevel:"), int64(1000)) // NSScreenSaverWindowLevel: above menus and full-screen apps.
+	panel.Send(sel("setSharingType:"), uint64(0)) // NSWindowSharingNone: visible on screen, excluded from captures/ROI diffs.
+	panel.Send(sel("setLevel:"), int64(1000))     // NSScreenSaverWindowLevel: above menus and full-screen apps.
 	// All spaces, stationary, out of window cycling, beside full-screen apps.
 	panel.Send(sel("setCollectionBehavior:"), uint64(1|16|64|256))
 	raw, err := renderPointerPNG()

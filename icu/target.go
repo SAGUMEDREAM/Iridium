@@ -282,14 +282,26 @@ func activeSpace(st *FrameState) (scaleX, scaleY, originX, originY float64) {
 		ph := max(1, st.Window.PixelH)
 		sx := float64(pw) / st.Window.LogicalW
 		sy := float64(ph) / st.Window.LogicalH
-		// When a macOS context menu or popover overflows past the window bounds, screencapture -l
-		// expands one axis of the captured bitmap while LogicalW/LogicalH stays constant. Using the
-		// uniform Retina scale (min of the two axes) preserves exact screen coordinates.
+		ox, oy := st.Window.OriginX, st.Window.OriginY
+		// When a macOS context menu or fullscreen unified toolbar expands one axis of the
+		// captured bitmap while kCGWindowBounds LogicalW/LogicalH stays at the content rect,
+		// using the uniform Retina scale (min of the two axes) preserves exact 1:1 point scale.
 		if sx > 0 && sy > 0 && math.Abs(sx-sy)/maxFloat(sx, sy) > 0.03 {
 			u := math.Min(sx, sy)
 			sx, sy = u, u
+			// In macOS fullscreen with a detached NSToolbarFullScreenWindow (e.g. djay Pro),
+			// kCGWindowBounds reports the content rect flush with the display bottom (Y=90, H=1022
+			// on a 1112pt screen) while CaptureWindow includes the 52pt toolbar above it (Y=38..90).
+			capH := float64(ph) / u
+			extraH := capH - st.Window.LogicalH
+			if extraH > 2 && st.Display.LogicalW > 0 && st.Display.LogicalH > 0 &&
+				math.Abs(st.Window.LogicalW-st.Display.LogicalW) <= 4 &&
+				math.Abs((oy+st.Window.LogicalH)-(st.Display.OriginY+st.Display.LogicalH)) <= 4 &&
+				oy-extraH >= st.Display.OriginY-2 {
+				oy -= extraH
+			}
 		}
-		return sx, sy, st.Window.OriginX, st.Window.OriginY
+		return sx, sy, ox, oy
 	}
 	return float64(max(1, st.Display.PixelW)) / maxFloat(1, st.Display.LogicalW),
 		float64(max(1, st.Display.PixelH)) / maxFloat(1, st.Display.LogicalH),
@@ -311,6 +323,36 @@ func fromPixelPoint(st *FrameState, px Point) ResolvedTarget {
 		PixelPt: px,
 		Screen:  FloatPoint{X: math.Round(screenX*10) / 10, Y: math.Round(screenY*10) / 10},
 	}
+}
+
+// WindowCaptureBounds returns the logical screen origin and dimensions represented by a
+// captured window bitmap of (pixelW x pixelH), accounting for macOS fullscreen unified
+// toolbars captured above kCGWindowBounds.OriginY.
+func WindowCaptureBounds(w Window, disp Display, pixelW, pixelH int) (originX, originY, logicalW, logicalH float64) {
+	if w.LogicalW <= 0 || w.LogicalH <= 0 {
+		return w.OriginX, w.OriginY, w.LogicalW, w.LogicalH
+	}
+	if pixelW <= 0 || pixelH <= 0 {
+		return w.OriginX, w.OriginY, w.LogicalW, w.LogicalH
+	}
+	st := &FrameState{
+		Display: disp,
+		Window: &Window{
+			OriginX: w.OriginX, OriginY: w.OriginY,
+			LogicalW: w.LogicalW, LogicalH: w.LogicalH,
+			PixelW: pixelW, PixelH: pixelH,
+		},
+	}
+	sx, sy, ox, oy := activeSpace(st)
+	if sx <= 0 || sy <= 0 {
+		return w.OriginX, w.OriginY, w.LogicalW, w.LogicalH
+	}
+	return ox, oy, float64(pixelW) / sx, float64(pixelH) / sy
+}
+
+// TopWindowAt returns the topmost window in wins (assumed sorted front-to-back) containing pt.
+func TopWindowAt(wins []Window, pt FloatPoint) *Window {
+	return topWindowAt(wins, pt)
 }
 
 func maxFloat(a, b float64) float64 {

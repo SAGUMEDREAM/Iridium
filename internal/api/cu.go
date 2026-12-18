@@ -136,6 +136,30 @@ type CUBox struct {
 	Y2 int `json:"y2"`
 }
 
+// CUInput injects one low-latency interactive input or clipboard action on a host,
+// bypassing uimark detection and settle waits for direct human remote control.
+type CUInput struct {
+	Computer string   `json:"computer,omitempty"`
+	Kind     string   `json:"kind"` // "click", "down", "move", "up", "scroll", "key", "type", "paste", "copy"
+	WindowID uint32   `json:"windowId,omitempty"`
+	X        float64  `json:"x,omitempty"`      // normalized 0..1 across target display/window
+	Y        float64  `json:"y,omitempty"`      // normalized 0..1 across target display/window
+	Button   string   `json:"button,omitempty"` // "left" (default), "right", "middle"
+	Count    int      `json:"count,omitempty"`  // 1 (default) or 2
+	DX       int      `json:"dx,omitempty"`     // horizontal wheel ticks
+	DY       int      `json:"dy,omitempty"`     // vertical wheel ticks (negative = down, positive = up)
+	Key      string   `json:"key,omitempty"`    // key name or combo (e.g. "enter", "backspace", "mod+c")
+	Mods     []string `json:"mods,omitempty"`   // optional modifiers ("shift", "ctrl", "alt", "cmd", "mod")
+	Text     string   `json:"text,omitempty"`   // text payload for "type" or "paste"
+}
+
+// CUInputResult reports the outcome of a direct CUInput action.
+type CUInputResult struct {
+	OK    bool   `json:"ok"`
+	Text  string `json:"text,omitempty"` // populated for kind="copy" (and copy shortcuts when readable)
+	Error string `json:"error,omitempty"`
+}
+
 // InjectedImage is one compressed image injected into the caller's running turn (used by agy MCP tools).
 type InjectedImage struct {
 	MIME string `json:"mimeType"`

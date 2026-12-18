@@ -2934,6 +2934,32 @@ export interface CUBox {
   y2: number /* int */;
 }
 /**
+ * CUInput injects one low-latency interactive input or clipboard action on a host,
+ * bypassing uimark detection and settle waits for direct human remote control.
+ */
+export interface CUInput {
+  computer?: string;
+  kind: string; // "click", "down", "move", "up", "scroll", "key", "type", "paste", "copy"
+  windowId?: number /* uint32 */;
+  x?: number /* float64 */; // normalized 0..1 across target display/window
+  y?: number /* float64 */; // normalized 0..1 across target display/window
+  button?: string; // "left" (default), "right", "middle"
+  count?: number /* int */; // 1 (default) or 2
+  dx?: number /* int */; // horizontal wheel ticks
+  dy?: number /* int */; // vertical wheel ticks (negative = down, positive = up)
+  key?: string; // key name or combo (e.g. "enter", "backspace", "mod+c")
+  mods?: string[]; // optional modifiers ("shift", "ctrl", "alt", "cmd", "mod")
+  text?: string; // text payload for "type" or "paste"
+}
+/**
+ * CUInputResult reports the outcome of a direct CUInput action.
+ */
+export interface CUInputResult {
+  ok: boolean;
+  text?: string; // populated for kind="copy" (and copy shortcuts when readable)
+  error?: string;
+}
+/**
  * InjectedImage is one compressed image injected into the caller's running turn (used by agy MCP tools).
  */
 export interface InjectedImage {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -755,5 +756,43 @@ func TestCoveredWindowReceivesOnlyItsOwnInput(t *testing.T) {
 	fb.events = nil
 	if _, err = eng.Click(ctx, "here", Press{}, WaitSpec{Until: WaitFixed}); err == nil || len(fb.events) != 0 {
 		t.Fatalf("input went to replacement window: events=%v err=%v", fb.events, err)
+	}
+}
+
+func TestFullscreenUnifiedToolbarOriginOffset(t *testing.T) {
+	// Reproduces djay Pro on macOS Retina (1710x1112 display, 38pt notch menu bar, 52pt fullscreen toolbar):
+	// kCGWindowBounds reports OriginY=90, LogicalH=1022 (90+1022=1112), while CaptureWindow includes
+	// the 52pt toolbar starting at Y=38 (3420x2148 = 1710x1074 logical).
+	disp := Display{Index: 0, Main: true, OriginX: 0, OriginY: 0, LogicalW: 1710, LogicalH: 1112, PixelW: 3420, PixelH: 2224, Scale: 2}
+	st := &FrameState{
+		Display: disp,
+		Window: &Window{
+			ID: 168988, PID: 61542, App: "djay Pro",
+			OriginX: 0, OriginY: 90, LogicalW: 1710, LogicalH: 1022,
+			PixelW: 3420, PixelH: 2148, Scale: 2,
+		},
+		CropPx:  Rect{X1: 0, Y1: 0, X2: 3420, Y2: 2148},
+		OutSize: Size{W: 1600, H: 1005},
+	}
+	// A22 (+ button at pixel=(422, 606)) must resolve to screen Y ~341 (38 + 303), not 393 (90 + 303).
+	got := fromPixelPoint(st, Point{X: 422, Y: 606})
+	if math.Abs(got.Screen.Y-341.0) > 1.0 || math.Abs(got.Screen.X-211.0) > 1.0 {
+		t.Fatalf("fullscreen toolbar target drifted: got screen=%v, want ~(211, 341)", got.Screen)
+	}
+
+	// Normal non-fullscreen window with downward-overflowing context menu keeps its original OriginY.
+	normal := &FrameState{
+		Display: disp,
+		Window: &Window{
+			ID: 42, PID: 100, App: "Finder",
+			OriginX: 200, OriginY: 160, LogicalW: 800, LogicalH: 500,
+			PixelW: 1600, PixelH: 1240, Scale: 2,
+		},
+		CropPx:  Rect{X1: 0, Y1: 0, X2: 1600, Y2: 1240},
+		OutSize: Size{W: 800, H: 620},
+	}
+	gotNormal := fromPixelPoint(normal, Point{X: 100, Y: 200})
+	if math.Abs(gotNormal.Screen.Y-260.0) > 0.5 {
+		t.Fatalf("normal window downward overflow altered OriginY: got %v, want Y=260", gotNormal.Screen)
 	}
 }

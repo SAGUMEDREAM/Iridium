@@ -223,3 +223,117 @@ export function formatBytesCompact(n: number): string {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+export interface RenderedRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Computes the actual object-contain content box inside an element bounding rect. */
+export function objectContainRect(
+  box: { left: number; top: number; width: number; height: number },
+  intrinsicW: number,
+  intrinsicH: number,
+): RenderedRect {
+  if (box.width <= 0 || box.height <= 0 || intrinsicW <= 0 || intrinsicH <= 0) {
+    return { left: box.left, top: box.top, width: Math.max(1, box.width), height: Math.max(1, box.height) };
+  }
+  const boxAspect = box.width / box.height;
+  const imgAspect = intrinsicW / intrinsicH;
+  if (imgAspect > boxAspect) {
+    const h = box.width / imgAspect;
+    return { left: box.left, top: box.top + (box.height - h) / 2, width: box.width, height: h };
+  }
+  const w = box.height * imgAspect;
+  return { left: box.left + (box.width - w) / 2, top: box.top, width: w, height: box.height };
+}
+
+/** Maps a client pointer coordinate onto normalized [0..1] remote screen coordinates, accounting for object-contain letterboxing. */
+export function clientToCanvasNorm(
+  box: { left: number; top: number; width: number; height: number },
+  intrinsicW: number,
+  intrinsicH: number,
+  clientX: number,
+  clientY: number,
+): { x: number; y: number } {
+  const r = objectContainRect(box, intrinsicW, intrinsicH);
+  const nx = Math.max(0, Math.min(0.9995, (clientX - r.left) / Math.max(1, r.width)));
+  const ny = Math.max(0, Math.min(0.9995, (clientY - r.top) / Math.max(1, r.height)));
+  return { x: nx, y: ny };
+}
+
+const SPECIAL_KEY_MAP: Record<string, string> = {
+  Enter: "enter",
+  Tab: "tab",
+  " ": "space",
+  Backspace: "backspace",
+  Delete: "delete",
+  Escape: "esc",
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  Home: "home",
+  End: "end",
+  PageUp: "pageup",
+  PageDown: "pagedown",
+  F1: "f1",
+  F2: "f2",
+  F3: "f3",
+  F4: "f4",
+  F5: "f5",
+  F6: "f6",
+  F7: "f7",
+  F8: "f8",
+  F9: "f9",
+  F10: "f10",
+  F11: "f11",
+  F12: "f12",
+};
+
+const DIRECT_PUNCT = new Set(["-", "=", "[", "]", "\\", ";", "'", ",", ".", "/", "`"]);
+
+/** Maps a browser KeyboardEvent into either a CU key combo, plain text to type, or null (for modifier-only / browser-handled paste). */
+export function mapKeyboardEventToCU(ev: {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): { kind: "key"; key: string } | { kind: "type"; text: string } | null {
+  const k = ev.key;
+  if (!k || k === "Shift" || k === "Control" || k === "Alt" || k === "Meta" || k === "CapsLock" || k === "Process" || k === "Unidentified") {
+    return null;
+  }
+  const hasPrimaryMod = ev.ctrlKey || ev.metaKey || ev.altKey;
+  // Let native paste event deliver clipboard text cleanly when pressing Cmd+V / Ctrl+V.
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && k.toLowerCase() === "v") {
+    return null;
+  }
+
+  const mods: string[] = [];
+  if (ev.ctrlKey) mods.push("ctrl");
+  if (ev.altKey) mods.push("alt");
+  if (ev.shiftKey) mods.push("shift");
+  if (ev.metaKey) mods.push("cmd");
+
+  const special = SPECIAL_KEY_MAP[k];
+  if (special) {
+    return { kind: "key", key: mods.length > 0 ? `${mods.join("+")}+${special}` : special };
+  }
+
+  if (k.length === 1) {
+    const lower = k.toLowerCase();
+    const isAlphaNum = (lower >= "a" && lower <= "z") || (lower >= "0" && lower <= "9");
+    if (hasPrimaryMod) {
+      if (isAlphaNum || DIRECT_PUNCT.has(lower)) {
+        return { kind: "key", key: `${mods.join("+")}+${lower}` };
+      }
+      return null;
+    }
+    return { kind: "type", text: k };
+  }
+  return null;
+}

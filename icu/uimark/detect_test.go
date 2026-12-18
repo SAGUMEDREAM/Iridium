@@ -166,6 +166,26 @@ func TestWideSearchBar(t *testing.T) {
 	}
 }
 
+func TestCompactSidebarTwoColumnList(t *testing.T) {
+	// Repeated 2-column sidebar rows (title on left + BPM on right, like djay Pro Automix)
+	// should coalesce into 1 mark per row instead of fragmenting into 2N micro-marks.
+	m := image.NewRGBA(image.Rect(0, 0, 320, 260))
+	paint(m, m.Bounds(), color.RGBA{22, 24, 28, 255})
+	for row := range 5 {
+		y := 30 + row*32
+		for j := range 5 {
+			paint(m, image.Rect(24+j*9, y, 29+j*9, y+10), color.White)
+		}
+		for j := range 3 {
+			paint(m, image.Rect(140+j*9, y, 145+j*9, y+10), color.RGBA{220, 220, 220, 255})
+		}
+	}
+	marks := Detect(m, 100)
+	if len(marks) != 5 {
+		t.Fatalf("expected 5 coalesced sidebar rows, got %d: %v", len(marks), marks)
+	}
+}
+
 func BenchmarkDetect(b *testing.B) {
 	m := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
 	paint(m, m.Bounds(), color.White)

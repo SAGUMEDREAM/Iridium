@@ -227,6 +227,8 @@ func (u usageError) Error() string { return u.msg }
 
 func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []string) (any, error) {
 	switch cmd {
+	case "help", "-h", "--help":
+		return strings.TrimSpace(usage), nil
 	case "version":
 		return "ir-cu " + Version, nil
 	case "status":
@@ -486,6 +488,7 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 
 type pressOpts struct {
 	right, middle *bool
+	button        *string
 	mods          *string
 	hold          *float64
 }
@@ -495,6 +498,7 @@ func pressFlags(fs *flag.FlagSet) pressOpts {
 	return pressOpts{
 		right:  fs.Bool("right", false, "right button"),
 		middle: fs.Bool("middle", false, "middle button"),
+		button: fs.String("button", "", "mouse button: left, right, or middle"),
 		mods:   fs.String("mods", "", "modifiers held, e.g. cmd+shift"),
 		hold:   fs.Float64("hold", 0, "seconds the button stays down"),
 	}
@@ -510,6 +514,18 @@ func pressBools(more ...string) map[string]bool {
 
 func (o pressOpts) press() (cu.Press, error) {
 	p := cu.Press{Button: cu.ButtonLeft}
+	if rawBtn := strings.ToLower(strings.TrimSpace(*o.button)); rawBtn != "" {
+		switch rawBtn {
+		case "left":
+			p.Button = cu.ButtonLeft
+		case "right":
+			p.Button = cu.ButtonRight
+		case "middle", "center":
+			p.Button = cu.ButtonMiddle
+		default:
+			return p, fmt.Errorf("invalid --button %q (use left, right, or middle)", *o.button)
+		}
+	}
 	if *o.right {
 		p.Button = cu.ButtonRight
 	} else if *o.middle {

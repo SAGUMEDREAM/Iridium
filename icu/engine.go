@@ -227,15 +227,36 @@ func (e *Engine) AllWindows() ([]Window, error) {
 }
 
 func (e *Engine) findWindow(query string) (Window, error) {
-	var wins []Window
-	var err error
 	if _, numErr := strconv.ParseUint(strings.TrimSpace(query), 10, 32); numErr == nil {
-		wins, err = e.AllWindows()
-	} else {
-		wins, err = e.Windows()
+		wins, err := e.AllWindows()
+		if err != nil {
+			return Window{}, err
+		}
+		return resolveWindowQuery(wins, query)
 	}
+	wins, err := e.Windows()
 	if err != nil {
 		return Window{}, err
+	}
+	if w, err := resolveWindowQuery(wins, query); err == nil {
+		return w, nil
+	}
+	// Fallback to windows on other macOS Spaces, preferring titled/larger main windows over helper surfaces.
+	if all, aerr := e.AllWindows(); aerr == nil && len(all) > len(wins) {
+		sorted := make([]Window, len(all))
+		copy(sorted, all)
+		for i := 0; i < len(sorted); i++ {
+			for j := i + 1; j < len(sorted); j++ {
+				ti, tj := strings.TrimSpace(sorted[i].Title) != "", strings.TrimSpace(sorted[j].Title) != ""
+				ai, aj := sorted[i].LogicalW*sorted[i].LogicalH, sorted[j].LogicalW*sorted[j].LogicalH
+				if (!ti && tj) || (ti == tj && aj > ai) {
+					sorted[i], sorted[j] = sorted[j], sorted[i]
+				}
+			}
+		}
+		if w, err := resolveWindowQuery(sorted, query); err == nil {
+			return w, nil
+		}
 	}
 	return resolveWindowQuery(wins, query)
 }

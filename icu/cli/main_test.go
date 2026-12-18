@@ -53,3 +53,23 @@ func TestSplitScriptLine(t *testing.T) {
 		t.Fatal("expected error for unterminated quote")
 	}
 }
+
+func TestButtonFlagAndHelpCommand(t *testing.T) {
+	fs := newFS("click")
+	pf := pressFlags(fs)
+	if err := fs.Parse(reorderFlags([]string{"D20", "--button", "right"}, pressBools("double"))); err != nil {
+		t.Fatalf("parse --button right: %v", err)
+	}
+	p, err := pf.press()
+	if err != nil || p.Button != "right" || fs.Arg(0) != "D20" {
+		t.Fatalf("unexpected press: p=%+v arg=%q err=%v", p, fs.Arg(0), err)
+	}
+
+	out, err := dispatchAction(t.Context(), nil, "help", nil)
+	if err != nil {
+		t.Fatalf("help returned error: %v", err)
+	}
+	if s, ok := out.(string); !ok || len(s) < 100 {
+		t.Fatalf("unexpected help output: %T %v", out, out)
+	}
+}

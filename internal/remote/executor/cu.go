@@ -77,6 +77,20 @@ func (e *Executor) cuCall(ctx context.Context, method string, params json.RawMes
 		h.NotifyProducers()
 		return res, nil
 
+	case "cu.input":
+		var req api.CUInput
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, bad("%v", err)
+		}
+		res, err := h.Input(ctx, req)
+		if errors.Is(err, cuhost.ErrBusy) {
+			return nil, &wire.Error{Code: wire.CodeFailed, Message: err.Error()}
+		}
+		if err != nil {
+			return nil, &wire.Error{Code: wire.CodeBadRequest, Message: err.Error()}
+		}
+		return res, nil
+
 	case "cu.stream.open":
 		var req wire.CUStreamOpen
 		if err := json.Unmarshal(params, &req); err != nil || req.Stream == "" {

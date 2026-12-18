@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
+	cu "github.com/kumoSleeping/iridium/icu"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/cuhost"
-	cu "github.com/kumoSleeping/iridium/icu"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
 
@@ -350,4 +350,71 @@ func TestCULiveStreamLink(t *testing.T) {
 		t.Fatalf("linked stream invalid jpeg: %v", err)
 	}
 	cancel()
+}
+
+type inputTestInput struct {
+	clicks *atomic.Int64
+	lastPt *cu.FloatPoint
+	mu     *sync.Mutex
+}
+
+func (i inputTestInput) Point(cu.FloatPoint, bool)                {}
+func (i inputTestInput) Hold([]cu.Modifier)                       {}
+func (i inputTestInput) Done()                                    {}
+func (i inputTestInput) Move(cu.FloatPoint) error                 { return nil }
+func (i inputTestInput) DragMove(cu.FloatPoint, cu.Button) error  { return nil }
+func (i inputTestInput) Scroll(cu.FloatPoint, int, int) error     { return nil }
+func (i inputTestInput) TypeText(string, bool) error              { return nil }
+func (i inputTestInput) PressKey([]cu.Modifier, cu.KeyCode) error { return nil }
+func (i inputTestInput) PinchZoom(cu.FloatPoint, int) error       { return nil }
+func (i inputTestInput) MouseButton(pt cu.FloatPoint, _ cu.Button, down bool, _ int) error {
+	if down {
+		i.clicks.Add(1)
+		i.mu.Lock()
+		*i.lastPt = pt
+		i.mu.Unlock()
+	}
+	return nil
+}
+
+type inputTestScreen struct {
+	cuScreen
+	clicks atomic.Int64
+	mu     sync.Mutex
+	lastPt cu.FloatPoint
+}
+
+func (b *inputTestScreen) Input(cu.Window, bool) (cu.Input, error) {
+	return inputTestInput{clicks: &b.clicks, lastPt: &b.lastPt, mu: &b.mu}, nil
+}
+
+func TestCUInputLocalAndLink(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, 1000, 600))
+	scr := &inputTestScreen{cuScreen: cuScreen{img: img}}
+	provider := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
+	})
+	client := start(t)
+	_, node := pairBoth(t, provider, client)
+
+	var localRes api.CUInputResult
+	provider.want(200, "web", "POST", "/v1/internal/cu/input", api.CUInput{
+		Kind: "click", X: 0.4, Y: 0.5, Button: "left", Count: 1,
+	}, &localRes)
+	if !localRes.OK || scr.clicks.Load() != 1 {
+		t.Fatalf("local cu/input failed: %+v clicks=%d", localRes, scr.clicks.Load())
+	}
+
+	hostRef := place.At(place.Host, client.s.nodeName(node))
+	var linkRes api.CUInputResult
+	client.want(200, "web", "POST", "/v1/internal/cu/input", api.CUInput{
+		Computer: hostRef, Kind: "click", X: 0.8, Y: 0.25, Button: "right", Count: 1,
+	}, &linkRes)
+	scr.mu.Lock()
+	pt := scr.lastPt
+	scr.mu.Unlock()
+	if !linkRes.OK || scr.clicks.Load() != 2 || pt.X != 800 || pt.Y != 150 {
+		t.Fatalf("linked cu/input failed: %+v clicks=%d pt=%v", linkRes, scr.clicks.Load(), pt)
+	}
 }

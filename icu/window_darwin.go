@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -21,6 +22,8 @@ const (
 	cfStringEncodingUTF8               = 0x08000100
 	cfNumberSInt32Type                 = 3
 	cfNumberSInt64Type                 = 4
+	cfNumberFloat32Type                = 5
+	cfNumberFloat64Type                = 6
 )
 
 type darwinWinAPI struct {
@@ -103,14 +106,55 @@ func (b *darwinBackend) cfInt64(api *darwinWinAPI, cf uintptr) (int64, bool) {
 	return 0, false
 }
 
-// Windows lists visible layer-0 application windows in z-order via CoreGraphics.
-func (b *darwinBackend) Windows() ([]Window, error) {
-	return b.listWindows(cgWindowListOptionOnScreenOnly)
+func (b *darwinBackend) cfFloat64(api *darwinWinAPI, cf uintptr) (float64, bool) {
+	if cf == 0 {
+		return 0, false
+	}
+	var v float64
+	if api.cfNumberGetValue(cf, cfNumberFloat64Type, unsafe.Pointer(&v)) {
+		return v, true
+	}
+	var v32 float32
+	if api.cfNumberGetValue(cf, cfNumberFloat32Type, unsafe.Pointer(&v32)) {
+		return float64(v32), true
+	}
+	if i, ok := b.cfInt64(api, cf); ok {
+		return float64(i), true
+	}
+	return 0, false
 }
 
-func (b *darwinBackend) AllWindows() ([]Window, error) { return b.listWindows(0) }
+func isOverlayHelperWindow(app, title string) bool {
+	if strings.TrimSpace(title) != "" {
+		return false
+	}
+	a := strings.ToLower(strings.TrimSpace(app))
+	return a == "cua driver" || a == "cua-driver"
+}
 
-func (b *darwinBackend) listWindows(options uint32) ([]Window, error) {
+// Windows lists visible layer-0 application windows in z-order via CoreGraphics.
+func (b *darwinBackend) Windows() ([]Window, error) {
+	return b.listWindows(cgWindowListOptionOnScreenOnly, 80, 60)
+}
+
+func (b *darwinBackend) AllWindows() ([]Window, error) { return b.listWindows(0, 80, 60) }
+
+// siblingWindowAt finds an onscreen layer-0 auxiliary bar/toolbar window (such as macOS
+// fullscreen NSToolbarFullScreenWindow, typically 52pt tall) belonging to pid at pt.
+func (b *darwinBackend) siblingWindowAt(pid int32, pt FloatPoint) (Window, bool) {
+	wins, err := b.listWindows(cgWindowListOptionOnScreenOnly, 24, 24)
+	if err != nil {
+		return Window{}, false
+	}
+	for _, w := range wins {
+		if w.PID == pid && pt.X >= w.OriginX && pt.Y >= w.OriginY && pt.X < w.OriginX+w.LogicalW && pt.Y < w.OriginY+w.LogicalH {
+			return w, true
+		}
+	}
+	return Window{}, false
+}
+
+func (b *darwinBackend) listWindows(options uint32, minW, minH float64) ([]Window, error) {
 	api, err := loadWinAPI()
 	if err != nil {
 		return nil, err
@@ -128,8 +172,9 @@ func (b *darwinBackend) listWindows(options uint32) ([]Window, error) {
 	kName := b.cfStr(api, "kCGWindowName")
 	kLayer := b.cfStr(api, "kCGWindowLayer")
 	kBounds := b.cfStr(api, "kCGWindowBounds")
+	kAlpha := b.cfStr(api, "kCGWindowAlpha")
 	defer func() {
-		for _, k := range []uintptr{kOnscreen, kNumber, kPID, kOwner, kName, kLayer, kBounds} {
+		for _, k := range []uintptr{kOnscreen, kNumber, kPID, kOwner, kName, kLayer, kBounds, kAlpha} {
 			if k != 0 {
 				b.cg.cfRelease(k)
 			}
@@ -147,6 +192,9 @@ func (b *darwinBackend) listWindows(options uint32) ([]Window, error) {
 		if layer != 0 {
 			continue
 		}
+		if alpha, ok := b.cfFloat64(api, api.cfDictGetValue(dict, kAlpha)); ok && alpha <= 0.01 {
+			continue
+		}
 		id, ok := b.cfInt64(api, api.cfDictGetValue(dict, kNumber))
 		if !ok || id <= 0 {
 			continue
@@ -154,11 +202,14 @@ func (b *darwinBackend) listWindows(options uint32) ([]Window, error) {
 		pid, _ := b.cfInt64(api, api.cfDictGetValue(dict, kPID))
 		app := b.goStr(api, api.cfDictGetValue(dict, kOwner))
 		title := b.goStr(api, api.cfDictGetValue(dict, kName))
+		if isOverlayHelperWindow(app, title) {
+			continue
+		}
 		var r cgRect
 		if bDict := api.cfDictGetValue(dict, kBounds); bDict == 0 || !api.rectMakeWithDict(bDict, &r) {
 			continue
 		}
-		if r.W < 80 || r.H < 60 {
+		if r.W < minW || r.H < minH {
 			continue
 		}
 		on := api.cfDictGetValue(dict, kOnscreen)

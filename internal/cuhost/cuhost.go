@@ -48,23 +48,35 @@ type TierSpec struct {
 	IdleInterval   time.Duration
 }
 
-// Tier returns the preview tier configuration ("large" or default "mini").
+// Tier returns the preview tier configuration ("high", "large", or default "mini").
 func Tier(raw string) TierSpec {
-	if strings.EqualFold(strings.TrimSpace(raw), "large") {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "high", "control":
+		// Low-bandwidth RDP-grade interactive tier (~5.5 fps dirty-tile delta while changing,
+		// zero patch bytes while static, auto-backing off after 4 idle ticks).
+		return TierSpec{
+			Name:           "high",
+			MaxWidth:       1280,
+			Quality:        72,
+			ActiveInterval: 180 * time.Millisecond,
+			IdleInterval:   1400 * time.Millisecond,
+		}
+	case "large":
 		return TierSpec{
 			Name:           "large",
 			MaxWidth:       1280,
-			Quality:        78,
+			Quality:        76,
 			ActiveInterval: 650 * time.Millisecond,
 			IdleInterval:   1800 * time.Millisecond,
 		}
-	}
-	return TierSpec{
-		Name:           "mini",
-		MaxWidth:       480,
-		Quality:        62,
-		ActiveInterval: 950 * time.Millisecond,
-		IdleInterval:   2200 * time.Millisecond,
+	default:
+		return TierSpec{
+			Name:           "mini",
+			MaxWidth:       480,
+			Quality:        62,
+			ActiveInterval: 950 * time.Millisecond,
+			IdleInterval:   2200 * time.Millisecond,
+		}
 	}
 }
 
@@ -144,15 +156,20 @@ type Host struct {
 	ready       func() bool
 	IdleTimeout time.Duration
 
-	enabled atomic.Bool
-	runMu   sync.Mutex // serializes script execution and capture frames
+	enabled  atomic.Bool
+	scriptMu sync.Mutex // serializes concurrent CU scripts (distinct from preview frame captures)
+	runMu    sync.Mutex // serializes backend input/capture operations across scripts, direct input, and preview frames
 
 	stateMu    sync.Mutex
 	recent     []sessionEntry
 	producers  map[streamKey]*streamProducer
+	winPixels  map[uint32]cu.Size
 	running    bool
 	lastTarget string
 	idleTimer  *time.Timer
+
+	direct     *directHeld
+	lastDirect directFocus
 }
 
 // New creates a Host backed by the current OS's native ICU backend (enabled by default).
@@ -201,12 +218,17 @@ func (h *Host) Sleep() {
 	if h == nil {
 		return
 	}
+	if h.runMu.TryLock() {
+		h.releaseDirectLocked()
+		h.runMu.Unlock()
+	}
 	h.stateMu.Lock()
 	if h.idleTimer != nil {
 		h.idleTimer.Stop()
 		h.idleTimer = nil
 	}
 	h.recent = nil
+	h.winPixels = nil
 	if !h.running {
 		h.lastTarget = ""
 	}
@@ -330,6 +352,36 @@ func (h *Host) NotifyProducers() {
 	}
 }
 
+// tryLockScript acquires scriptMu, polling briefly so trailing cleanup of an immediately
+// preceding call never spuriously fails back-to-back steps, while still returning false
+// when another script is genuinely occupying this host.
+func (h *Host) tryLockScript(ctx context.Context, grace time.Duration) bool {
+	if h.scriptMu.TryLock() {
+		return true
+	}
+	if grace <= 0 {
+		return false
+	}
+	deadline := time.Now().Add(grace)
+	t := time.NewTimer(20 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			if h.scriptMu.TryLock() {
+				return true
+			}
+			rem := time.Until(deadline)
+			if rem <= 0 {
+				return false
+			}
+			t.Reset(min(25*time.Millisecond, rem))
+		}
+	}
+}
+
 // Run executes one CU script serialized against other scripts and live-stream frames.
 func (h *Host) Run(ctx context.Context, key [sha256.Size]byte, dir string, req api.CURun) (api.CUResult, error) {
 	if !h.Enabled() {
@@ -338,10 +390,14 @@ func (h *Host) Run(ctx context.Context, key [sha256.Size]byte, dir string, req a
 	if h.open == nil {
 		return api.CUResult{Error: "native cu unavailable on " + runtime.GOOS}, nil
 	}
-	if !h.runMu.TryLock() {
+	if !h.tryLockScript(ctx, 350*time.Millisecond) {
 		return api.CUResult{}, ErrBusy
 	}
+	defer h.scriptMu.Unlock()
+
+	h.runMu.Lock()
 	defer h.runMu.Unlock()
+	h.releaseDirectLocked()
 
 	backend, err := h.open()
 	if err != nil {
@@ -383,6 +439,9 @@ func (h *Host) Run(ctx context.Context, key [sha256.Size]byte, dir string, req a
 		out.Target = target
 		if snap.Window != nil {
 			out.WindowID = snap.Window.ID
+			if snap.Window.PixelW > 0 && snap.Window.PixelH > 0 {
+				h.recordWinPixels(snap.Window.ID, snap.Window.PixelW, snap.Window.PixelH)
+			}
 		}
 		out.DisplayID = snap.Display.ID
 		if snap.LastAction != nil {
@@ -569,6 +628,15 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 		if targetName != "" {
 			h.stateMu.Lock()
 			h.lastTarget = targetName
+			if actualWinID != 0 && rawImg != nil {
+				b := rawImg.Bounds()
+				if b.Dx() > 0 && b.Dy() > 0 {
+					if h.winPixels == nil {
+						h.winPixels = map[uint32]cu.Size{}
+					}
+					h.winPixels[actualWinID] = cu.Size{W: b.Dx(), H: b.Dy()}
+				}
+			}
 			h.stateMu.Unlock()
 		}
 

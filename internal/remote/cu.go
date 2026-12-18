@@ -27,6 +27,22 @@ func (m *Machine) RunCU(ctx context.Context, req api.CURun) (api.CUResult, error
 	return out, nil
 }
 
+// InputCU executes one low-latency interactive input or clipboard action on an executor advertising wire.CapCU.
+func (m *Machine) InputCU(ctx context.Context, req api.CUInput) (api.CUInputResult, error) {
+	if !m.Has(wire.CapCU) {
+		return api.CUInputResult{}, &wire.Error{Code: wire.CodeUnsupported, Message: "computer does not have Computer Use enabled"}
+	}
+	c, err := m.Conn()
+	if err != nil {
+		return api.CUInputResult{}, err
+	}
+	var out api.CUInputResult
+	if err := c.Call(ctx, "cu.input", req, &out); err != nil {
+		return api.CUInputResult{}, err
+	}
+	return out, nil
+}
+
 // StreamCU subscribes to a dirty-tile live preview stream on an executor advertising wire.CapCU.
 func (m *Machine) StreamCU(ctx context.Context, windowID uint32, tier string, writePacket func([]byte) error) error {
 	if !m.Has(wire.CapCU) {

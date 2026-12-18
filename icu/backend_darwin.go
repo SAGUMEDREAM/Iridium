@@ -421,7 +421,11 @@ func (b *darwinInput) checkKeyboard() error {
 func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 	w := b.window
 	if !(pt.X >= w.OriginX && pt.Y >= w.OriginY && pt.X < w.OriginX+w.LogicalW && pt.Y < w.OriginY+w.LogicalH) {
-		return fmt.Errorf("target outside window %d", w.ID)
+		if sib, ok := b.siblingWindowAt(w.PID, pt); ok {
+			w = sib
+		} else {
+			return fmt.Errorf("target outside window %d", w.ID)
+		}
 	}
 	loc := cgPoint{X: pt.X, Y: pt.Y}
 	b.cg.eventSetFlags(ev, b.flags)

@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { CUStreamHeader } from "../src/api/types.gen";
 import {
+  clientToCanvasNorm,
   CUFrameDecoder,
   cuScreenAutoOn,
   getCUScreenMode,
   isCUScreenShown,
+  mapKeyboardEventToCU,
+  objectContainRect,
   resetCUScreenMemoryForTest,
   setCUScreenAuto,
   setCUScreenMode,
@@ -107,5 +110,35 @@ describe("CU mini-screen preferences", () => {
     setCUScreenMode("ch-a", "open");
     resetCUScreenMemoryForTest();
     expect(getCUScreenMode("ch-a")).toBe("auto");
+  });
+});
+
+describe("CU interactive coordinate & keyboard mapping", () => {
+  test("clientToCanvasNorm accounts for object-contain letterboxing and pillarboxing", () => {
+    // 16:10 remote frame inside a 400x400 square box -> 400x250 centered vertically (top offset 75).
+    const box = { left: 10, top: 20, width: 400, height: 400 };
+    const r = objectContainRect(box, 1600, 1000);
+    expect(r).toEqual({ left: 10, top: 95, width: 400, height: 250 });
+
+    const mid = clientToCanvasNorm(box, 1600, 1000, 210, 220);
+    expect(mid.x).toBeCloseTo(0.5, 3);
+    expect(mid.y).toBeCloseTo(0.5, 3);
+  });
+
+  test("mapKeyboardEventToCU forwards shortcuts, defers Cmd/Ctrl+V to native paste, and types plain chars", () => {
+    expect(mapKeyboardEventToCU({ key: "v", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })).toBeNull();
+    expect(mapKeyboardEventToCU({ key: "v", ctrlKey: false, metaKey: true, altKey: false, shiftKey: false })).toBeNull();
+    expect(mapKeyboardEventToCU({ key: "c", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })).toEqual({
+      kind: "key",
+      key: "ctrl+c",
+    });
+    expect(mapKeyboardEventToCU({ key: "Enter", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false })).toEqual({
+      kind: "key",
+      key: "enter",
+    });
+    expect(mapKeyboardEventToCU({ key: "a", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false })).toEqual({
+      kind: "type",
+      text: "a",
+    });
   });
 });

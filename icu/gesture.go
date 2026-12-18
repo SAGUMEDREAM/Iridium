@@ -90,17 +90,31 @@ func glidePath(a, b FloatPoint) []FloatPoint {
 }
 
 // dragPath is a straight eased line from a to b, b included: a drag must
-// follow the line the person asked for.
+// follow the line the person asked for. An initial ~6pt hysteresis step ensures
+// AppKit/UIKit/GTK drag recognizers cross their drag threshold cleanly before sweeping.
 func dragPath(a, b FloatPoint) []FloatPoint {
 	dist := math.Hypot(b.X-a.X, b.Y-a.Y)
 	n := max(int(glideDuration(dist)/glideFrame), 8)
-	out := make([]FloatPoint, 0, n)
+	out := make([]FloatPoint, 0, n+1)
+	if dist > 12 {
+		step := 6.0 / dist
+		out = append(out, FloatPoint{X: a.X + (b.X-a.X)*step, Y: a.Y + (b.Y-a.Y)*step})
+	}
 	for i := 1; i <= n; i++ {
 		t := float64(i) / float64(n)
 		t = t * t * (3 - 2*t)
 		out = append(out, FloatPoint{X: a.X + (b.X-a.X)*t, Y: a.Y + (b.Y-a.Y)*t})
 	}
 	return out
+}
+
+func inputMethodOf(in Input, fallback string) string {
+	if r, ok := in.(InputMethodReporter); ok {
+		if m := r.LastInputMethod(); m != "" {
+			return m
+		}
+	}
+	return fallback
 }
 
 // glide shows the virtual pointer travelling from where it was left to pt. It
@@ -120,8 +134,13 @@ func (e *Engine) glide(ctx context.Context, in Input, from *FloatPoint, to Float
 
 // dragTo moves a pressed button along a line, each step a drag event.
 func dragTo(ctx context.Context, in Input, btn Button, from, to FloatPoint) error {
-	for _, p := range dragPath(from, to) {
-		if err := sleepCtx(ctx, glideFrame); err != nil {
+	pts := dragPath(from, to)
+	for i, p := range pts {
+		pause := glideFrame
+		if i == 0 && len(pts) > 1 {
+			pause = 25 * time.Millisecond
+		}
+		if err := sleepCtx(ctx, pause); err != nil {
 			return err
 		}
 		if err := in.DragMove(p, btn); err != nil {
@@ -308,23 +327,31 @@ func (e *Engine) Drag(ctx context.Context, targets []string, p Press, wait WaitS
 		release()
 		return StepResult{}, err
 	}
-	for _, r := range path {
+	for i, r := range path {
 		if err := dragTo(ctx, in, p.Button, last, r.Screen); err != nil {
 			release()
 			return StepResult{}, err
 		}
 		last = r.Screen
+		// Dwell briefly at waypoints and the drop target so AppKit/SwiftUI/Catalyst
+		// processes draggingEntered:/draggingUpdated: before mouse-up arrives.
+		dwell := 60 * time.Millisecond
+		if i == len(path)-1 {
+			dwell = 110 * time.Millisecond
+		}
+		if err := sleepCtx(ctx, dwell); err != nil {
+			release()
+			return StepResult{}, err
+		}
+		if i == len(path)-1 {
+			_ = in.DragMove(last, p.Button)
+		}
 	}
 	if err := in.MouseButton(last, p.Button, false, 1); err != nil {
 		return StepResult{}, err
 	}
 	end := path[len(path)-1]
-	method := "mouse"
-	if r, ok := in.(InputMethodReporter); ok {
-		if m := r.LastInputMethod(); m != "" {
-			method = m
-		}
-	}
+	method := inputMethodOf(in, "mouse")
 	act := buildTargetAction("drag", targets[0], end, track)
 	act.Target2 = targets[len(targets)-1]
 	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
@@ -361,7 +388,7 @@ func (e *Engine) Down(ctx context.Context, target string, p Press, wait WaitSpec
 		return StepResult{}, err
 	}
 	act := buildTargetAction("down", target, res, track)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, "mouse", wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, inputMethodOf(in, "mouse"), wait, false, "")
 }
 
 // Move drags the button that is down to target, or hovers there when none is.
@@ -395,6 +422,7 @@ func (e *Engine) dragHeld(ctx context.Context, op, target string, wait WaitSpec,
 		}
 		h.at = res.Screen
 	}
+	method := inputMethodOf(h.in, "mouse")
 	if release {
 		e.held = nil
 		h.in.Hold(nil)
@@ -405,7 +433,7 @@ func (e *Engine) dragHeld(ctx context.Context, op, target string, wait WaitSpec,
 		}
 	}
 	act := buildTargetAction(op, cmpTarget(target), res, nil)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, "mouse", wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
 }
 
 // cmpTarget is target, or the pointer's own place when none is given.

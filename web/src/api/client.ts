@@ -5,6 +5,8 @@ import { blockOf, type SatoriMessage } from "../satori";
 import { knowApps, ownNode, placeArg, placePath } from "../places";
 import type {
   CUHostInfo,
+  CUInput,
+  CUInputResult,
   ComputerAgentConfig,
   ComputerAgentState,
   DirListing,
@@ -873,9 +875,10 @@ export const api = {
   githubDeviceState: (id: string) => write<GitHubDeviceState>("POST", `/v1/internal/github/device/${enc(id)}`),
   unbindGitHub: (member?: string) => write<{ ok: boolean }>("DELETE", member ? `/v1/internal/github/${enc(member)}` : "/v1/internal/github"),
 
-  // --- ICU live screen preview ---
+  // --- ICU live screen preview & interactive control ---
   cuHosts: () => get<CUHostInfo[]>("/v1/internal/cu/hosts"),
-  cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; tier?: "mini" | "large" }) => {
+  cuInput: (body: CUInput) => write<CUInputResult>("POST", "/v1/internal/cu/input", body),
+  cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; tier?: "mini" | "large" | "high" }) => {
     const p = new URLSearchParams();
     if (opts.computer) p.set("computer", opts.computer);
     if (opts.channel) p.set("channel", opts.channel);

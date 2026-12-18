@@ -35,6 +35,7 @@ func (s *Server) cuRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/cu/hosts", s.nonGuestOr(allowed, s.cuHosts))
 	mux.HandleFunc("GET /v1/internal/cu/stream", s.nonGuestOr(allowed, s.cuStream))
 	mux.HandleFunc("POST /v1/internal/cu/run", s.nonGuestOr(allowed, s.cuRun))
+	mux.HandleFunc("POST /v1/internal/cu/input", s.nonGuestOr(allowed, s.cuInput))
 	mux.HandleFunc("POST /v1/internal/sessions/inject-image", s.nonGuestOr(s.agentHere, s.injectImage))
 }
 
@@ -341,4 +342,122 @@ func (s *Server) cuLocal(w http.ResponseWriter, r *http.Request, c caller, req a
 		s.cu.host.NotifyProducers()
 	}
 	reply(w, http.StatusOK, result)
+}
+
+func (s *Server) cuInput(w http.ResponseWriter, r *http.Request) {
+	var req api.CUInput
+	if !readJSON(w, r, &req) {
+		return
+	}
+	c := callerOf(r)
+	ref := strings.TrimSpace(req.Computer)
+	at, err := s.placeID(c, ref)
+	if errors.Is(err, errNoComputer) {
+		s.cuUnsupportedComputer(w, c)
+		return
+	}
+	if placeError(w, err) {
+		return
+	}
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	switch at.Kind {
+	case placeCaller:
+		req.Computer = at.ID
+		setJSON(r, req)
+		if !s.toCaller(w, r) {
+			placeError(w, errOffline)
+		}
+	case placeNode:
+		if err := s.mayReachNode(c, at.ID); err != nil {
+			s.forbid(w, r, err)
+			return
+		}
+		if at.Computer == "" {
+			req.Computer = ""
+		} else if p, ok := s.pairPlace(c, at.ID, at.Computer); ok {
+			req.Computer = p
+		} else {
+			req.Computer = place.At(at.Computer, at.ID)
+		}
+		setJSON(r, req)
+		resp := s.nodeResponse(w, r, at.ID, "/v1/internal/cu/input", nil)
+		if resp == nil {
+			return
+		}
+		defer resp.Body.Close()
+		w.Header().Set("Content-Type", cmp.Or(resp.Header.Get("Content-Type"), "application/json"))
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	case placeComputer:
+		if err := s.termsAt(c, at.ID); err != nil {
+			s.forbid(w, r, err)
+			return
+		}
+		var mc *remote.Machine
+		if s.Remote != nil {
+			mc = s.Remote.Find(at.ID)
+		}
+		if mc == nil || !mc.Has(wire.CapCU) {
+			s.cuUnsupportedComputer(w, c)
+			return
+		}
+		result, err := mc.InputCU(r.Context(), req)
+		switch {
+		case err == nil:
+		case errors.Is(err, wire.ErrOffline):
+			placeError(w, errOffline)
+			return
+		case wire.IsCode(err, wire.CodeFailed):
+			refuse(w, http.StatusConflict, "cu_busy", err.Error())
+			return
+		case wire.IsCode(err, wire.CodeDenied):
+			refuse(w, http.StatusForbidden, "cu_denied", err.Error())
+			return
+		case wire.IsCode(err, wire.CodeUnsupported):
+			s.cuUnsupportedComputer(w, c)
+			return
+		default:
+			fail(w, http.StatusBadRequest, s.MaskText(err.Error()))
+			return
+		}
+		if c.session != "" {
+			result.Text = s.MaskText(result.Text)
+		}
+		result.Error = s.MaskText(result.Error)
+		reply(w, http.StatusOK, result)
+	case placeHere:
+		if err := s.termsAt(c, ""); err != nil {
+			s.forbid(w, r, err)
+			return
+		}
+		if !s.cu.usable() {
+			msg := "native cu requires macOS, Windows, or Linux with DISPLAY set to an X11/VNC session (this host runs " + runtime.GOOS + "). " + s.cuHostsHint(c)
+			refuse(w, http.StatusNotImplemented, "cu_not_supported", msg)
+			return
+		}
+		result, err := s.cu.host.Input(r.Context(), req)
+		if errors.Is(err, cuhost.ErrBusy) {
+			refuse(w, http.StatusConflict, "cu_busy", err.Error())
+			return
+		}
+		if errors.Is(err, cuhost.ErrDisabled) {
+			s.cuUnsupportedComputer(w, c)
+			return
+		}
+		if err != nil {
+			fail(w, http.StatusBadRequest, s.MaskText(err.Error()))
+			return
+		}
+		if c.session != "" {
+			result.Text = s.MaskText(result.Text)
+		}
+		result.Error = s.MaskText(result.Error)
+		reply(w, http.StatusOK, result)
+	default:
+		s.cuUnsupportedComputer(w, c)
+	}
 }

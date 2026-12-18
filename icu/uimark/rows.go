@@ -34,7 +34,7 @@ func compactRows(boxes []candidate) []candidate {
 			for n < len(row) && row[n].Min.X-row[n-1].Max.X < 104 {
 				n++
 			}
-			if n >= 3 && row[n-1].Max.X-row[0].Min.X >= 128 {
+			if n >= 2 && row[n-1].Max.X-row[0].Min.X >= 96 {
 				rows = append(rows, row[:n])
 			} else {
 				out = append(out, row[:n]...)
@@ -52,24 +52,32 @@ func compactRows(boxes []candidate) []candidate {
 				widestGap = max(widestGap, c.Min.X-row[j-1].Max.X)
 			}
 		}
-		combine := width*3 >= span*2 && widestGap < 32
-		for j := max(i-2, 0); j < min(i+3, len(rows)); j++ {
+		combine := len(row) >= 3 && span >= 128 && width*3 >= span*2 && widestGap < 32
+		alignedRows := 0
+		for j := max(i-3, 0); j < min(i+4, len(rows)); j++ {
 			dy := mid(row[0]) - mid(rows[j][0])
-			if i == j || abs(dy) > 30 {
+			if i == j || abs(dy) > 76 {
 				continue
 			}
 			hits := 0
 			for _, a := range row {
 				for _, b := range rows[j] {
-					if abs(a.Min.X-b.Min.X) <= 3 || abs(a.Max.X-b.Max.X) <= 3 {
+					if abs(a.Min.X-b.Min.X) <= 4 || abs(a.Max.X-b.Max.X) <= 4 {
 						hits++
 						break
 					}
 				}
 			}
-			if hits >= 4 {
+			if len(row) >= 3 && span >= 128 && abs(dy) <= 30 && hits >= 4 {
 				combine = true
 				break
+			}
+			if widestGap < 96 && abs(dy) >= 8 && hits >= 2 && abs(row[0].Min.X-rows[j][0].Min.X) <= 28 {
+				alignedRows++
+				if alignedRows >= 2 {
+					combine = true
+					break
+				}
 			}
 		}
 		if !combine {
