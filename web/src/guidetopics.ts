@@ -429,7 +429,7 @@ const zh: GuideContent = {
       title: "成员与权限",
       tag: "三级权限与统一名单",
       summary: "本机与 Link 采用三级授权，群组仅管可见范围，轻量 Bash 连接与凭据按使用和管理两级授权。",
-      highlights: ["Master / Member / Restricted", "群组可视独立管理", "统一名单"],
+      highlights: ["Master / Member / Restricted", "统一名单"],
       lead: "在本机、Link、轻量 Bash 连接或凭据的名单中选择成员，按需授予权限。",
       actions: [{ target: "members", label: "前往「设置 › 成员」" }],
       sections: [
@@ -955,7 +955,7 @@ const en: GuideContent = {
       title: "Members & access",
       tag: "3-tier model & rosters",
       summary: "Host and Link permissions use three tiers; groups control visibility only. Lite Bash and Credentials distinguish Use from Manage.",
-      highlights: ["Master / Member / Restricted", "Separate group visibility", "Unified roster"],
+      highlights: ["Master / Member / Restricted", "Unified roster"],
       lead: "Host, outgoing Links, Lite Bash and Credentials share one roster design so you can invite teammates or share machines with clear boundaries.",
       actions: [{ target: "members", label: "Open Settings › Members" }],
       sections: [

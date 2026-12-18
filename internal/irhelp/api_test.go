@@ -89,7 +89,7 @@ func TestHiddenRoute(t *testing.T) {
 
 func TestGuideTopic(t *testing.T) {
 	got := Find([]string{"guide"})
-	for _, want := range []string{"Iridium Node", "Lite Bash", "Link", "Credentials", "/@ir/", "Admin[Bash]", "GitHub", "Scenarios"} {
+	for _, want := range []string{"Iridium Node", "Lite Bash", "Link", "Credentials", "/@ir/", "Member", "Restricted", "GitHub", "Scenarios"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Find([guide]) missing %q", want)
 		}
@@ -97,7 +97,7 @@ func TestGuideTopic(t *testing.T) {
 	if !strings.Contains(Overview(), "ir api help guide") {
 		t.Error("Overview() does not advertise ir api help guide")
 	}
-	if sec := Find([]string{"guide", "access"}); !strings.Contains(sec, "Admin[Bash]") || strings.Contains(sec, "## 6. Link") {
+	if sec := Find([]string{"guide", "access"}); !strings.Contains(sec, "Member") || strings.Contains(sec, "Admin[Bash]") || strings.Contains(sec, "## 6. Link") {
 		t.Errorf("Find([guide access]) unexpected:\n%s", sec)
 	}
 	if sec := Find([]string{"guide", "link"}); !strings.Contains(sec, "v2 Pairing") || strings.Contains(sec, "## 2. Access") {

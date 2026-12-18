@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -104,57 +103,6 @@ func TestAdminPeersCanEditEachOther(t *testing.T) {
 	}
 	if code := l.asLogin(l.s.webToken, master, "DELETE", grantPath("link:lk1", pAdmin), nil, nil); code != 200 {
 		t.Fatalf("master revoke link admin: %d", code)
-	}
-}
-
-func TestGuildVisibility(t *testing.T) {
-	t.Parallel()
-	l := startIndexed(t)
-	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	master := l.addGuest("master")
-	admin := l.addGuest("admin")
-	peerAdmin := l.addGuest("admin2")
-	user := l.addGuest("user")
-	l.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: l.s.personID(master)}, nil)
-	if err := l.s.setHostAccess(admin, store.Access{Admin: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.setHostAccess(peerAdmin, store.Access{Admin: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.setHostAccess(user, store.Access{All: true}); err != nil {
-		t.Fatal(err)
-	}
-
-	pubDir := filepath.Join(l.work, "pub")
-	secDir := filepath.Join(l.work, "sec")
-	_ = os.MkdirAll(pubDir, 0o755)
-	_ = os.MkdirAll(secDir, 0o755)
-	var pub, sec api.Workspace
-	l.want(200, "socket", "POST", "/v1/internal/guilds", api.NewGuild{Name: "pub", Path: atHost(pubDir)}, &pub)
-	l.want(200, "socket", "POST", "/v1/internal/guilds", api.NewGuild{Name: "sec", Path: atHost(secDir)}, &sec)
-
-	// Visibility endpoint: both see every group; a Member edits peer Members and Restricted users, never itself or Master.
-	var mv, av api.GuildVisibility
-	if code := l.asLogin(l.s.webToken, master, "GET", "/v1/internal/guilds/visibility", nil, &mv); code != 200 {
-		t.Fatalf("master visibility: %d", code)
-	}
-	if !mv.Master || !slices.ContainsFunc(mv.Guilds, func(g api.Workspace) bool { return g.ID == sec.ID }) {
-		t.Fatalf("master visibility: %+v", mv.Guilds)
-	}
-	if code := l.asLogin(l.s.webToken, admin, "GET", "/v1/internal/guilds/visibility", nil, &av); code != 200 {
-		t.Fatalf("admin visibility: %d", code)
-	}
-	if av.Master || !slices.ContainsFunc(av.Guilds, func(g api.Workspace) bool { return g.ID == sec.ID }) {
-		t.Fatalf("admin visibility: %+v", av.Guilds)
-	}
-	for _, m := range av.Members {
-		if (m.Master || m.Who == l.s.personID(admin)) && m.CanEdit {
-			t.Fatalf("admin should not be able to edit %+v", m)
-		}
-		if (m.Who == l.s.personID(peerAdmin) || m.Who == l.s.personID(user)) && !m.CanEdit {
-			t.Fatalf("admin should be able to edit %+v", m)
-		}
 	}
 }
 

@@ -391,7 +391,7 @@ func (s *Server) validateApprovers(ch, member string, list []string) error {
 			continue
 		}
 		if !s.eligibleApprover(entry) {
-			return fmt.Errorf("%w: %s cannot approve tools here. Choose a member with Admin[Bash] or a channel agent", channel.ErrApprovers, entry)
+			return fmt.Errorf("%w: %s cannot approve tools here. Choose a Member or a channel agent", channel.ErrApprovers, entry)
 		}
 	}
 	return s.approverRing(ms, member, clean)

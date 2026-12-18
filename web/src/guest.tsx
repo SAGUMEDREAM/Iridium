@@ -70,7 +70,6 @@ export function useAccessWrite(machine: string, onSaved?: () => void) {
         qc.invalidateQueries({ queryKey: ["apps"] }),
         qc.invalidateQueries({ queryKey: ["card"] }),
         qc.invalidateQueries({ queryKey: ["machineAccess", machine] }),
-        qc.invalidateQueries({ queryKey: ["guildVisibility"] }),
         qc.invalidateQueries({ queryKey: ["actors"] }),
         machine.startsWith("agent:") && qc.invalidateQueries({ queryKey: agentsQ.queryKey }),
       ]);

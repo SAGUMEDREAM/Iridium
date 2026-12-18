@@ -10,12 +10,10 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 - **Name pool**: Unnamed new agents draw a free name from the node's pool (`ir utils names`).
 
 ## 2. Access Model & Rosters (0.3.0)
-- **Host & Link (5 tiers)** (`Settings › Members / 成员`, `Settings › Link`):
-  - **Master / 机主** (Host only): Sole owner; same rights as `Admin[Bash]`, cannot be edited/removed by other admins; changed only in local terminal via `ir master`.
-  - **Admin[Bash]**: Full admin — rosters, outgoing Links, public access, host shell/credentials, updates, harness install, storage cleanup, all groups/agents.
-  - **Admin**: Workspace admin — roles, name pool, bots, invites & member tiers (within own rights), archival, all open groups; no host shell, updates, or outgoing Link management.
-  - **User**: All open groups & shared agents, read-only roles & name pool, normal channel work; no config edits or host shell.
-  - **User[Guild]**: Assigned groups and their channels only, read-only roles; cannot see other groups or pull shared agents into external channels.
+- **Host & Link (3 tiers)** (`Settings › Members / 成员`, `Settings › Link`):
+  - **Master** (Host only): Sole owner with full `Member` rights; cannot be edited/removed by other members; changed only in local terminal via `ir master`. Also manages `agent:<kind>` `Link` grants and wildcard `<node>/*` rows.
+  - **Member**: Full admin and host access — host shell/files/credentials, rosters (including granting, editing, and removing peer Members), bots, scripts, crons, invites, outgoing Links, public access, updates, harness install, storage cleanup, and all groups/agents.
+  - **Restricted**: All groups or selected groups only, read-only roles & name pool, normal channel work and shared agents (when granted all groups); no config edits or host shell/files. Link wildcard `<peer>/*` defaults here.
 - **Lite Bash & Credential rosters (2 tiers)**: The account that requested the connection code or created the credential is its owner. Grants are **Use / 使用** (login or `<node>/*` all local members) or **Manage / 管理** (use + edit roster).
 - **Turn identity & 403**: Agent turns inherit the initiator's login. In-person operations (public toggle, Master change, out-of-root approval) cannot be self-approved by agents; quote the 403 message's required right and who can grant it.
 

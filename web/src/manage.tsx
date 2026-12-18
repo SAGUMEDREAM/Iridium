@@ -13,7 +13,6 @@ import {
   ChevronRight,
   Copy,
   Cpu,
-  Eye,
   HardDrive,
   Inbox,
   KeyRound,
@@ -82,7 +81,7 @@ import { errText, nameError, toast } from "./toast";
 import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, IrMark, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
-import { actorsQ, GroupsVisibilityPage, guildVisibilityQ, LocalScriptsBlock, PeerActors } from "./groupvisibility";
+import { actorsQ, LocalScriptsBlock, PeerActors } from "./actors";
 import { ComputerFace } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -104,7 +103,7 @@ const HERE = "manage";
  *  you; 外观, 风味装饰, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 轻量 Bash 连接, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "fun" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "computers" | "secrets" | "members" | "groups" | "apps" | "guide";
+type Top = "me" | "looks" | "fun" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "computers" | "secrets" | "members" | "apps" | "guide";
 const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
@@ -207,7 +206,7 @@ export function SettingsWindow({
   }
   if (seesSecrets) tops.push("secrets");
   if (me) tops.push("computers");
-  if (manages) tops.push("members", "groups");
+  if (manages) tops.push("members");
 
   // Merge outgoing and incoming Links for the same peer node into a single entry showing the peer's
   // circular PeerFace avatar, name, and a bottom-right corner badge for one-way links.
@@ -430,7 +429,6 @@ export function SettingsWindow({
             )}
           {/* 成员 and Bot up beside Agents (kumo #31: "成员 Bot 往上放 agents 页面"). */}
           {manages && row("members", icon(Users, "members"), t("manage.members"), n(logins.length), () => links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id))))}
-          {manages && row("groups", icon(Eye, "groups"), t("settings.groups"), undefined, () => void qc.prefetchQuery(guildVisibilityQ))}
           {(manages || bash) && row("apps", icon(Plug, "apps"), t("settings.apps"), n(apps.length), () => {
             if (adminBash(me)) botWorkAhead(me!.id);
             if (manages) void qc.prefetchQuery(actorsQ());
@@ -555,8 +553,6 @@ export function SettingsWindow({
       <SecretsList />
     ) : cur === "members" ? (
       <MembersList logins={logins} invites={invites} invite={!!me?.public} links={links} apps={allApps} appLogins={appLogins} />
-    ) : cur === "groups" ? (
-      <GroupsVisibilityPage Head={Head} />
     ) : cur === "apps" ? (
       <AppsList apps={apps} appLogins={appLogins} />
     ) : cur === NEW_APP ? (

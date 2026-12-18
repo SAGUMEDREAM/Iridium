@@ -140,41 +140,6 @@ type FolderReply struct {
 	Path string `json:"path"`
 }
 
-// GuildVisibility is GET /v1/internal/guilds/visibility: group visibility managed independently of
-// machine permissions (kumo #206).
-type GuildVisibility struct {
-	Master  bool               `json:"master"`
-	Guilds  []Workspace        `json:"guilds"`
-	Members []VisibilityMember `json:"members"`
-	Links   []VisibilityLink   `json:"links"`
-}
-
-// VisibilityMember is one host principal (user, bot, script, or cron) shown on the group visibility
-// page. CanEdit is false for the Master and for other Admins when the caller is not the Master.
-type VisibilityMember struct {
-	Who     string  `json:"who"`
-	Name    string  `json:"name"`
-	Avatar  string  `json:"avatar,omitempty"`
-	Kind    string  `json:"kind"`
-	Master  bool    `json:"master,omitempty"`
-	Admin   bool    `json:"admin,omitempty"`
-	All     bool    `json:"all,omitempty"`
-	Guilds  []int64 `json:"guilds,omitempty"`
-	CanEdit bool    `json:"canEdit"`
-}
-
-// VisibilityLink is one outgoing paired Link shown on the group visibility page.
-type VisibilityLink struct {
-	ID       string  `json:"id"`
-	App      string  `json:"app,omitempty"`
-	Name     string  `json:"name"`
-	On       bool    `json:"on"`
-	All      bool    `json:"all,omitempty"`
-	Groups   []int64 `json:"groups,omitempty"`
-	Declined []int64 `json:"declined,omitempty"`
-	CanEdit  bool    `json:"canEdit"`
-}
-
 // ActorList is GET /v1/internal/actors[?node=<ref>]: read-only listing of approved bots, channel
 // scripts, and cron triggers on a node (kumo #202, #216).
 type ActorList struct {

@@ -151,7 +151,6 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/roles/{id}":                     {who: "HMSL", nf: true},
 	"GET internal/roles/{id}/avatar":                 {who: "HMSGNAPLKR", nf: true},
 	"GET internal/personas":                          {who: "HMSGNALK"},
-	"GET internal/guilds/visibility":                 {who: "HMS", skip: true}, // requires discovery; TestGuildVisibility
 	"POST internal/guilds":                           {who: "HMS", skip: true},  // not there without folder discovery (tests): TestCreateGuild
 	"GET internal/guilds/{id}/avatar":                {who: "HMSGAPLK", skip: true}, // requires discovery; TestLogicalGuild
 	"PUT internal/guilds/{id}/avatar":                {who: "HMS", skip: true},

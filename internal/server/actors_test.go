@@ -94,16 +94,16 @@ func TestScriptAndCronUnifiedAccessAndUpgrade(t *testing.T) {
 		t.Fatalf("cronActorOrigin: %+v", co)
 	}
 
-	// Guild visibility & actors list include both script and cron.
-	var vis api.GuildVisibility
-	if code := l.asLogin(l.s.webToken, master, "GET", "/v1/internal/guilds/visibility", nil, &vis); code != 200 {
-		t.Fatalf("visibility: %d", code)
+	// Actors list includes both script and cron.
+	var actors api.ActorList
+	if code := l.asLogin(l.s.webToken, master, "GET", "/v1/internal/actors", nil, &actors); code != 200 {
+		t.Fatalf("actors: %d", code)
 	}
-	if !slices.ContainsFunc(vis.Members, func(m api.VisibilityMember) bool { return m.Who == scriptWho && m.Kind == "script" }) {
-		t.Fatalf("visibility missing script: %+v", vis.Members)
+	if !slices.ContainsFunc(actors.Scripts, func(m api.ActorInfo) bool { return m.Who == scriptWho }) {
+		t.Fatalf("actors missing script: %+v", actors.Scripts)
 	}
-	if !slices.ContainsFunc(vis.Members, func(m api.VisibilityMember) bool { return m.Who == cronWho && m.Kind == "cron" }) {
-		t.Fatalf("visibility missing cron: %+v", vis.Members)
+	if !slices.ContainsFunc(actors.Crons, func(m api.ActorInfo) bool { return m.Who == cronWho }) {
+		t.Fatalf("actors missing cron: %+v", actors.Crons)
 	}
 
 	// Rename moves access row; delete removes it.

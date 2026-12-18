@@ -103,7 +103,6 @@ for (const bash of [false, true]) {
       </Dialog.Root>,
     );
     expect(label(t("manage.members"))(document.body)).toBe(true);
-    expect(label(t("settings.groups"))(document.body)).toBe(true);
     expect(label(t("settings.roles"))(document.body)).toBe(true);
     expect(label("Harness")(document.body)).toBe(true);
     // 凭据: every login in person (its own and those shared with it).

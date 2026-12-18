@@ -140,10 +140,7 @@ const loadPanels = () => {
   // The quota, which the window's kinds of agent show (host admins and above).
   if (me?.admin || canUseHost(me)) void queryClient.prefetchQuery(quotaQ);
   if (me?.admin) {
-    void import("./groupvisibility").then((m) => {
-      void queryClient.prefetchQuery(m.guildVisibilityQ);
-      void queryClient.prefetchQuery(m.actorsQ());
-    });
+    void import("./actors").then((m) => void queryClient.prefetchQuery(m.actorsQ()));
   }
   if (adminBash(me)) {
     void queryClient.prefetchQuery(programsQ);

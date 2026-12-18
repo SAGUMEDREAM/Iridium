@@ -76,7 +76,6 @@ import type {
   Workspace,
   FolderPatch,
   GuildPatch,
-  GuildVisibility,
   NewGuild,
   ActorList,
 } from "./types.gen";
@@ -623,7 +622,6 @@ export const api = {
   declineGuild: (node: string, id: number) => write<{ ok: boolean }>("POST", `/v1/internal/nodes/${encodeURIComponent(node)}/guilds/${id}/decline`),
   deleteGuild: (id: number) => write<{ ok: boolean }>("DELETE", `/v1/internal/guilds/${id}`),
   patchGuild: (id: number, p: GuildPatch) => writeAgain<{ ok: boolean }>("PATCH", `/v1/internal/guilds/${id}`, p),
-  guildVisibility: () => get<GuildVisibility>("/v1/internal/guilds/visibility"),
   actors: (node?: string) => get<ActorList>(node ? `/v1/internal/actors?node=${enc(node)}` : "/v1/internal/actors"),
   guildAvatar: (id: number, image: Blob | null) => write<{ ok: boolean }>(image ? "PUT" : "DELETE", "/v1/internal/guilds/" + id + "/avatar", image ?? undefined),
   setGuildOrder: (keys: string[]) => writeAgain<{ ok: boolean }>("PUT", "/v1/internal/guilds/order", { keys }),

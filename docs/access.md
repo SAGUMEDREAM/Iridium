@@ -13,7 +13,7 @@
   - `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部群组与共享 Agent，以及管理其他 `Member`、`Restricted`、Bot、脚本与定时任务权限（仅不能修改或移除 `Master`；发起或批准出站/回程 Link 时，对端确认方默认获 `Member`）。
   - `受限` / `Restricted`（`admin=0, bash=0`，原 `User` / `User[Guild]`）：按全部群组（`all=1`）或指定群组（`guilds=[…]`）限定可见范围，可聊天、叫起共享 Agent（全部组时）与只读角色/命名池；不可改配置，无宿主机文件或终端权限（仍可使用自己名下的轻量 Bash 连接）。Link 通配行 `<对面节点>/*` 默认落在此档。
 
-> **群组与权限分离**：共享文件夹组（`groups` / `guilds`）仅决定频道与侧栏可见范围，不再提供 `files only` 磁盘访问，也不再限制 `Admin` 启动远端 Agent 的工作目录。设置页新增「群组可视」（`GET /v1/internal/guilds/visibility`）统一管理各成员/自动化/Link 的可见组。
+> **群组与权限分离**：共享文件夹组（`groups` / `guilds`）仅决定频道与侧栏可见范围，不再提供 `files only` 磁盘访问，也不再限制 `Member` 启动远端 Agent 的工作目录。
 
 ## 数据
 
@@ -69,7 +69,6 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 - `PUT /v1/internal/machines/{m}/access/{who} {admin?, bash?, guilds?}` 修改权限，`DELETE …/{who}` 撤权。
 - `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 的 Master，或由 Computer、凭据的 Master 本人转让给本机另一个登录，名单清空（对 `link:*` 返回 400）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
 - `POST internal/invites` 用 `{bash | guilds, admin}` 指定权限。移除 `PUT …/logins/{login}/guest`。`GET internal/me` 的 `guest` 换成 `admin`、`bash`。
-- `GET /v1/internal/guilds/visibility` 返回群组与成员、Bot、脚本、定时任务及出站 Link 的可见范围（设置 › 群组可视）。
 - `GET /v1/internal/actors[?node=<节点>]` 严格只读列出已批准的 Bot、频道脚本和定时唤醒（不含令牌与脚本源码）；支持跨节点查看，不提供跨节点写操作。
 - `DELETE /v1/internal/sessions/{id}/turn/permission` 由本人（含已绑定登录；Agent 与 Bot 返回 403）从当前运行回合撤销**自己的**权限，不停止回合；仅剩 0 个持有方时标记 `turnRevoked=true`，后续 `ir` 机器调用立即 403。
 
@@ -119,7 +118,7 @@ A 给 B 后，A 上对该 Link 有 `Admin` 的登录可以进入 B 上有 A 的 
 - C 下挂的轻量 Bash 电脑属于 C 自身设备，不计为第 4 跳。
 - 第 4 台 Iridium 节点（`D`）硬性拦截，返回 `403 fourth_hop_refused`，须经公网认证另建直连。
 - 新旧混跑：旧版节点省略 `Iridium-Link-Hops` 时，接收方按第 1 跳计；三节点中转需要目标节点 C 也升至支持本版本后生效（旧版 C 仍拒绝第三跳）。
-- 回合权限并集与自撤销：运行中回合有 `成员` / `机主` 插话时自动并入活跃持有方（`SessionState.turnHolders`），`受限` 插话不增加权限并在提示中附带当前权限线说明；所有按资源（主机、个人电脑、Link 转发、凭据）的并集判权统一经单入口 `Server.turnMay` 实时核对当前未撤销持有人（不沿用请求开始时的陈旧身份），本机级单身份路由经 `actsAs` 优先取活跃的 `成员` / `机主`（`originOf` 始终返回发起人以维持归属不变）；回合多输入与撤销记录随 `turnstate:<id>` 持久化并在回合结束时清理，跨节点托管 Agent（频道在 B、Agent 在 A）撤销时同步通知执行节点 `RevokeTurn`，成员降级或移除时实时推送 `SessionState`；顶栏工作键底部以 2px 分段细条展示，展开后每个 Agent 为两行（任务行 + 权限行），仅当前查看者自己的标签带 `×` 撤销键。
+- 回合权限并集与自撤销：运行中回合有 `Member` / `Master` 插话时自动并入活跃持有方（`SessionState.turnHolders`），`Restricted` 插话不增加权限并在提示中附带当前权限线说明；所有按资源（主机、个人电脑、Link 转发、凭据）的并集判权统一经单入口 `Server.turnMay` 实时核对当前未撤销持有人（不沿用请求开始时的陈旧身份），本机级单身份路由经 `actsAs` 优先取活跃的 `Member` / `Master`（`originOf` 始终返回发起人以维持归属不变）；回合多输入与撤销记录随 `turnstate:<id>` 持久化并在回合结束时清理，跨节点托管 Agent（频道在 B、Agent 在 A）撤销时同步通知执行节点 `RevokeTurn`，成员降级或移除时实时推送 `SessionState`；顶栏工作键底部以 2px 分段细条展示（单人使用本人颜色），展开后每个 Agent 为两行（任务行 + 无框权限行），仅当前查看者自己且持有方多于 1 人时显示 `×` 撤销键。
 
 ## 设置与撤权
 

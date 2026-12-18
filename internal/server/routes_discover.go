@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +35,6 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	// computer joined here by hand alone (kumo, 2026-12-08). Their names, order: the panels'. A
 	// session's place (Satori's channel.update), a folder's marks (channel.update of
 	// folder:<path>) are Satori's.
-	mux.HandleFunc("GET /v1/internal/guilds/visibility", s.admin(s.guildVisibility))
 	mux.HandleFunc("POST /v1/internal/guilds", s.createGuild)
 	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.admin(s.patchGuild))
 	mux.HandleFunc("DELETE /v1/internal/guilds/{id}", s.admin(s.deleteGuild))
@@ -249,104 +246,6 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 		err = s.Discover.MoveGroup(id, *req.Position)
 	}
 	s.discoverDone(w, err)
-}
-
-func (s *Server) guildVisibility(w http.ResponseWriter, r *http.Request) {
-	c := callerOf(r)
-	master := s.isMasterCaller(c)
-	out := api.GuildVisibility{
-		Master:  master,
-		Guilds:  []api.Workspace{},
-		Members: []api.VisibilityMember{},
-		Links:   []api.VisibilityLink{},
-	}
-	if s.Discover != nil {
-		ws, err := s.Discover.Workspaces()
-		if err != nil {
-			s.fault(w, r, err)
-			return
-		}
-		out.Guilds = append(out.Guilds, ws...)
-	}
-	apps, err := s.allApps()
-	if err != nil {
-		s.fault(w, r, err)
-		return
-	}
-	list, err := s.st.AccessList(store.Host)
-	if err != nil {
-		s.fault(w, r, err)
-		return
-	}
-	for _, l := range apps.Logins {
-		var who, kind string
-		switch {
-		case l.App == s.self:
-			who, kind = s.personID(l.ID), "user"
-		case l.ApprovedAt > 0:
-			info, ok := s.gate().Endpoint(l.App)
-			if !ok || !s.appMayManageLogins(info) {
-				continue
-			}
-			who, kind = ident.BotOf(s.self, l.App, l.ID), "bot"
-		default:
-			continue
-		}
-		isMaster := list.Master != "" && who == list.Master
-		a := list.Users[who]
-		if isMaster {
-			a = store.Access{Admin: true, Bash: true, All: true}
-		}
-		out.Members = append(out.Members, api.VisibilityMember{
-			Who:     who,
-			Name:    cmp.Or(l.Name, l.ID),
-			Avatar:  l.Avatar,
-			Kind:    kind,
-			Master:  isMaster,
-			Admin:   a.Admin,
-			All:     a.All,
-			Guilds:  a.Guilds,
-			CanEdit: s.canManageAccess(c, store.Host, who, list),
-		})
-	}
-	out.Members = append(out.Members, s.actorVisibilityMembers(c, list)...)
-	slices.SortFunc(out.Members, func(a, b api.VisibilityMember) int {
-		if a.Master != b.Master {
-			if a.Master {
-				return -1
-			}
-			return 1
-		}
-		if a.Admin != b.Admin {
-			if a.Admin {
-				return -1
-			}
-			return 1
-		}
-		if a.Kind != b.Kind {
-			return strings.Compare(a.Kind, b.Kind)
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
-	for _, v := range s.linkViews(c) {
-		if v.App == "" {
-			continue
-		}
-		out.Links = append(out.Links, api.VisibilityLink{
-			ID:       v.ID,
-			App:      v.App,
-			Name:     cmp.Or(v.Name, v.App),
-			On:       v.On,
-			All:      v.All,
-			Groups:   v.Groups,
-			Declined: v.Declined,
-			CanEdit:  true,
-		})
-	}
-	slices.SortFunc(out.Links, func(a, b api.VisibilityLink) int {
-		return strings.Compare(a.Name, b.Name)
-	})
-	reply(w, http.StatusOK, out)
 }
 
 func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {

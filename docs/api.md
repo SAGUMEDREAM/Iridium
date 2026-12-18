@@ -132,8 +132,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 |---|---|---|
 | `POST /v1/internal/guilds` | `NewGuild{name?, path?}` → `Workspace` | 群名和目录至少填一项。只填群名时，新频道默认用本机 `~/Iridium`。只填目录时，默认用目录名。`path` 仅支持本机现在在的文件夹，写成地点（`/@ir/host@<节点>/<路径>`）；非访客可建，别的 Iridium 或接入电脑上的文件夹均回 403 `outside`。没有这个文件夹 422 `no_such_path`，已有这个文件夹的组 409。清掉这个文件夹“删过组”的标记；未分组里（不是手动放进去的）落在它下面的行归进来。 |
 | `PATCH /v1/internal/guilds/{id}` | `GuildPatch{name?, path?, position?}` → `{ok}` | `path` 可绑定或更换目录，传空串只解绑，组内频道保留。`name` 改名。`position` 移到第几个（0 最前，和 `guilds` 的顺序一致；拖动或菜单上移下移）。以前的 `split`（按子文件夹拆开）去掉了（kumo，2026-12-01），拆开过的组照旧（`flat`）。只有面板和本机 |
-| `GET /v1/internal/guilds/visibility` | → `GuildVisibility` | 群组可视总览：返回群组、成员/Bot/脚本/定时任务及出站 Link 的可见组范围；`Admin` 可读 |
-| `GET /v1/internal/actors?node=<节点>` | → `ActorList` | 严格只读列出已批准的 Bot、频道脚本与定时唤醒（不含令牌与脚本源码）；带 `node` 时转发到对应节点（`Admin` 可读，无跨节点写接口） |
+| `GET /v1/internal/actors?node=<节点>` | → `ActorList` | 严格只读列出已批准的 Bot、频道脚本与定时唤醒（不含令牌与脚本源码）；带 `node` 时转发到对应节点（`Member` 可读，无跨节点写接口） |
 | `GET / PUT / DELETE /v1/internal/guilds/{id}/avatar` | 图片或 JSON 中的 `avatar` | 看得到群组即可读头像，设置和删除头像需要本机使用权。图片格式和大小限制同频道头像。 |
 | `PUT /v1/internal/guilds/order` | `GuildOrder{keys}` → `{ok}` | 侧边栏文件夹组完整排序：支持本机分组 `w<id>` 与 Link 远端分组 `w<node>/<id>` 自由混排，持久化至 `group_order` 并通过 `guilds` 状态 `order` 下发。只有面板和本机 |
 | `GET /v1/internal/folders?path=` | → `Folders` | 选择器：只列文件夹，不列隐藏的，按名字排；链接只在指向能进的文件夹时列。`path` 是地点（`/@ir/<电脑>@<节点>/<路径>`）；路径为空或 `~` 是家目录（本机是第一个根）。`parent` 为空表示到顶了 |

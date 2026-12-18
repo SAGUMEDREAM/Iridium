@@ -226,62 +226,6 @@ func (s *Server) upgradeActorAccess() error {
 	return nil
 }
 
-// actorVisibilityMembers appends scripts and cron triggers visible to c into the visibility list.
-func (s *Server) actorVisibilityMembers(c caller, list store.MachineAccess) []api.VisibilityMember {
-	var out []api.VisibilityMember
-	if s.st != nil {
-		if xs, err := s.st.Scripts(""); err == nil {
-			for _, x := range xs {
-				if !s.seesID(c, x.Channel) {
-					continue
-				}
-				who := s.scriptAccessID(x.Channel, x.Name)
-				a := list.Users[who]
-				out = append(out, api.VisibilityMember{
-					Who:     who,
-					Name:    x.Name,
-					Kind:    "script",
-					Admin:   a.Admin,
-					All:     a.All,
-					Guilds:  a.Guilds,
-					CanEdit: s.canManageAccess(c, store.Host, who, list),
-				})
-			}
-		}
-	}
-	if s.ch != nil {
-		seen := map[string]bool{}
-		for _, m := range s.ch.Subscribers() {
-			if !s.seesID(c, m.Channel) {
-				continue
-			}
-			shown := s.ch.ShownIn(m.Channel, m.Session)
-			for _, t := range m.On() {
-				if t.Cron == "" {
-					continue
-				}
-				who := s.cronAccessID(m.Channel, m.Session, t.Cron, t.Text)
-				if seen[who] {
-					continue
-				}
-				seen[who] = true
-				a := list.Users[who]
-				label := strings.TrimSpace(t.Cron + " @" + shown)
-				out = append(out, api.VisibilityMember{
-					Who:     who,
-					Name:    label,
-					Kind:    "cron",
-					Admin:   a.Admin,
-					All:     a.All,
-					Guilds:  a.Guilds,
-					CanEdit: s.canManageAccess(c, store.Host, who, list),
-				})
-			}
-		}
-	}
-	return out
-}
-
 // actorsGet serves GET /v1/internal/actors[?node=<ref>]: read-only listing of approved bots,
 // channel scripts, and cron triggers (kumo #202, #216 — strictly read-only, no cross-node edits).
 func (s *Server) actorsGet(w http.ResponseWriter, r *http.Request) {

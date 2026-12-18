@@ -2944,44 +2944,6 @@ export interface FolderReply {
   path: string;
 }
 /**
- * GuildVisibility is GET /v1/internal/guilds/visibility: group visibility managed independently of
- * machine permissions (kumo #206).
- */
-export interface GuildVisibility {
-  master: boolean;
-  guilds: Workspace[];
-  members: VisibilityMember[];
-  links: VisibilityLink[];
-}
-/**
- * VisibilityMember is one host principal (user, bot, script, or cron) shown on the group visibility
- * page. CanEdit is false for the Master and for other Admins when the caller is not the Master.
- */
-export interface VisibilityMember {
-  who: string;
-  name: string;
-  avatar?: string;
-  kind: string;
-  master?: boolean;
-  admin?: boolean;
-  all?: boolean;
-  guilds?: number /* int64 */[];
-  canEdit: boolean;
-}
-/**
- * VisibilityLink is one outgoing paired Link shown on the group visibility page.
- */
-export interface VisibilityLink {
-  id: string;
-  app?: string;
-  name: string;
-  on: boolean;
-  all?: boolean;
-  groups?: number /* int64 */[];
-  declined?: number /* int64 */[];
-  canEdit: boolean;
-}
-/**
  * ActorList is GET /v1/internal/actors[?node=<ref>]: read-only listing of approved bots, channel
  * scripts, and cron triggers on a node (kumo #202, #216).
  */
