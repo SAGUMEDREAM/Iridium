@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,7 +21,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/ebitengine/purego"
-	"golang.org/x/image/bmp"
+	_ "golang.org/x/image/bmp"
 )
 
 type cgPoint struct {
@@ -58,6 +59,15 @@ const (
 )
 
 type darwinCG struct {
+	windowImage              func(cgRect, uint32, uint32, uint32) uintptr
+	imageWidth               func(uintptr) uintptr
+	imageHeight              func(uintptr) uintptr
+	createRGB                func() uintptr
+	bitmapContext            func(*byte, uintptr, uintptr, uintptr, uintptr, uintptr, uint32) uintptr
+	drawImage                func(uintptr, cgRect, uintptr)
+	imageRelease             func(uintptr)
+	colorSpaceRelease        func(uintptr)
+	contextRelease           func(uintptr)
 	mainDisplayID            func() uint32
 	getActiveDisplayList     func(maxDisplays uint32, activeDisplays *uint32, displayCount *uint32) int32
 	displayBounds            func(display uint32) cgRect
@@ -105,6 +115,17 @@ func loadCG() (*darwinCG, error) {
 		}
 
 		api := &darwinCG{}
+		if sym, err := purego.Dlsym(cg, "CGWindowListCreateImage"); err == nil && sym != 0 {
+			purego.RegisterFunc(&api.windowImage, sym)
+			purego.RegisterLibFunc(&api.imageWidth, cg, "CGImageGetWidth")
+			purego.RegisterLibFunc(&api.imageHeight, cg, "CGImageGetHeight")
+			purego.RegisterLibFunc(&api.createRGB, cg, "CGColorSpaceCreateDeviceRGB")
+			purego.RegisterLibFunc(&api.bitmapContext, cg, "CGBitmapContextCreate")
+			purego.RegisterLibFunc(&api.drawImage, cg, "CGContextDrawImage")
+			purego.RegisterLibFunc(&api.imageRelease, cg, "CGImageRelease")
+			purego.RegisterLibFunc(&api.colorSpaceRelease, cg, "CGColorSpaceRelease")
+			purego.RegisterLibFunc(&api.contextRelease, cg, "CGContextRelease")
+		}
 		purego.RegisterLibFunc(&api.mainDisplayID, cg, "CGMainDisplayID")
 		purego.RegisterLibFunc(&api.getActiveDisplayList, cg, "CGGetActiveDisplayList")
 		purego.RegisterLibFunc(&api.displayBounds, cg, "CGDisplayBounds")
@@ -213,46 +234,96 @@ func (b *darwinBackend) Displays() ([]Display, error) {
 }
 
 func (b *darwinBackend) Capture(ctx context.Context, display Display) (image.Image, error) {
-	// Use macOS screencapture (ScreenCaptureKit-backed on modern macOS, works across macOS 15-27+).
-	// Prefer BMP first to avoid PNG compression overhead (~5x faster encode/decode), fallback to PNG.
-	tmpDir := os.TempDir()
-	base := filepath.Join(tmpDir, fmt.Sprintf("ir-cu-cap-%d-%d", os.Getpid(), time.Now().UnixNano()))
-	displayArg := fmt.Sprintf("%d", display.Index+1)
-
-	bmpPath := base + ".bmp"
-	defer os.Remove(bmpPath)
-	cmd := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-t", "bmp", "-D", displayArg, bmpPath)
-	if out, err := cmd.CombinedOutput(); err == nil {
-		if f, err := os.Open(bmpPath); err == nil {
-			img, decErr := bmp.Decode(f)
-			f.Close()
-			if decErr == nil {
-				return img, nil
-			}
-		}
-	} else if !b.cg.preflightScreenCapture() {
-		return nil, fmt.Errorf("screencapture denied (Screen Recording permission missing): %s", strings.TrimSpace(string(out)))
+	if b.cg.windowImage == nil {
+		return b.captureCommand(ctx, "-D", strconv.Itoa(display.Index+1))
 	}
-
-	pngPath := base + ".png"
-	defer os.Remove(pngPath)
-	cmd = exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-t", "png", "-D", displayArg, pngPath)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		if !b.cg.preflightScreenCapture() {
-			return nil, fmt.Errorf("screencapture failed (Screen Recording permission missing): %s", strings.TrimSpace(string(out)))
-		}
-		return nil, fmt.Errorf("screencapture failed: %w (%s)", err, strings.TrimSpace(string(out)))
+	bounds := b.cg.displayBounds(display.ID)
+	if bounds.W <= 0 || bounds.H <= 0 {
+		return nil, fmt.Errorf("display %d unavailable", display.ID)
 	}
-	f, err := os.Open(pngPath)
+	return b.captureImage(ctx, bounds, cgWindowListOptionOnScreenOnly, 0, 0)
+}
+
+func (b *darwinBackend) captureImage(ctx context.Context, bounds cgRect, options, id, flags uint32) (image.Image, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	cg := b.cg
+	img := cg.windowImage(bounds, options, id, flags)
+	if img == 0 {
+		if !cg.preflightScreenCapture() {
+			return nil, fmt.Errorf("Screen Recording permission missing")
+		}
+		return nil, fmt.Errorf("CGWindowListCreateImage failed (window %d)", id)
+	}
+	defer cg.imageRelease(img)
+	w, h := cg.imageWidth(img), cg.imageHeight(img)
+	if w == 0 || h == 0 || w > math.MaxInt/4/h {
+		return nil, fmt.Errorf("invalid capture dimensions %dx%d", w, h)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rgb := cg.createRGB()
+	if rgb == 0 {
+		return nil, fmt.Errorf("CGColorSpaceCreateDeviceRGB failed")
+	}
+	defer cg.colorSpaceRelease(rgb)
+
+	// Let CoreGraphics convert BGRA (including padded rows) directly into
+	// Go's premultiplied RGBA layout. The context borrows Pix until release.
+	dst := image.NewRGBA(image.Rect(0, 0, int(w), int(h)))
+	var pin runtime.Pinner
+	pin.Pin(&dst.Pix[0])
+	defer pin.Unpin()
+	const rgba = 4<<12 | 1 // kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast
+	bitmap := cg.bitmapContext(&dst.Pix[0], w, h, 8, uintptr(dst.Stride), rgb, rgba)
+	if bitmap == 0 {
+		return nil, fmt.Errorf("CGBitmapContextCreate failed")
+	}
+	defer cg.contextRelease(bitmap)
+	cg.drawImage(bitmap, cgRect{W: float64(w), H: float64(h)}, img)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return dst, nil
+}
+
+// Only used on systems without CGWindowListCreateImage.
+func (b *darwinBackend) captureCommand(ctx context.Context, args ...string) (image.Image, error) {
+	dir, err := os.MkdirTemp("", "ir-cu-cap-")
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	img, _, err := image.Decode(f)
-	if err != nil {
-		return nil, fmt.Errorf("decode captured png: %w", err)
+	defer os.RemoveAll(dir)
+	for _, format := range []string{"bmp", "png"} {
+		path := filepath.Join(dir, "frame."+format)
+		argv := append([]string{"-x", "-t", format}, args...)
+		cmd := exec.CommandContext(ctx, "/usr/sbin/screencapture", append(argv, path)...)
+		var out []byte
+		if out, err = cmd.CombinedOutput(); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if !b.cg.preflightScreenCapture() {
+				return nil, fmt.Errorf("Screen Recording permission missing")
+			}
+			err = fmt.Errorf("screencapture failed: %w (%s)", err, strings.TrimSpace(string(out)))
+			continue
+		}
+		var f *os.File
+		f, err = os.Open(path)
+		if err != nil {
+			continue
+		}
+		var frame image.Image
+		frame, _, err = image.Decode(f)
+		f.Close()
+		if err == nil {
+			return frame, nil
+		}
 	}
-	return img, nil
+	return nil, err
 }
 
 func (b *darwinBackend) requireAccessibility() error {
