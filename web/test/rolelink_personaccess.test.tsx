@@ -138,7 +138,7 @@ test("Settings members' cards apply at once, and LoginDetail's tier menu never t
   expect(card("home/k1").querySelectorAll('[role="switch"]:not([disabled])').length).toBe(0);
   await act(async () => card("home/u1").querySelector<HTMLElement>('[role="button"]')!.click());
   await act(async () => card("home/u1").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
-  expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, bash: true, all: true, guilds: [], harness: ["*"], shareLink: false });
+  expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, all: false, guilds: [], harness: ["*"], shareLink: false });
 
   // The Otae Link's page: its 全部账号 first; rin, with no row, has the default; a group taken from it is its own row.
   const otaeNav = el.querySelector<HTMLElement>('[data-flip="settings:m:lk1"]')!;
@@ -149,7 +149,7 @@ test("Settings members' cards apply at once, and LoginDetail's tier menu never t
   expect(el.textContent).not.toContain("·");
   await act(async () => card("peer/rin").querySelector<HTMLElement>('[role="button"]')!.click());
   await act(async () => card("peer/rin").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
-  expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, bash: true, all: true, guilds: [], harness: ["*"], shareLink: false });
+  expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, all: true, guilds: [], harness: ["*"], shareLink: false });
 
   // Switch back to 本机 and open sora's LoginDetail (its card's 账号详情), where ownership is also outside the tier menu.
   await act(async () => el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!.click());

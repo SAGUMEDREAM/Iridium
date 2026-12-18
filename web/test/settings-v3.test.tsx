@@ -184,7 +184,7 @@ describe("Settings v3 (S2)", () => {
       t("link.dirIn", { name: "StarFX-GServ" }) + t("link.sharedHere"),
     ]);
     expect(el.textContent).toContain("Iridium 开发");
-    expect(el.textContent).toContain("Bash");
+    expect(el.querySelectorAll("section[data-settings-block]")[2]!.textContent).not.toContain("Bash");
     expect(el.textContent).not.toContain("Master");
     expect(el.textContent).not.toContain("Restricted");
     expect(el.textContent).not.toContain("/*");
@@ -203,7 +203,7 @@ describe("Settings v3 (S2)", () => {
 
     // Account binding lives at the top of 成员与 Bot › 本机.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!);
-    const mine = [...el.querySelectorAll<HTMLElement>('[role="button"][aria-expanded]')].find((b) => b.textContent?.includes(t("bind.unboundCount", { n: 1 })))!;
+    const mine = [...el.querySelectorAll<HTMLElement>('[role="button"][aria-expanded]')].find((b) => b.textContent?.includes(t("bind.unbound")))!;
     await click(mine);
     expect(el.textContent).toContain(t("bind.unbound"));
     const bindKey = [...el.querySelectorAll("button")].find((b) => b.textContent === t("bind.start"))!;
@@ -350,5 +350,39 @@ describe("Settings v3 (S2)", () => {
 
     await click(ret);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("My account drops unbound count when bound, and disconnected Links/computers grey out in Settings", async () => {
+    const offlinePeer: App = { id: "ir_otae", name: "otae", type: "iridium", online: false, usedToday: 0, received: { on: true, offered: ["claude"], all: false, groups: [], folders: [], users: [] } } as App;
+    const offlineLink: ServerLink = { id: "lk_off", name: "otae", url: "https://otae.example", app: "ir_otae", on: true, connected: false, all: false, groups: [], offered: [] };
+    const offlineMac: App = { ...MAC, online: false };
+    const appsPayload = { apps: [HOST, offlineMac, PEER, offlinePeer], logins: LOGINS, invites: [], links: [OUT_LINK, offlineLink] };
+    queryClient.setQueryData(["apps"], appsPayload);
+    vi.spyOn(api, "apps").mockResolvedValue(appsPayload as never);
+    setCarried("binds", {
+      binds: [{ here: "home/k1", there: "ir_starfx/alice", peer: "ir_starfx", peerName: "StarFX-GServ", state: "bound", name: "kumo", hereName: "kumo", thereName: "Alice" }],
+    } as never);
+
+    const el = await draw(<SettingsWindow tab="members" theme="auto" setTheme={() => {}} />);
+
+    // 我的账号 shows only the bound peer name ("已绑定 StarFX-GServ") with no "N 个未绑定" noise.
+    expect(el.textContent).toContain(t("bind.boundTo", { names: "StarFX-GServ" }));
+    expect(el.textContent).not.toContain("个未绑定");
+
+    // Disconnected Link in sidebar (both under 成员与 Bot and Link) has faint row + greyscale avatar.
+    const linkNavRow = el.querySelector<HTMLElement>('[data-flip="settings:k:lk_off"]')!;
+    expect(linkNavRow.className).toContain("opacity-55");
+    expect(linkNavRow.querySelector(".grayscale")).not.toBeNull();
+    const memberLinkRow = el.querySelector<HTMLElement>('[data-flip="settings:m:lk_off"]')!;
+    expect(memberLinkRow.className).toContain("opacity-55");
+    expect(memberLinkRow.querySelector(".grayscale")).not.toBeNull();
+
+    // Opening the disconnected Link detail page greys its header avatar and cached inbound shares.
+    await click(linkNavRow);
+    expect(el.querySelector(".page-head .grayscale")).not.toBeNull();
+
+    // Disconnected Lite Bash computer also greys its avatar in Settings › Lite Bash.
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:computers"]')!);
+    expect(el.querySelector('[data-flip="item:computer:mac"] .grayscale')).not.toBeNull();
   });
 });

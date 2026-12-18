@@ -1839,7 +1839,6 @@ export const en: Dict = {
   "guide.nextChapter": "Next chapter",
   "guide.relatedChapter": "Further reading",
   "bind.boundTo": "Bound {names}",
-  "bind.unboundCount": "{n} unbound",
   "bind.unbound": "Not bound",
   "bind.thereShort": "Bind on their Link page",
   "members.boundAccounts": "Bound accounts",

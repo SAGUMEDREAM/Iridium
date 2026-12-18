@@ -72,7 +72,8 @@ func (s *Server) receivedGrant(c caller, app string) (store.Access, bool) {
 	}
 	var wildcard store.Access
 	for _, u := range a.Users {
-		g := store.Access{Admin: u.Admin, Bash: u.Bash, All: u.All || u.Admin || u.Bash, Guilds: u.Guilds}
+		all := u.All || (u.Harness == nil && (u.Admin || u.Bash) && len(u.Guilds) == 0)
+		g := store.Access{Admin: u.Admin, Bash: u.Bash, All: all, Guilds: u.Guilds}
 		if u.Who == c.ID() {
 			return g, true
 		}

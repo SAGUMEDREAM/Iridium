@@ -1,10 +1,10 @@
-// 成员与 Bot (docs/access.md "成员"; kumo #733, #736, #752, #755, #760, #772, #810): one card a
-// member, its row's rights on it. A card folds open where it is pressed outside its keys: 管理成员,
-// Bash, ShareLink, then its Harness and groups as chips. A Link's 全部账号 card is open for good:
-// what the Link shares, the default of each of its accounts and the most any of them gets.
+// 成员与 Bot (docs/access.md "成员"; kumo #733, #736, #752, #755, #760, #766, #772, #897, #930):
+// one card a member, its row's rights on it. A card folds open where it is pressed outside its
+// keys: 管理成员, ShareLink, then its Harness and groups as chips. A Link's 全部账号 card is open
+// for good: what the Link shares, the default of each of its accounts and the most any of them gets.
 import { useQuery } from "./api/query";
 import { useId, useState, type ReactNode } from "react";
-import { ChevronRight, Link2, ShieldCheck, SquareTerminal, Server, Bot as BotIcon, FileCode2, Clock } from "lucide-react";
+import { ChevronRight, Link2, ShieldCheck, Server, Bot as BotIcon, FileCode2, Clock } from "lucide-react";
 import { api } from "./api/client";
 import type { ActorInfo, Agent, App, Login, MachineMember, ServerLink, ServerLinkOffer } from "./api/types.gen";
 import { actorsQ } from "./actors";
@@ -18,14 +18,14 @@ import { useBinds } from "./who";
 const ALL = "*";
 
 /** A member's row as the page edits it (api.MachineGrant with its Harness and ShareLink said). */
-export type Row = { admin: boolean; bash: boolean; all: boolean; guilds: number[]; harness: string[]; shareLink: boolean };
+export type Row = { admin: boolean; all: boolean; guilds: number[]; harness: string[]; shareLink: boolean };
 
 export const rowOf = (m?: MachineMember): Row | undefined =>
-  m && { admin: m.admin, bash: m.bash, all: !!m.all, guilds: m.guilds ?? [], harness: m.harness ?? [], shareLink: !!m.shareLink };
+  m && { admin: m.admin, all: !!m.all, guilds: m.guilds ?? [], harness: m.harness ?? [], shareLink: !!m.shareLink };
 
 /** What the Master has, and what one with no row of its own has here: every kind, no group. */
-const MASTER: Row = { admin: true, bash: true, all: true, guilds: [], harness: [ALL], shareLink: true };
-const HOST_DEFAULT: Row = { admin: false, bash: false, all: false, guilds: [], harness: [ALL], shareLink: false };
+const MASTER: Row = { admin: true, all: true, guilds: [], harness: [ALL], shareLink: true };
+const HOST_DEFAULT: Row = { admin: false, all: false, guilds: [], harness: [ALL], shareLink: false };
 
 const uses = (h: string[], k: string) => h.includes(ALL) || h.includes(k);
 
@@ -166,12 +166,11 @@ function SwitchLine({ icon, label, on, set }: { icon: ReactNode; label: string; 
   );
 }
 
-/** What a card says folded: ShareLink, Bash, the kinds' marks, its groups; 默认 where it has no row. */
+/** What a card says folded: ShareLink, the kinds' marks, its groups; 默认 where it has no row. */
 export function Summary({ row, kinds, groups, deflt, lead }: { row: Row; kinds: string[]; groups: number; deflt?: boolean; lead?: ReactNode }) {
   const used = row.harness.includes(ALL) ? kinds : kinds.filter((k) => row.harness.includes(k));
   const parts: ReactNode[] = [];
   if (lead) parts.push(lead);
-  if (row.bash) parts.push("Bash");
   if (row.shareLink) parts.push("ShareLink");
   parts.push(
     used.length ? (
@@ -314,11 +313,14 @@ function BoundList({ who }: { who: string }) {
             const node = id.slice(0, id.indexOf("/"));
             const peer = apps?.apps.find((a) => a.id === node);
             const here = node === me.node;
+            const off = !here && !peer?.online;
             return (
               <div key={id} className="flex h-8 items-center gap-2">
-                {here ? <ServerFace size={18} /> : <PeerFace src={peer?.avatar} id={node} name={peer?.name ?? node} size={18} />}
+                <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")}>
+                  {here ? <ServerFace size={18} /> : <PeerFace src={peer?.avatar} id={node} name={peer?.name ?? node} size={18} />}
+                </span>
                 <span className="shrink-0 text-xs text-ink-3">{here ? apps?.ownName || "Iridium" : (peer?.name ?? node)}</span>
-                <span className="min-w-0 truncate text-sm">{nameOf(id)}</span>
+                <span className={cn("min-w-0 truncate text-sm", off && "text-ink-3")}>{nameOf(id)}</span>
               </div>
             );
           })}
@@ -331,10 +333,9 @@ function BoundList({ who }: { who: string }) {
 function Rights({ kind, row, put, kinds, groups, groupIds }: { kind: Kind; row: Row; put?: (p: Partial<Row>) => void; kinds: string[]; groups: Shown[]; groupIds: number[] }) {
   return (
     <>
-      {kind !== "actor" && <SwitchLine icon={<ShieldCheck size={15} />} label={t("members.manage")} on={row.admin} {...(put ? { set: (admin: boolean) => put(admin ? { admin, bash: true, all: true, guilds: [] } : { admin }) } : {})} />}
-      <SwitchLine icon={<SquareTerminal size={15} />} label="Bash" on={row.bash || row.admin} {...(put && !row.admin ? { set: (bash: boolean) => put({ bash }) } : {})} />
+      {kind !== "actor" && <SwitchLine icon={<ShieldCheck size={15} />} label={t("members.manage")} on={row.admin} {...(put ? { set: (admin: boolean) => put({ admin }) } : {})} />}
       {kind === "person" && <SwitchLine icon={<Link2 size={15} />} label="ShareLink" on={row.shareLink} {...(put ? { set: (shareLink: boolean) => put({ shareLink }) } : {})} />}
-      <div className="mt-1.5 h-px bg-edge" />
+      {kind !== "actor" && <div className="mt-1.5 h-px bg-edge" />}
       <Part title="Harness">
         <Chips
           label="Harness"
@@ -351,7 +352,7 @@ function Rights({ kind, row, put, kinds, groups, groupIds }: { kind: Kind; row: 
           options={groupIds}
           all={row.all}
           picked={row.guilds}
-          {...(put && !row.admin ? { set: (all: boolean, picked: number[]) => put({ all, guilds: all ? [] : picked }) } : {})}
+          {...(put ? { set: (all: boolean, picked: number[]) => put({ all, guilds: all ? [] : picked }) } : {})}
           chip={(g, on, onClick) => {
             const w = g === ALL ? undefined : groups.find((x) => x.id === g);
             return <GroupChip key={String(g)} on={on} {...(onClick ? { onClick } : { disabled: true })} {...(w ? { face: <GroupMark w={w} /> } : {})} name={w ? w.name : t("members.all")} />;
@@ -434,7 +435,7 @@ export function ActorMembers({ apps, openApp, part }: { apps: App[]; openApp: (i
       face={face}
       name={<span className={cn(!a.enabled && "text-ink-3")}>{name}</span>}
       row={rowOf(byWho.get(a.who))}
-      deflt={{ ...HOST_DEFAULT, admin: !!a.admin, bash: !!a.admin, all: !!a.all, guilds: a.guilds ?? [] }}
+      deflt={{ ...HOST_DEFAULT, admin: !!a.admin, all: !!a.all, guilds: a.guilds ?? [] }}
       kinds={AGENTS}
       groups={groups}
       lead={line}
@@ -460,10 +461,14 @@ export function ActorMembers({ apps, openApp, part }: { apps: App[]; openApp: (i
     <div className="flex flex-col gap-1">
       {apps.map((app) => {
         const mine = bots.filter((b) => appOf(b.who) === app.id);
-        const face = <Avatar src={app.avatar} name={app.name} size={32} />;
+        const face = (
+          <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !app.online && "opacity-50 grayscale")}>
+            <Avatar src={app.avatar} name={app.name} size={32} />
+          </span>
+        );
         if (!mine.length)
           return (
-            <FoldCard key={app.id} head={<span className="flex min-w-0 flex-1 items-center gap-2.5">{face}<span className="min-w-0 truncate text-sm">{app.name}</span></span>}>
+            <FoldCard key={app.id} head={<span className="flex min-w-0 flex-1 items-center gap-2.5">{face}<span className={cn("min-w-0 truncate text-sm", !app.online && "text-ink-3")}>{app.name}</span></span>}>
               <button type="button" onClick={() => openApp(app.id)} className="g-press flex h-7 items-center gap-0.5 rounded-full pr-2 pl-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
                 {t("members.appDetail")}
                 <ChevronRight size={13} />
@@ -491,13 +496,13 @@ export function LinkMembers({ l, peerName, peerFace, peerLogins, patch }: { l: S
   const kinds = offeredKinds(l);
   const shared = l.all ? all : all.filter((g) => (l.groups ?? []).includes(g.id));
   const byWho = new Map((data?.users ?? []).map((u) => [u.who, u]));
-  const ceiling: Row = { admin: false, bash: false, all: true, guilds: [], harness: kinds.length ? [ALL] : [], shareLink: false };
+  const ceiling: Row = { admin: false, all: true, guilds: [], harness: kinds.length ? [ALL] : [], shareLink: false };
   const setKinds = (next: string[]) => {
     const keep = (l.offered ?? []).filter((o) => o.agent && next.includes(o.agent));
     const add = next.filter((k) => !keep.some((o) => o.agent === k)).map((k): ServerLinkOffer => ({ login: k, agent: k as Agent }));
     patch?.({ offered: [...keep.map((o): ServerLinkOffer => ({ login: o.login, agent: o.agent!, ...(o.cwd ? { cwd: o.cwd } : {}) })), ...add] });
   };
-  const everyone: Row = { admin: false, bash: false, all: !!l.all, guilds: l.groups ?? [], harness: kinds, shareLink: false };
+  const everyone: Row = { admin: false, all: !!l.all, guilds: l.groups ?? [], harness: kinds, shareLink: false };
   return (
     <div className="flex flex-col gap-1">
       <div className="rounded-xl g-picked">

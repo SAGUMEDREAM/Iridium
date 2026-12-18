@@ -404,8 +404,9 @@ func (s *Server) removeAgents(ctx context.Context, c caller, ids []string, only 
 	// Archive agents (and emptied channels) in one batch before removing
 	// memberships so the list never flashes an agent outside its channel.
 	alreadyRefreshed := map[string]bool{}
+	var agentIDs []string
 	if archive {
-		agentIDs := uniq
+		agentIDs = uniq
 		if only != "" {
 			// Also archive channel-less, unshared sessions hung under the removed agent.
 			if rows, err := s.m.AgentRows(ctx); err == nil {
@@ -454,6 +455,21 @@ func (s *Server) removeAgents(ctx context.Context, c caller, ids []string, only 
 			touched[ch] = true
 		}
 		s.farLeft(ctx, id)
+	}
+	// If an in-flight channel relay delivered to a leaving agent before leaveAgent dropped its
+	// subscription (unarchiving it), re-archive it now that it is detached from the channel.
+	if archive && len(agentIDs) > 0 {
+		var woke []string
+		for _, id := range agentIDs {
+			if st, err := s.ss.State(id); err == nil && !st.Archived {
+				woke = append(woke, id)
+			}
+		}
+		if len(woke) > 0 {
+			if err := s.archiveSessionsBatch(ctx, woke, true); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return archivedChList, nil
 }

@@ -73,8 +73,8 @@ func TestHostRoster(t *testing.T) {
 	call(master, "PUT", grant(member), api.MachineGrant{Admin: true, Bash: true, Guilds: []int64{group}}, nil, 200)
 	me = api.Me{}
 	call(member, "GET", "/v1/internal/me", nil, &me, 200)
-	if !me.Bash || !me.Admin || !me.All || len(me.Guilds) != 0 {
-		t.Fatalf("admin[bash] login: %+v", me)
+	if !me.Bash || !me.Admin || me.All || !slices.Equal(me.Guilds, []int64{group}) {
+		t.Fatalf("admin with picked group login: %+v", me)
 	}
 	list = api.MachineAccess{}
 	call(member, "GET", prefix+"access", nil, &list, 200)
@@ -84,8 +84,8 @@ func TestHostRoster(t *testing.T) {
 			self = &list.Users[i]
 		}
 	}
-	if self == nil || !self.Admin || !self.Bash || !self.All || len(self.Guilds) != 0 {
-		t.Fatalf("redundant groups: %+v", list)
+	if self == nil || !self.Admin || !self.Bash || self.All || !slices.Equal(self.Guilds, []int64{group}) {
+		t.Fatalf("admin keeps picked groups: %+v", list)
 	}
 	call(admin, "PUT", grant(member), api.MachineGrant{All: true}, nil, 200)
 	call(admin, "PUT", grant(member), api.MachineGrant{Admin: true}, nil, 200)

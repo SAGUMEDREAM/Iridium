@@ -1839,7 +1839,6 @@ export const zh = {
   "guide.nextChapter": "下一章",
   "guide.relatedChapter": "延伸阅读",
   "bind.boundTo": "已绑定 {names}",
-  "bind.unboundCount": "{n} 个未绑定",
   "bind.unbound": "未绑定",
   "bind.thereShort": "在对方 Link 页绑定",
   "members.boundAccounts": "已绑定的账号",

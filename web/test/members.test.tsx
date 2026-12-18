@@ -50,6 +50,10 @@ test("a chip pressed writes the row; with 全部 on, all but it", async () => {
   );
   const card = host.querySelector<HTMLElement>('[data-member="home/oc"]')!;
   await act(async () => card.querySelector<HTMLElement>('[role="button"]')!.click());
+  // Bash switch and Bash summary text are completely gone (kumo #897, #930).
+  expect(card.textContent).not.toContain("Bash");
+  expect(card.querySelector('[role="switch"][aria-label="Bash"]')).toBeNull();
+
   const chip = (group: string, name: string) => [...card.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${group}"] button`)].find((b) => b.textContent === name)!;
   await act(async () => chip("Harness", "Claude").click());
   expect(set).toHaveBeenLastCalledWith("host", "home/oc", expect.objectContaining({ harness: ["codex", "pi", "dsh", "agy"] }));
@@ -62,5 +66,14 @@ test("a chip pressed writes the row; with 全部 on, all but it", async () => {
   expect(set).toHaveBeenLastCalledWith("host", "home/oc", expect.objectContaining({ all: false, guilds: [] }));
   await act(async () => chip("Harness", t("members.all")).click());
   expect(set).toHaveBeenLastCalledWith("host", "home/oc", expect.objectContaining({ harness: [] }));
+
+  // 管理成员 does not force 全部群组 or lock group chips (kumo #930, #935).
+  const adminCard = host.querySelector<HTMLElement>('[data-member="home/oc"]')!;
+  vi.spyOn(api, "access").mockResolvedValue({ master: "home/k1", users: [{ who: "home/oc", admin: true, bash: true, all: true, guilds: [], harness: ["*"] }] });
+  await act(async () => adminCard.querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
+  queryClient.setQueryData(accessQ("host").queryKey, { master: "home/k1", users: [{ who: "home/oc", admin: true, bash: true, all: true, guilds: [], harness: ["*"] }] });
+  await act(async () => {});
+  await act(async () => chip(groups, "proj").click());
+  expect(set).toHaveBeenLastCalledWith("host", "home/oc", expect.objectContaining({ admin: true, all: false, guilds: [2] }));
   act(() => root.unmount());
 });

@@ -175,11 +175,22 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 				}
 			}
 		}
-		// 管理成员 has Bash and every group; Bash alone keeps its groups (kumo #810).
-		if (machine == Host || strings.HasPrefix(machine, "link:")) && a.Admin {
-			a.Bash, a.All = true, true
+		hostOrLink := machine == Host || strings.HasPrefix(machine, "link:")
+		if a.Harness != nil && hostOrLink {
+			if machine == Host {
+				a.Bash = a.Admin || len(a.Harness) > 0
+			} else {
+				a.Bash = a.Admin
+			}
+		} else if hostOrLink && a.Admin {
+			a.Bash = true
+			if len(a.Guilds) == 0 {
+				a.All = true
+			}
 		}
-		a.All = a.All || a.Admin || a.Bash && !(machine == Host || strings.HasPrefix(machine, "link:"))
+		if !hostOrLink {
+			a.All = a.All || a.Admin || a.Bash
+		}
 		if a.All {
 			a.Guilds = nil
 		}

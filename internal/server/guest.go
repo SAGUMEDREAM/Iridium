@@ -271,7 +271,7 @@ func (s *Server) slotOf(c caller, a store.Access, channels []string) (inviteSlot
 		return slot, fmt.Errorf("%w: give all-group access or specific groups", session.ErrBadRequest)
 	}
 	by := s.can(c.Identity, store.Host)
-	if err := s.checkGrant(&a, by, s.isMasterCaller(c), nil); err != nil {
+	if err := s.checkGrant(&a, by, s.isMasterCaller(c), nil, false); err != nil {
 		return slot, err
 	}
 	slot.Access = a

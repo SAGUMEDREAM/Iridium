@@ -157,17 +157,34 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	var next *store.Access
 	if r.Method == http.MethodPut {
-		// Harness and ShareLink not said: the row's own (a tier, an invite); said, the whole row.
+		// Harness and ShareLink not said: the row's own (a tier, an invite); said, the whole row
+		// (keeping existing group scope if neither all nor guilds was sent in a partial write).
 		var body struct {
 			store.Access
-			ShareLink *bool `json:"shareLink"`
+			All       *bool    `json:"all"`
+			Guilds    *[]int64 `json:"guilds"`
+			ShareLink *bool    `json:"shareLink"`
 		}
 		if !readJSON(w, r, &body) {
 			return
 		}
 		a := body.Access
+		if body.All != nil {
+			a.All = *body.All
+		}
+		if body.Guilds != nil {
+			a.Guilds = *body.Guilds
+		}
 		had, exists := target.Users[user]
-		if body.ShareLink != nil || a.Harness != nil {
+		memberWrite := body.ShareLink != nil || a.Harness != nil
+		if memberWrite {
+			if body.All == nil && body.Guilds == nil {
+				if exists {
+					a.All, a.Guilds = had.All, had.Guilds
+				} else if a.Admin {
+					a.All = true
+				}
+			}
 			if a.Harness == nil {
 				a.Harness = had.Harness
 				if !exists {
@@ -190,11 +207,11 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		case useRoster(m):
 			// A row uses it; admin manages its roster too.
 			a = store.Access{Admin: a.Admin, Bash: true, Harness: []string{}}
-		case user == target.node+"/*" && (a.Admin || a.Bash):
+		case user == target.node+"/*" && (a.Admin || (!memberWrite && a.Bash)):
 			s.forbid(w, r, &access.Denied{What: "giving Member to all of an Iridium on " + s.machineLabel(m), Rule: "a wildcard row on a Link gives Restricted access alone"})
 			return
 		default:
-			if err := s.checkGrant(&a, grant, own, target.link); err != nil {
+			if err := s.checkGrant(&a, grant, own, target.link, memberWrite); err != nil {
 				s.error(w, r, err)
 				return
 			}
@@ -213,11 +230,21 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, accessMember(user, *next))
 }
 
-// Three-tier model: Master > Admin (includes Bash) > User (#206, #208). The Master and an Admin
-// grant any tier (kumo, 2026-12-18: Members grant and change one another); another gives what it has.
-func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *serverlink.Link) error {
-	if a.Admin {
-		a.Bash, a.All = true, true
+// checkGrant validates and normalizes a grant: on a member write (Harness or ShareLink given),
+// host Bash follows having any Harness (or 管理成员), Link Bash follows 管理成员, and 管理成员
+// keeps its own group selection (kumo #766, #810, #930, #935).
+func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *serverlink.Link, memberWrite bool) error {
+	if memberWrite {
+		if l == nil {
+			a.Bash = a.Admin || len(a.Harness) > 0
+		} else {
+			a.Bash = a.Admin
+		}
+	} else if a.Admin {
+		a.Bash = true
+		if len(a.Guilds) == 0 {
+			a.All = true
+		}
 	}
 	master = master || by.Admin
 	if !master {
@@ -232,7 +259,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 			return &access.Denied{What: "granting all groups on " + s.ownName(), Need: access.NeedUser}
 		}
 	}
-	if a.Admin || a.All {
+	if a.All {
 		a.Guilds = nil
 		return nil
 	}

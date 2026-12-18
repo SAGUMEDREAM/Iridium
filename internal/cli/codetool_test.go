@@ -141,6 +141,7 @@ func TestMCPAtComputer(t *testing.T) {
 	defer server.Close()
 	t.Setenv("IRIDIUM_URL", server.URL)
 	t.Setenv("IRIDIUM_TOKEN", credential)
+	t.Setenv("IRIDIUM_AGENT", "")
 
 	in := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"see","arguments":{"paths":["/@ir/host@mac/tmp/a.png"]}}}`,

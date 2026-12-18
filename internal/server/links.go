@@ -78,8 +78,8 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 					s.forbid(w, r, &access.Denied{What: "giving Member to all of an Iridium on " + s.ownName(), Rule: "a wildcard row on a Link grants Restricted access alone"})
 					return
 				}
-				a := store.Access{Admin: u.Admin, Bash: u.Bash, All: u.All, Guilds: u.Guilds}
-				if err := s.checkGrant(&a, by, master, &l); err != nil {
+				a := store.Access{Admin: u.Admin, Bash: u.Bash, All: u.All, Guilds: u.Guilds, Harness: u.Harness}
+				if err := s.checkGrant(&a, by, master, &l, u.Harness != nil); err != nil {
 					s.error(w, r, err)
 					return
 				}

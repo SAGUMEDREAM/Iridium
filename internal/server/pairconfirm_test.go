@@ -28,13 +28,13 @@ func TestPrivateLinkPair(t *testing.T) {
 			source := a.addPanel("sender")
 			other := a.addPanel("other")
 			// Offering claude: ShareLink, given by the Master.
-			if err := a.s.st.ChangeAccess(store.Host, a.s.personID(source), "", &store.Access{Admin: true, Bash: true, Harness: []string{"*"}, ShareLink: true}); err != nil {
+			if err := a.s.st.ChangeAccess(store.Host, a.s.personID(source), "", &store.Access{Admin: true, Bash: true, All: true, Harness: []string{"*"}, ShareLink: true}); err != nil {
 				t.Fatal(err)
 			}
 			receiver := b.addGuest("reader")
 			if tc.admin {
 				receiver = b.addPanel("approver")
-				if err := b.s.st.ChangeAccess(store.Host, b.s.personID(receiver), "", &store.Access{Admin: true, Bash: true, Harness: []string{"*"}, ShareLink: true}); err != nil {
+				if err := b.s.st.ChangeAccess(store.Host, b.s.personID(receiver), "", &store.Access{Admin: true, Bash: true, All: true, Harness: []string{"*"}, ShareLink: true}); err != nil {
 					t.Fatal(err)
 				}
 			}

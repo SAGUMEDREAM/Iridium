@@ -571,11 +571,13 @@ export function SettingsWindow({
                 {rolePeerList.map((p) =>
                   row(
                     `r:${p.id}`,
-                    <PeerFace src={p.avatar} id={p.id} name={p.name} size={16} />,
+                    <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !p.online && "opacity-50 grayscale")}>
+                      <PeerFace src={p.avatar} id={p.id} name={p.name} size={16} />
+                    </span>,
                     p.name,
                     !p.linkGrant?.admin ? <span className="g-tag rounded-sm px-1 text-[10.5px] text-ink-3">{t("role.readOnly")}</span> : undefined,
                     rolesBoardAhead,
-                    { child: true },
+                    { child: true, faint: !p.online },
                   ),
                 )}
               </NavFold>
@@ -615,11 +617,13 @@ export function SettingsWindow({
                     const on = l.on !== false && (!!l.connected || !!p?.online);
                     return row(
                       `m:${l.id}`,
-                      <PeerFace src={p?.avatar} id={p?.id || l.app || l.id} name={name} size={16} />,
+                      <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !on && "opacity-50 grayscale")}>
+                        <PeerFace src={p?.avatar} id={p?.id || l.app || l.id} name={name} size={16} />
+                      </span>,
                       name,
                       on ? <span className="size-1.5 rounded-full bg-run" aria-hidden /> : undefined,
                       () => void qc.prefetchQuery(linkAccessQ(l.id)),
-                      { child: true, faint: l.on === false },
+                      { child: true, faint: !on },
                     );
                   })}
               </NavFold>
@@ -660,17 +664,17 @@ export function SettingsWindow({
                       peerId={m.peerId}
                       name={m.name}
                       selected={lit === m.key}
-                      faint={m.dir === "none"}
+                      faint={!m.online || m.dir === "none"}
                       movable={canReorderLinks}
                       icon={
                         m.tip ? (
                           <Tip label={m.tip}>
                             <span className="inline-flex shrink-0" aria-label={m.tip}>
-                              <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} selected={lit === m.key} />
+                              <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} online={!!m.online} selected={lit === m.key} />
                             </span>
                           </Tip>
                         ) : (
-                          <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} selected={lit === m.key} />
+                          <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} online={!!m.online} selected={lit === m.key} />
                         )
                       }
                       end={m.online ? <span className="size-1.5 rounded-full bg-run" aria-hidden /> : undefined}
@@ -1134,23 +1138,24 @@ function OneWayBadgeSvg({ dir }: { dir: Exclude<LinkDir, "both"> }) {
 
 /** Link peer avatar (18px round PeerFace) with a 10.5px bottom-right corner badge for one-way or
  *  paused Links; two-way Links stay clean without a corner badge. */
-function LinkPeerIcon({ id, avatar, name, dir, selected }: { id: string; avatar?: string; name: string; dir: LinkDir; selected: boolean }) {
+function LinkPeerIcon({ id, avatar, name, dir, online, selected }: { id: string; avatar?: string; name: string; dir: LinkDir; online: boolean; selected: boolean }) {
+  const off = !online || dir === "none";
   return (
     <span className="relative inline-flex shrink-0">
-      <span className={cn("inline-flex", dir === "none" && "opacity-45 grayscale-50")}>
+      <span className={cn("inline-flex rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")}>
         <PeerFace src={avatar} id={id} name={name} size={18} />
       </span>
       {dir !== "both" && (
         <span
           className={cn(
             "absolute -right-[2px] -bottom-[2px] grid size-[10.5px] place-items-center rounded-full ring-[1.5px] ring-(--row-bg) transition-colors",
-            dir === "out"
-              ? selected
-                ? "bg-(--wave-deep) text-(--wave-on)"
-                : "bg-ink text-on-ink"
-              : dir === "in"
-                ? cn("bg-disc shadow-[inset_0_0_0_0.5px_var(--disc-edge)]", selected ? "g-tint-accent" : "text-ink-2")
-                : "bg-disc text-ink-4 shadow-[inset_0_0_0_0.5px_var(--disc-edge)]",
+            off
+              ? "bg-disc text-ink-4 shadow-[inset_0_0_0_0.5px_var(--disc-edge)]"
+              : dir === "out"
+                ? selected
+                  ? "bg-(--wave-deep) text-(--wave-on)"
+                  : "bg-ink text-on-ink"
+                : cn("bg-disc shadow-[inset_0_0_0_0.5px_var(--disc-edge)]", selected ? "g-tint-accent" : "text-ink-2"),
           )}
         >
           <OneWayBadgeSvg dir={dir} />
@@ -1276,7 +1281,15 @@ function RolesNodePage({ peer, ownName, links }: { peer?: App; ownName?: string;
       header={() => (
         <Head
           bleed
-          avatar={peer ? <PeerFace src={peer.avatar} id={peer.id} name={peer.name} size={28} /> : <ServerFace size={28} />}
+          avatar={
+            peer ? (
+              <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !peer.online && "opacity-50 grayscale")}>
+                <PeerFace src={peer.avatar} id={peer.id} name={peer.name} size={28} />
+              </span>
+            ) : (
+              <ServerFace size={28} />
+            )
+          }
           name={peer ? peer.name : ownName || t("settings.local")}
           figures={readOnly ? <span className="g-tag rounded-sm px-1 text-[11px] font-normal text-ink-3">{t("role.readOnly")}</span> : undefined}
           keys={
@@ -1913,10 +1926,15 @@ export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?:
       (e) => toast(t("guest.failed"), { error: true, description: errText(e) }),
     );
   const on = scope.on !== false;
+  const connected = on && (!!l.connected || !!peer?.online);
   return (
     <div className="flex flex-col">
       <Head
-        avatar={<PeerFace src={peer?.avatar} id={peer?.id || l.app || l.id} name={peerName} size={28} />}
+        avatar={
+          <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !connected && "opacity-50 grayscale")}>
+            <PeerFace src={peer?.avatar} id={peer?.id || l.app || l.id} name={peerName} size={28} />
+          </span>
+        }
         name={peerName}
         figures={
           <span className="flex items-center gap-1.5">
@@ -1932,7 +1950,17 @@ export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?:
         }
       />
       <div inert={!on || undefined} className={cn("flex flex-col px-3 transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
-        <LinkMembers l={scope} peerName={peerName} peerFace={<PeerFace src={peer?.avatar} id={peer?.id || l.app || l.id} name={peerName} size={32} />} peerLogins={peerLogins} {...(manage ? { patch } : {})} />
+        <LinkMembers
+          l={scope}
+          peerName={peerName}
+          peerFace={
+            <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !connected && "opacity-50 grayscale")}>
+              <PeerFace src={peer?.avatar} id={peer?.id || l.app || l.id} name={peerName} size={32} />
+            </span>
+          }
+          peerLogins={peerLogins}
+          {...(manage ? { patch } : {})}
+        />
       </div>
     </div>
   );
@@ -2571,17 +2599,20 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
   };
   const shared = !!scope && !l?.pairing;
   const on = !!scope?.on;
+  const connected = l ? on && (!!l.connected || !!peer?.online) : !!peer?.online;
 
   return (
     <div className="flex flex-1 flex-col">
       <Head
         avatar={
           peer ? (
-            me?.admin ? (
-              <AvatarKey label={t("term.avatar")} onClick={face.open} src={peer.avatar} name={peer.name} size={40} />
-            ) : (
-              <Avatar src={peer.avatar} name={peer.name} size={40} />
-            )
+            <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !connected && "opacity-50 grayscale")}>
+              {me?.admin ? (
+                <AvatarKey label={t("term.avatar")} onClick={face.open} src={peer.avatar} name={peer.name} size={40} />
+              ) : (
+                <Avatar src={peer.avatar} name={peer.name} size={40} />
+              )}
+            </span>
           ) : (
             <Pending size={40} />
           )
@@ -2691,7 +2722,7 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
           {/* What it shares is set on its 全部账号 card (成员与 Bot): here, one line of it. */}
           <div inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
             <Field label={t("settings.membersAndBots")} {...(manages && nav.jump ? { onClick: () => nav.jump?.(`m:${l.id}`) } : {})}>
-              <Summary row={{ admin: false, bash: false, all: !!scope.all, guilds: outFolders.map((g) => g.id), harness: offered, shareLink: false }} kinds={AGENTS} groups={shownGroups.length} />
+              <Summary row={{ admin: false, all: !!scope.all, guilds: outFolders.map((g) => g.id), harness: offered, shareLink: false }} kinds={AGENTS} groups={shownGroups.length} />
             </Field>
           </div>
         </Block>
@@ -2699,27 +2730,29 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
 
       {peer && received && (
         <Block title={<LinkWay text={t("link.dirIn", { name: peer.name })} mark={t("link.sharedHere")} />}>
-          <PartLabel label="Harness" />
-          <div className="flex flex-wrap gap-1.5 px-2.5 pb-1">
-            {(received.offered ?? []).length ? (received.offered ?? []).map((k) => <KindChip key={k} kind={k} on />) : <span className="text-sm text-ink-3">{t("manage.none")}</span>}
-          </div>
-          <PartLabel label={t("link.groups")} />
-          <LinkGroupStrip all={received.all} folders={received.folders} />
-          {peerHasRoles && nav.jump && (
-            <Field label={t("link.sharedRoles")} onClick={() => nav.jump?.(`r:${peer.id}`)}>
-              <span className="truncate text-ink-3">{t("link.viewRoles")}</span>
-            </Field>
-          )}
-          <PartLabel label={t("link.localUsers")} />
-          {received.users.length > 0 ? (
-            received.users.map((r) => (
-              <Field key={r.who} label={localLabel(r.who)}>
-                <Summary row={{ ...rowOf(r)!, harness: r.harness ?? (received.offered ?? []), all: !!(r.all || r.admin) }} kinds={(received.offered ?? []) as string[]} groups={received.folders?.length ?? 0} lead={r.admin ? t("members.manage") : undefined} />
+          <div className={cn("flex flex-col transition-[opacity,filter] duration-(--dur-2)", !connected && "opacity-55 grayscale")}>
+            <PartLabel label="Harness" />
+            <div className="flex flex-wrap gap-1.5 px-2.5 pb-1">
+              {(received.offered ?? []).length ? (received.offered ?? []).map((k) => <KindChip key={k} kind={k} on />) : <span className="text-sm text-ink-3">{t("manage.none")}</span>}
+            </div>
+            <PartLabel label={t("link.groups")} />
+            <LinkGroupStrip all={received.all} folders={received.folders} />
+            {peerHasRoles && nav.jump && (
+              <Field label={t("link.sharedRoles")} onClick={() => nav.jump?.(`r:${peer.id}`)}>
+                <span className="truncate text-ink-3">{t("link.viewRoles")}</span>
               </Field>
-            ))
-          ) : (
-            <div className="px-2.5 py-2 text-sm text-ink-3">{t("manage.none")}</div>
-          )}
+            )}
+            <PartLabel label={t("link.localUsers")} />
+            {received.users.length > 0 ? (
+              received.users.map((r) => (
+                <Field key={r.who} label={localLabel(r.who)}>
+                  <Summary row={{ ...rowOf(r)!, harness: r.harness ?? (received.offered ?? []), all: !!(r.all || (r.harness == null && r.admin)) }} kinds={(received.offered ?? []) as string[]} groups={received.folders?.length ?? 0} lead={r.admin ? t("members.manage") : undefined} />
+                </Field>
+              ))
+            ) : (
+              <div className="px-2.5 py-2 text-sm text-ink-3">{t("manage.none")}</div>
+            )}
+          </div>
         </Block>
       )}
 
@@ -2761,7 +2794,6 @@ function MyAccounts({ peers }: { peers: { peer: App; url?: string; people: Login
   const binds = useBinds().filter((x) => x.here === me?.id);
   if (!me || !peers.length || (!me.web && !binds.length)) return null;
   const bound = peers.filter(({ peer }) => binds.some((b) => b.peer === peer.id && b.state === "bound"));
-  const rest = peers.length - bound.length;
   return (
     <Block title={t("bind.account")}>
       <FoldCard
@@ -2771,8 +2803,7 @@ function MyAccounts({ peers }: { peers: { peer: App; url?: string; people: Login
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-sm leading-5">{me.name}</span>
               <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
-                {bound.length > 0 && <span>{t("bind.boundTo", { names: bound.map(({ peer }) => peer.name).join(" ") })}</span>}
-                {rest > 0 && <span>{t("bind.unboundCount", { n: rest })}</span>}
+                <span>{bound.length > 0 ? t("bind.boundTo", { names: bound.map(({ peer }) => peer.name).join(" ") }) : t("bind.unbound")}</span>
               </span>
             </span>
           </>
@@ -2797,8 +2828,10 @@ function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?:
   if (!me) return null;
   const head = (end: ReactNode) => (
     <div className="flex h-10 items-center gap-2.5">
-      <PeerFace src={peer.avatar} id={peer.id} name={peer.name} size={22} />
-      <span className="min-w-0 flex-1 truncate text-sm">{peer.name}</span>
+      <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !peer.online && "opacity-50 grayscale")}>
+        <PeerFace src={peer.avatar} id={peer.id} name={peer.name} size={22} />
+      </span>
+      <span className={cn("min-w-0 flex-1 truncate text-sm", !peer.online && "text-ink-3")}>{peer.name}</span>
       {end}
     </div>
   );
@@ -2927,7 +2960,11 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        avatar={me?.admin ? <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} /> : <Avatar src={a.avatar} name={a.name} size={40} />}
+        avatar={
+          <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !a.online && "opacity-50 grayscale")}>
+            {me?.admin ? <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} /> : <Avatar src={a.avatar} name={a.name} size={40} />}
+          </span>
+        }
         name={<Name id={a.id} name={a.name} fixed={!me?.admin} />}
         figures={a.type === "iridium" ? undefined : <PeerSeen a={a} />}
       />
@@ -3018,7 +3055,7 @@ function ComputerRow({ a, owner }: { a: App; owner?: boolean }) {
     <ItemRow
       id={`computer:${a.id}`}
       face={<ComputerFace a={a} size={FACE} />}
-      name={<span className="truncate">{a.host ? "Iridium" : a.name}</span>}
+      name={<span className={cn("truncate", !a.host && !a.online && "text-ink-3")}>{a.host ? "Iridium" : a.name}</span>}
       line={
         <>
           {!a.host && <Seen online={a.online} at={Math.max(a.computer?.seenAt ?? 0, a.lastSeenAt ?? 0) || a.createdAt || 0} />}
@@ -3065,10 +3102,14 @@ export function ComputerDetail({ a }: { a: App }) {
                 <ServerFace size={40} over={<FaceChangeOver size={40} />} />
               </button>
             </Tip>
-          ) : may ? (
-            <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} icon={Monitor} />
           ) : (
-            <Avatar src={a.avatar} name={a.name} size={40} icon={Monitor} />
+            <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !a.online && "opacity-50 grayscale")}>
+              {may ? (
+                <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} icon={Monitor} />
+              ) : (
+                <Avatar src={a.avatar} name={a.name} size={40} icon={Monitor} />
+              )}
+            </span>
           )
         }
         name={a.host ? "Iridium" : <Name id={a.id} name={a.name} fixed={!may} />}

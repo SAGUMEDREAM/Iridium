@@ -61,8 +61,9 @@ func TestMigrateMemberRows(t *testing.T) {
 	}
 }
 
-// Bash alone keeps its groups; 管理成员 has Bash and every group (kumo #810).
-func TestChangeAccessBashAlone(t *testing.T) {
+// On the host, any Harness (or 管理成员) brings Bash, while empty Harness without 管理成员 clears
+// Bash; 管理成员 keeps its chosen groups rather than forcing all_groups (kumo #766, #930, #935).
+func TestChangeAccessHarnessDerivesBashAndOrthogonalGroups(t *testing.T) {
 	t.Parallel()
 	st, _ := open(t)
 	g, err := gate.New(gate.Config{Self: st.Node(), Store: st.Gate()})
@@ -71,16 +72,22 @@ func TestChangeAccessBashAlone(t *testing.T) {
 	info, err := g.CreateWebLogin("friend")
 	must(t, err)
 	who := st.Node() + "/" + info.ID
-	must(t, st.ChangeAccess(Host, who, "", &Access{Bash: true, Guilds: []int64{7}, Harness: []string{"codex"}}))
+	must(t, st.ChangeAccess(Host, who, "", &Access{Guilds: []int64{7}, Harness: []string{"codex"}}))
 	m, err := st.AccessList(Host)
 	must(t, err)
 	if a := m.Users[who]; !a.Bash || a.Admin || a.All || !slices.Equal(a.Guilds, []int64{7}) || !slices.Equal(a.Harness, []string{"codex"}) {
-		t.Fatalf("Bash alone: %+v", a)
+		t.Fatalf("host Harness gives Bash within its groups: %+v", a)
 	}
-	must(t, st.ChangeAccess(Host, who, "", &Access{Admin: true}))
+	must(t, st.ChangeAccess(Host, who, "", &Access{Guilds: []int64{7}, Harness: []string{}}))
 	m, err = st.AccessList(Host)
 	must(t, err)
-	if a := m.Users[who]; !a.Bash || !a.Admin || !a.All || len(a.Guilds) > 0 || !slices.Equal(a.Harness, []string{"codex"}) {
-		t.Fatalf("管理成员, Harness kept: %+v", a)
+	if a := m.Users[who]; a.Bash || a.Admin || a.All || !slices.Equal(a.Guilds, []int64{7}) || len(a.Harness) != 0 {
+		t.Fatalf("empty Harness clears Bash: %+v", a)
+	}
+	must(t, st.ChangeAccess(Host, who, "", &Access{Admin: true, Guilds: []int64{7}, Harness: []string{"codex"}}))
+	m, err = st.AccessList(Host)
+	must(t, err)
+	if a := m.Users[who]; !a.Bash || !a.Admin || a.All || !slices.Equal(a.Guilds, []int64{7}) || !slices.Equal(a.Harness, []string{"codex"}) {
+		t.Fatalf("管理成员 keeps picked groups: %+v", a)
 	}
 }

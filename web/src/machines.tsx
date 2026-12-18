@@ -78,7 +78,12 @@ function WindowsMark({ size }: { size: number }) {
 }
 
 export function ComputerFace({ a, size }: { a: App; size: number }) {
-  return a.host ? <ServerFace size={size} /> : <Avatar src={a.avatar} name={a.name} size={size} icon={Monitor} />;
+  if (a.host) return <ServerFace size={size} />;
+  return (
+    <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !a.online && "opacity-50 grayscale")}>
+      <Avatar src={a.avatar} name={a.name} size={size} icon={Monitor} />
+    </span>
+  );
 }
 
 /** A node as a place in the switcher: its own avatar and name. */
