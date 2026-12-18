@@ -943,3 +943,113 @@ test("unified split divider drags both card strip and bottom bar together, reset
     restoreRO();
   }
 });
+
+test("empty-pool picked card keeps explicit color and never renders 换名称 in card title or chip (#216)", async () => {
+  const restoreRO = stubRO(960);
+  const ch = "ch-empty-pool-copy";
+  try {
+    await drawHand(ch, [], poolOf([]), [{ agent: "codex", name: "Codex" }]);
+    act(() => host.querySelector<HTMLButtonElement>("[data-card-pick]")!.click());
+    const [picked] = takePicksKeep(ch);
+    expect(picked!.body.color).toBeTruthy();
+    expect(host.querySelector("[data-card-name]")?.textContent?.trim()).toBe("Codex");
+    expect(host.textContent).not.toContain(t("hand.pickName"));
+
+    // HandPickChips also avoids rendering "Codex → 换名称" when nick is empty.
+    const chipHost = document.createElement("div");
+    document.body.appendChild(chipHost);
+    const chipRoot = createRoot(chipHost);
+    try {
+      await act(async () => {
+        chipRoot.render(<HandPickChips channel={ch} cards={[picked!]} />);
+      });
+      expect(chipHost.textContent).not.toContain(t("hand.pickName"));
+      expect(chipHost.textContent).not.toContain("→");
+      expect(chipHost.querySelector("[data-hand-chip-name]")?.textContent).toBe("Codex");
+    } finally {
+      act(() => chipRoot.unmount());
+      chipHost.remove();
+    }
+  } finally {
+    dropPicks(ch);
+    restoreRO();
+  }
+});
+
+test("one-way far node whose namePool fails falls back to local pool when drawing identity (#216)", async () => {
+  const restoreRO = stubRO(960);
+  const ch = "ch-oneway-far-pool";
+  vi.spyOn(api, "namePool").mockImplementation(async (node?: string) => {
+    if (node === "n-oneway") throw new Error("no such node");
+    return poolOf([{ name: "Airi", builtin: true }]);
+  });
+  try {
+    dropPicks(ch);
+    queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
+    queryClient.setQueryData(["apps"], {
+      ownName: "Kumo-2",
+      apps: [
+        { id: "h1", name: "Kumo-2", host: true, online: true, usedToday: 0 },
+        { id: "n-oneway", name: "codex-a", type: "iridium", online: true, far: true, shares: ["codex"], usedToday: 0 },
+      ],
+      logins: [{ app: "n-oneway", id: "codex", name: "Codex", online: true, approvedAt: 1, usedToday: 0 }],
+      invites: [],
+    });
+    queryClient.setQueryData(["roles", 0], []);
+    queryClient.setQueryData(["roles", 0, "at", "n-oneway"], []);
+    queryClient.setQueryData(["agents"], []);
+    queryClient.setQueryData(["roles", 0, "used", "kinds"], {});
+    queryClient.setQueryData(["roles", 0, "recent"], []);
+    queryClient.setQueryData(["namepool", ""], poolOf([{ name: "Airi", builtin: true }]));
+    setCarried("list", [{ id: ch, title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "codex", status: "idle", hosted: false, live: false, channel: true } as never]);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Hand channel={ch} show />
+        </QueryClientProvider>,
+      );
+    });
+    await vi.waitFor(() => {
+      expect(host.querySelector<HTMLButtonElement>("[data-card-pick]")).not.toBeNull();
+    });
+    act(() => host.querySelector<HTMLButtonElement>("[data-card-pick]")!.click());
+    const [picked] = takePicksKeep(ch);
+    expect(picked!.body.nick).toBe("Airi");
+    expect(picked!.body.color).toBeTruthy();
+    expect(host.querySelector("[data-card-name]")?.textContent?.trim()).toBe("Airi");
+  } finally {
+    dropPicks(ch);
+    restoreRO();
+  }
+});
+
+test("clicking 随机 while already on 随机 reshuffles the right decor deck (#267)", async () => {
+  const restoreRO = stubRO(1024);
+  const ch = "ch-random-reshuffle";
+  try {
+    const decors: Role[] = Array.from({ length: 10 }, (_, i) => ({
+      id: `d${i + 1}`,
+      kind: "decor" as const,
+      name: "",
+      agent: "" as Role["agent"],
+      agentName: `Idol${i + 1}`,
+      color: "#e22b30",
+    }));
+    await drawHand(ch, decors, poolOf([{ name: "Mina", builtin: true }]), [{ agent: "claude", name: "Claude" }]);
+    act(() => host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Claude"]')!.click());
+
+    const visibleIds = () => [...host.querySelectorAll<HTMLElement>("[data-hand-right-strip] [data-decor-card]")].map((el) => el.getAttribute("data-decor-card"));
+    const first = visibleIds();
+    expect(first).toHaveLength(6);
+
+    const randomBtn = host.querySelector<HTMLButtonElement>('[data-hand-decor-bar] [data-decor-tab=""]')!;
+    expect(randomBtn).not.toBeNull();
+    act(() => randomBtn.click());
+    const second = visibleIds();
+    expect(second).toHaveLength(6);
+    expect(second).not.toEqual(first);
+  } finally {
+    dropPicks(ch);
+    restoreRO();
+  }
+});

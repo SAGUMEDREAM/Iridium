@@ -1105,7 +1105,11 @@ export function Hand({ channel, show: blank, overlay = false, onClose }: { chann
   const activeFarPoolNode = naming?.node || (drill.level !== "recommended" && drill.node ? drill.node : undefined);
   const farPoolNodes = [...new Set([activeFarPoolNode, ...cards.map((c) => c.node?.id)])].filter((n): n is string => !!n && n !== basePoolNode);
   const farPools = useQueries({ queries: farPoolNodes.map((n) => ({ ...namePoolQ(n), enabled: there && canReadPool, placeholderData: keepPreviousData })) });
-  const poolFor = (node?: string): NamePool | undefined => (!node || node === basePoolNode ? localPool : (farPools[farPoolNodes.indexOf(node)]?.data as NamePool | undefined));
+  const ownPoolFor = (node?: string): NamePool | undefined => (!node || node === basePoolNode ? localPool : (farPools[farPoolNodes.indexOf(node)]?.data as NamePool | undefined));
+  // One-way Links (inbound-only peers like codex-a) have no outbound linkc route for GET /utils/names?node=…,
+  // and remote pools may still be loading: fall back to the channel node's own pool when drawing/choosing names
+  // so picked cards never fall through to an empty nick (kumo #216).
+  const poolFor = (node?: string): NamePool | undefined => ownPoolFor(node) ?? localPool;
 
   // If the card being named was unpicked or vanished, leave naming cleanly.
   const sourceCardOf = useCallback((key: string) => cards.find((c) => c.key === key) ?? picked.find((p) => p.key === key), [cards, picked]);
@@ -1976,8 +1980,8 @@ export function Hand({ channel, show: blank, overlay = false, onClose }: { chann
   };
 
   /** The tab of the naming panel shown (another draw under 随机 when it is pressed again). */
-  const namingTab = (tab: string) => setNaming((cur) => (cur ? { ...cur, tab } : null));
-  const stageTab = (tab: string) => setDecorView((cur) => ({ ...cur, tab }));
+  const namingTab = (tab: string) => setNaming((cur) => (cur ? { ...cur, tab, seed: tab === "" && cur.tab === "" ? cur.seed + 1 : cur.seed } : null));
+  const stageTab = (tab: string) => setDecorView((cur) => ({ ...cur, tab, seed: tab === "" && cur.tab === "" ? cur.seed + 1 : cur.seed }));
 
   const pressCard = (as: Card, pointer: boolean, idx: number) => {
     if (!show) return;
@@ -2159,7 +2163,7 @@ export function Hand({ channel, show: blank, overlay = false, onClose }: { chann
                       on={!!pCard}
                       phone={phone}
                       inRecommended={drill.level === "recommended"}
-                      held={!!c.role?.agentName && nameHeld(poolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
+                      held={!!c.role?.agentName && nameHeld(ownPoolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
                       near={() => hoverCard(c)}
                       press={(as, pointer) => pressCard(as, pointer, i)}
                       retune={(as) => repick(channel, as)}
@@ -2228,7 +2232,7 @@ export function Hand({ channel, show: blank, overlay = false, onClose }: { chann
             <div
               data-hand-left-bar=""
               style={{ width: stage.leftW }}
-              className={cn("flex h-full shrink-0 items-center justify-center overflow-hidden", phone ? "px-1.5" : "px-3")}
+              className={cn("flex h-full shrink-0 items-center justify-center overflow-hidden", phone ? "pr-3.5 pl-1.5 pointer-coarse:pr-4" : "pr-3.5 pl-3 pointer-coarse:pr-4")}
             >
               <HandDrillBar
                 compact
@@ -2248,7 +2252,7 @@ export function Hand({ channel, show: blank, overlay = false, onClose }: { chann
                 onAttach={setDrillAttach}
               />
             </div>
-            <div data-hand-right-bar="" className={cn("flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden", phone ? "px-1.5" : "px-3")}>
+            <div data-hand-right-bar="" className={cn("flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden", phone ? "pr-1.5 pl-3.5 pointer-coarse:pl-4" : "pr-3 pl-3.5 pointer-coarse:pl-4")}>
               <HandDecorBar
                 compact
                 tab={decorView.tab}
@@ -2644,9 +2648,10 @@ export function CardKey({
   const mode = preset ? presetName(preset, models?.presets?.presets.find((p) => p.id === preset)) : "";
   const key = pickedKey(models?.attached, lang, pickedCard?.body.attach ?? c.role?.attach ?? c.body.attach ?? "", preset || models?.presets?.default || "");
   const lockedNick = pickedCard?.body.nick?.trim() || "";
-  // The name pool may still be loading, exhausted or unavailable. A picked card always keeps the
-  // naming trigger in its title slot and shows the selected model on its own runsText line (58d69d60).
-  const shown = on ? lockedNick || t("hand.pickName") : title;
+  // The name pool may still be loading, exhausted or unavailable. Keep the card's title instead of
+  // rendering the action verb "Change name" as a fake nickname (kumo #216), while keeping the
+  // naming trigger in its title slot and the selected model on its runsText line (58d69d60).
+  const shown = on ? lockedNick || title : title;
   const nameAction = lockedNick ? `${t("hand.pickName")} · ${lockedNick}` : t("hand.pickName");
   const modelTitle = !on && !c.role && !!model && shown === model;
   const runsText = modelTitle

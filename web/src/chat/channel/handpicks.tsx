@@ -70,48 +70,65 @@ function PickChip({ channel, card, hue, focused }: { channel: string; card: Card
           <ColorDots value={color} onChange={setColor} />
         </PopSurface>
       </Popover.Root>
-      <button
-        type="button"
-        data-hand-chip-focus=""
-        onClick={() => setFocusPick(channel, card.key)}
-        className="max-w-24 cursor-pointer truncate text-left text-ink-2 outline-none hover:text-ink"
-      >
-        {card.name}
-      </button>
-      <span aria-hidden className="text-[11px] text-ink-2">
-        →
-      </span>
-      {editing ? (
-        <input
-          type="text"
-          data-hand-chip-input=""
-          aria-label={t("hand.rename")}
-          value={draft}
-          autoFocus
-          size={Math.max(4, Math.min(14, draft.length + 1))}
-          onFocus={(e) => e.currentTarget.select()}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              commit();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              setEditing(false);
-            }
-          }}
-          className="no-ring min-w-10 max-w-28 border-b border-ink-3 bg-transparent px-0.5 font-semibold text-ink outline-none"
-        />
+      {nick || editing ? (
+        <>
+          <button
+            type="button"
+            data-hand-chip-focus=""
+            onClick={() => setFocusPick(channel, card.key)}
+            className="max-w-24 cursor-pointer truncate text-left text-ink-2 outline-none hover:text-ink"
+          >
+            {card.name}
+          </button>
+          <span aria-hidden className="text-[11px] text-ink-2">
+            →
+          </span>
+          {editing ? (
+            <input
+              type="text"
+              data-hand-chip-input=""
+              aria-label={t("hand.rename")}
+              value={draft}
+              autoFocus
+              size={Math.max(4, Math.min(14, draft.length + 1))}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  commit();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setEditing(false);
+                }
+              }}
+              className="no-ring min-w-10 max-w-28 border-b border-ink-3 bg-transparent px-0.5 font-semibold text-ink outline-none"
+            />
+          ) : (
+            <button
+              type="button"
+              data-hand-chip-name=""
+              title={t("hand.rename")}
+              onClick={startEdit}
+              className="max-w-28 cursor-pointer truncate rounded px-0.5 font-semibold text-ink outline-none hover:bg-ink/[0.06] focus-visible:ring-1 focus-visible:ring-ink/30"
+            >
+              {nick}
+            </button>
+          )}
+        </>
       ) : (
         <button
           type="button"
           data-hand-chip-name=""
           title={t("hand.rename")}
-          onClick={startEdit}
+          onClick={() => {
+            setFocusPick(channel, card.key);
+            startEdit();
+          }}
           className="max-w-28 cursor-pointer truncate rounded px-0.5 font-semibold text-ink outline-none hover:bg-ink/[0.06] focus-visible:ring-1 focus-visible:ring-ink/30"
         >
-          {nick || t("hand.pickName")}
+          {card.name}
         </button>
       )}
     </div>

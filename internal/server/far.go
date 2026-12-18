@@ -382,7 +382,15 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	rm := s.far.Remote(req.App)
 	ctx = gate.NewContext(ctx, c.Identity)
 	// A cosmetic decor card never fails joining because its name is already active on the remote
-	// node (kumo #191, #197): retry with "-2", "-3", ... so it also works against older Link peers.
+	// node (kumo #191, #197). Likewise, when this node has no outbound linkc client to inspect a
+	// one-way peer's name pool (e.g. inbound-only Link), an auto-drawn non-role nick from the
+	// local pool may already be active there (kumo #216): retry with "-2", "-3", ... so joining
+	// still succeeds seamlessly against older Link peers.
+	hasLinkc := false
+	if s.linkc != nil {
+		_, hasLinkc = s.linkc.Of(req.App)
+	}
+	autoSuffix := hadDecor || (!hasLinkc && start.Role == "")
 	baseNick := start.Nick
 	var id string
 	var err error
@@ -391,7 +399,7 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 			start.Nick = store.NumberedNick(baseNick, attempt)
 		}
 		id, err = rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), UsedColors: start.UsedColors, New: &start})
-		if err == nil || !hadDecor || baseNick == "" || !errors.Is(err, store.ErrNickTaken) {
+		if err == nil || !autoSuffix || baseNick == "" || !errors.Is(err, store.ErrNickTaken) {
 			break
 		}
 	}

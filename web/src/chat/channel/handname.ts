@@ -31,7 +31,7 @@ export function drawHandIdentity(pool: NamePool | undefined, role: Role | undefi
   const own = role?.agentName?.trim();
   if (own) return { nick: own, color };
   const free = freeNames(pool, undefined, taken);
-  if (!free.length) return role?.color ? { color: role.color } : {};
+  if (!free.length) return { color };
   return { nick: free[Math.floor(Math.random() * free.length)]!.name, color };
 }
 
