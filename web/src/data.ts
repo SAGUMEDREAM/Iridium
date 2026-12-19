@@ -1,3 +1,4 @@
+import { localStorage } from "./serverScope";
 // What the page asks for besides the carried states: this terminal, the agents, the settings, the
 // other terminals, the home folder. Each a query; a route an older daemon lacks leaves its part
 // empty rather than failing the page. The workspaces and the update are carried on the stream,

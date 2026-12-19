@@ -29,6 +29,7 @@ import (
 // Post is a message said in a channel (Satori's message.create, a person's, an app's login's, an
 // agent's ir), its sayer's rights checked already.
 type Post struct {
+	Queue   string
 	Channel string
 	// Text: its words as written; Given, as the agents it wakes get them (its files named);
 	// Images, the images it carries to them; Files, its files as the page draws them.
@@ -181,6 +182,14 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 			}
 			wake = append(wake, t)
 		}
+		if p.Queue != "" {
+			if len(wake) != 1 || wake[0] != p.Queue {
+				return fmt.Errorf("%w: queue requires the addressed session to be the only recipient", session.ErrBadRequest)
+			}
+			if st, err := r.ss.State(p.Queue); err != nil || !st.CanQueue {
+				return fmt.Errorf("%w: session does not support queueing", session.ErrBadRequest)
+			}
+		}
 		return nil
 	}
 	if p.BeforeWake == nil {
@@ -244,7 +253,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	// channel's own agent's only when it is the one woken (origin.go).
 	origin := p.Origin
 	for _, t := range wake {
-		queued, err := r.Deliver(ctx, Delivery{Channel: ch, To: t, Seq: seq, Said: words + r.host.OnText(texts[t]), Input: id, From: from, Images: p.Images, Link: r.Chain.Reach(who, lk), Origin: &origin})
+		queued, err := r.Deliver(ctx, Delivery{FIFO: p.Queue != "", Channel: ch, To: t, Seq: seq, Said: words + r.host.OnText(texts[t]), Input: id, From: from, Images: p.Images, Link: r.Chain.Reach(who, lk), Origin: &origin})
 		if err != nil {
 			r.logf("relay: channel %s: message %d to %s: %v", ch, seq, t, err)
 			if errors.Is(err, sessions.ErrUnanswered) {

@@ -1,3 +1,4 @@
+import { sessionStorage, scoped } from "./serverScope";
 // What the page keeps of itself over a load for a new build (upgrade.ts; kumo, 2026-12-07: it
 // loads at once, not when nothing would be lost, so nothing may be): written to this tab's
 // sessionStorage just before it loads, read back once as it starts, and drawn in place in the
@@ -170,7 +171,7 @@ export function putBack(root: ParentNode, saved: Saved) {
 }
 
 // IndexedDB, for the files: one record, written before the load, read and let go after it.
-const FILES_DB = "ir-over";
+const FILES_DB = scoped("ir-over");
 function filesDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const q = indexedDB.open(FILES_DB, 1);

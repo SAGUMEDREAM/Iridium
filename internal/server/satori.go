@@ -412,6 +412,11 @@ func sourceTag(c satori.Caller) string {
 
 func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text string, refs []string, o satori.SendOpts) (satori.SendResult, error) {
 	s, cl := b.s, b.s.callerAs(c)
+	if o.Queue != "" {
+		if _, linked := s.linkOf(cl); linked || o.Members != nil || cl.session != "" {
+			return satori.SendResult{}, fmt.Errorf("%w: queue requires a local channel and an existing agent", session.ErrBadRequest)
+		}
+	}
 	// Files by their path here: ir on the socket only, as POST …/attach is.
 	if len(o.Paths) > 0 && !cl.socket {
 		return satori.SendResult{}, fmt.Errorf("%w: _data.paths is for ir on the host's socket; a file elsewhere: POST internal/links path=<path>, then ![caption](ir:<id>) in the words", session.ErrBadRequest)
@@ -446,7 +451,7 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 	if l, ok := s.linkOf(cl); ok {
 		return s.linkPost(ctx, cl, l, id, text, refs, o, beforeWake)
 	}
-	req := api.Send{Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote}
+	req := api.Send{Queue: o.Queue, Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote}
 	if _, ok := c.Self.(caller); ok {
 		return s.sendAs(ctx, cl, s.fromOf(cl, o.Caller), id, req, beforeWake)
 	}

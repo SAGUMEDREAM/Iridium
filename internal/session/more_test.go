@@ -138,6 +138,61 @@ func TestDshModelWait(t *testing.T) {
 	}
 }
 
+// Explicit queue entries each start a separate turn. A failed turn leaves
+// the next one paused even if a new steer or the relay's retry arrives.
+func TestFIFO(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	id, err := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "one HOLD"}, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "first turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
+	var last string
+	for _, text := range []string{"two HOLD", "three", "four HOLD", "five"} {
+		input, queued, err := r.m.SendAs(bg, id, "", text, Call{From: "web", FIFO: true}, false)
+		if err != nil || !queued {
+			t.Fatalf("queue %s: %v, %v", text, queued, err)
+		}
+		last = input
+	}
+	steer := func(text string) {
+		t.Helper()
+		if _, queued, err := r.m.SendWith(bg, id, text, "web", true); err != nil || queued {
+			t.Fatalf("steer: %v, %v", queued, err)
+		}
+	}
+	steer("end one")
+	r.waitState(id, "second turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning && len(s.Queue) == 3 })
+	if strings.Contains(r.inLog(id), "three") {
+		t.Fatal("third input joined the second turn")
+	}
+	steer("end two")
+	r.waitState(id, "fourth turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning && len(s.Queue) == 1 })
+	h, _ := r.m.get(id)
+	h.onEvent(agent.TurnFailed{Why: "API error"})
+	steer("end four")
+	r.waitState(id, "failed turn paused", func(s *api.SessionState) bool {
+		return s.Status == api.StatusIdle && len(s.Queue) == 1 && s.Queue[0].Paused
+	})
+	if err := r.m.Requeue(bg, id, []string{last}); err != nil {
+		t.Fatal(err)
+	}
+	steer("independent BUSY")
+	r.waitState(id, "new turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
+	if strings.Contains(r.inLog(id), "five") {
+		t.Fatal("implicit resume after error")
+	}
+	if err := r.m.Interrupt(bg, id); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "interrupted", func(s *api.SessionState) bool { return s.Status == api.StatusIdle })
+	if err := r.m.Continue(bg, id); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "resumed", func(s *api.SessionState) bool { return len(s.Queue) == 0 && said(s, "ok: five") })
+}
+
 // A message sent while a turn runs waits for it, then goes as the next turn; one can be steered
 // into the running turn, edited or deleted meanwhile.
 func TestQueue(t *testing.T) {

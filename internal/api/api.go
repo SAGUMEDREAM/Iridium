@@ -303,7 +303,8 @@ type SessionState struct {
 	// Preset: the agent preset set for it ("": the agent's default; see AgentInfo.Presets).
 	Preset string `json:"preset,omitempty"`
 	// Queue: messages waiting for the turn to end, oldest first (docs/api.md "待发队列").
-	Queue []Queued `json:"queue"`
+	Queue    []Queued `json:"queue"`
+	CanQueue bool     `json:"canQueue,omitempty"` // recognizes message.create _data.queue
 	// Context: how full its context window was when last read; context:<id> has the parts.
 	Context *ContextSummary `json:"context,omitempty"`
 	// Tokens: what its turns read so far, as recorded (GET /v1/internal/usage counts the same rows);
@@ -700,7 +701,8 @@ type NewSession struct {
 // Send gives the session a message: a new turn when idle; while a turn runs it joins that turn
 // (kumo, 2026-11-19: no choice of waiting for its end). Only a command waits.
 type Send struct {
-	Text string `json:"text"`
+	Queue string `json:"queue,omitempty"` // require this session as the sole target and wait for its next turn
+	Text  string `json:"text"`
 	// Attachments are file refs of the session (uploads, attached paths): their paths are written
 	// into the message, and images go to the agent as images too.
 	Attachments []string `json:"attachments,omitempty"`

@@ -1,3 +1,4 @@
+import { localStorage, scoped } from "../serverScope";
 // What this device keeps of this Iridium (docs/plan.md "本机缓存"): the pictures the worker keeps
 // (public/sw.js: faces, a session's pictures, thumbnails) and the chats' latest pages (chats.ts),
 // each written down in one database with its kind, size and last use. Swept by how long since it
@@ -5,13 +6,13 @@
 // Opened before the first screen only for its snapshot (first.ts, store "conf"); the rest after it.
 
 /** The database and its stores, as public/sw.js has them. */
-export const DB = "ir-device";
+export const DB = scoped("ir-device");
 /** 2: its stores made where the login page had made the database first, with its device key
  *  alone (kept there till 2026-12-08; devicekey.ts "ir-key" now). */
 export const DB_VERSION = 2;
 export const STORES = ["entries", "conf", "chats"] as const;
 /** The worker's cache of pictures. */
-export const IMAGES = "ir-images-1";
+export const IMAGES = scoped("ir-images-1");
 
 export type Cat = "image" | "face" | "chat";
 export const CATS: Cat[] = ["image", "face", "chat"];

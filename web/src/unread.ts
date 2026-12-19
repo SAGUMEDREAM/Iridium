@@ -1,3 +1,4 @@
+import { scoped } from "./serverScope";
 // Unread (Rhodium spec web-maximize "未读和跑完提醒"; the count and 免打扰: the user, 2026-11-13):
 // what was said in a session while its chat was not in front of you is counted till it is: a
 // badge on its face in the list, and, for those not quiet, a count in the title and the app's
@@ -233,7 +234,7 @@ const BUSY = new Set(["running", "compacting", "starting"]);
 const KEPT_KEY = "unread";
 /** Where it was kept before 2026-12-18: moved into the database once, and let go. */
 const LEGACY_KEPT = "ir.unread";
-const TABS = "ir-unread";
+const TABS = scoped("ir-unread");
 type Kept = { n: Record<string, number>; at: Record<string, number> };
 const parseKept = (raw: string | undefined): Kept => {
   try {

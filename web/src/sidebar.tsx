@@ -1,3 +1,4 @@
+import { ServerKey } from "./webServers";
 // The one list (plan "网页", "风格"; web/sample's design): group → folder → session, a group the
 // folder its sessions are in (no workspaces to make or delete: the user, 2026-11-08). No panel, no
 // cards, no headings; groups split by space, chevrons in their own column, colour only in logos and
@@ -988,6 +989,7 @@ export function Sidebar(p: Props) {
         {/* The link's dot and latency, by the name (the user, 2026-11-08). */}
         <LinkDot className="shrink-0" />
       </div>
+      <ServerKey />
       <HeadKeys {...p} />
     </div>
   );

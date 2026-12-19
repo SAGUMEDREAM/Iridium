@@ -13,6 +13,7 @@
 // Among others (gallery.tsx), a swipe across it at fit (a finger, a pen) steps to the one before or after, and its
 // thumbnail stands where it will be till it has come.
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { t } from "../i18n";
 import { cn, Spinner } from "../ui";
 import { bound, maxScale, ORIGIN, zoomAt, type Pt } from "./zoom-lib";
 
@@ -267,6 +268,7 @@ export function Viewer({ src, name, close, corner, under, size, step, foot }: { 
           !live && scale !== drawn && "transition-transform duration-150 ease-out",
         )}
       />
+      {failed && <span role="status" className="absolute rounded-lg bg-paper px-3 py-2 text-sm text-ink-2">{t("msg.unreadable")}</span>}
       {!loaded && !failed && <Spinner className="absolute inset-0" />}
       {corner && <div className="absolute top-[max(16px,calc(env(safe-area-inset-top)+8px))] right-4 z-10 flex gap-1.5">{corner}</div>}
       {!zoomed && foot}

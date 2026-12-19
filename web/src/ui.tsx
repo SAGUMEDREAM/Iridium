@@ -1,3 +1,4 @@
+import { localStorage, resource } from "./serverScope";
 // Shared pieces (from the style sample, web/sample): tooltips that also open on long-press, the
 // popover shell, icon keys, agent logos with their status lamp, terminal avatars, switches.
 import { seedHue } from "./hues";
@@ -675,7 +676,7 @@ const serverFaces = /* @__PURE__ */ new Map<string, boolean>();
 
 export function ServerFace({ size = 32, over, script, badge }: { size?: number; over?: ReactNode; script?: boolean; badge?: boolean }) {
   const v = useCarried<number>("avatars") ?? 0;
-  const src = `/v1/internal/face?v=${v}`;
+  const src = resource(`/v1/internal/face?v=${v}`);
   const [, seen] = useState(0);
   const known = serverFaces.get(src);
   const mark = Math.max(12, Math.round(size * 0.4));
@@ -732,6 +733,7 @@ export const typeMark = (type?: string) => (type ? TYPE_MARKS[type] : undefined)
  *  (tinted, when given a colour); an app carries its type's mark on the corner (type), or another
  *  mark (badge: a device, Monitor, Smartphone). */
 export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabel, tint, over, className, host, pattern, icon: Fallback }: { src?: string; name?: string; size?: number; type?: string; badge?: LucideIcon; badgeSize?: number; badgeLabel?: string; tint?: string; over?: ReactNode; className?: string; host?: boolean; pattern?: string; icon?: LucideIcon }) {
+  if (src) src = resource(src);
   const [broken, setBroken] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string>();
   const [brokenBmp, setBrokenBmp] = useState<ImageBitmap | null>(null);

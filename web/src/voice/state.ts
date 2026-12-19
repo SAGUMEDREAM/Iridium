@@ -1,3 +1,4 @@
+import { localStorage } from "../serverScope";
 // The page's voice, as its keys show it (dock.tsx, key.tsx): one room at a time, a folder group's,
 // whichever chat is open.
 // The audio itself is engine.ts, loaded as a room is first joined.

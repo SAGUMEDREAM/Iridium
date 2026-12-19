@@ -1,3 +1,4 @@
+import { serverID } from "./serverScope";
 // The rows about this page and the Iridium it talks to, not about anyone in it: the update and
 // signing out. The small panel (settings.tsx) and the settings window (manage.tsx) draw them the
 // same.
@@ -183,7 +184,7 @@ export function SignOut({ local, row }: { local?: boolean; row?: boolean }) {
   }, [sure]);
   const out = () =>
     void (local ? api.localLogout() : api.logout()).then(
-      local ? () => location.reload() :
+      serverID ? () => location.replace("/") : local ? () => location.reload() :
       () => void Promise.all([import("./device/forget").then((m) => m.forget()), import("./devicekey").then((m) => m.forgetKey())]).finally(() => location.assign("/_ir/login")),
       (e) => toast(t("me.logout"), { error: true, description: errText(e) }),
     );

@@ -1,3 +1,4 @@
+import { localStorage } from "../../serverScope";
 // Per-channel persistent row height cache and remembered WorkLine step-row counts.
 // Stored synchronously in memory and flushed (debounced) to localStorage so reopening or
 // reloading a stable channel restores exact per-channel row heights and expanded tool counts

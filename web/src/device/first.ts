@@ -1,3 +1,4 @@
+import { localStorage } from "../serverScope";
 // The first screen from this device (docs/plan.md "本机缓存"; kumo, 2026-11-23: the faces came
 // late at each start of the app, the cache there but unused): the carried states the sidebar is
 // drawn from, kept here as the stream brings them and put back before the first frame, so a start

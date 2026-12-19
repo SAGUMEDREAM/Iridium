@@ -1,3 +1,4 @@
+import { serverPrefix } from "./serverScope";
 // The page's one event stream: Satori's /v1/events (docs/satori.md), as every app's. It names what it
 // carries (WATCH: the list, the quota, and the open session with its context) and gets each whole
 // at once (STATE), then whole again as it changes. Opening another session says so on the same
@@ -76,9 +77,9 @@ export const isAway = () => away;
 /** Whether the stream carries key now. */
 export const carries = (key: string) => keysFor(session, extra).includes(key);
 /** Satori's event stream, at this page's own address. */
-export const streamURL = () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/v1/events`;
+export const streamURL = () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${serverPrefix}/v1/events`;
 /** Satori's signals (protocol/events.md), and Iridium's own WATCH and STATE. */
-const OP = { event: 0, ping: 1, pong: 2, identify: 3, ready: 4, meta: 5, watch: 6, state: 7 } as const;
+export const OP = { event: 0, ping: 1, pong: 2, identify: 3, ready: 4, meta: 5, watch: 6, state: 7 } as const;
 /** How often the stream says it is there and the round trip is measured (Satori: a PING every 10
  *  seconds); how long its PONG may take. */
 export const EVERY = 10_000;

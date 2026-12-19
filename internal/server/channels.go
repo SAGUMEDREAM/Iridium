@@ -2389,7 +2389,7 @@ func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req
 		defer endBotCall()
 	}
 	return s.relay.Post(ctx, relay.Post{Channel: ch, Text: req.Text, Given: text, Images: images, Files: s.files.Refs(ch, req.Attachments),
-		ID: req.ID, Quote: req.Quote, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
+		Queue: req.Queue, ID: req.ID, Quote: req.Quote, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
 		Origin: origin, Device: s.deviceOfCaller(c), May: func(t string) error {
 			err := s.wakeCheck(wakeCaller, ch, t)
 			if err == nil && endBotCall != nil {

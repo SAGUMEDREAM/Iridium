@@ -634,3 +634,15 @@ test("a shared channel without record access shows announced steps even if the r
   expect(el.textContent).not.toContain("private command");
   expect(fetch).not.toHaveBeenCalled();
 });
+
+test("view_image opens the recorded result on its own remote session even without cached metadata", async () => {
+  const session = "east/agent";
+  seedSpans([{ session, from: 20, to: 30, blocks: [
+    { at: "20.0", kind: "tool", name: "view_image", id: "a", input: '{"path":"C:/remote/one.png"}', result: { at: "20.1", text: "" } },
+    { at: "21.0", kind: "tool", name: "view_image", id: "b", input: '{"path":"C:/remote/two.png"}', result: { at: "21.1", text: "" } },
+  ] }]);
+  const el = draw(<WorkLine channel="pictures" n={3} session={session} work={{ from: 20, to: 30, steps: 2, running: false }} may />);
+  await act(async () => el.querySelector("button")!.click());
+  await act(async () => el.querySelectorAll<HTMLButtonElement>("[data-step-row]")[1]!.click());
+  expect(document.querySelector('[role="dialog"] img')?.getAttribute("src")).toBe("/v1/internal/sessions/east%2Fagent/image?at=21.1&n=0");
+});

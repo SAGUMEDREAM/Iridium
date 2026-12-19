@@ -33,9 +33,10 @@ func (s *Store) ForgetInput(id string) error {
 	return err
 }
 
-// MoveQueue moves the session's inputs in state from to state to (queued, paused).
-func (s *Store) MoveQueue(session, from, to string) error {
-	_, err := s.db.Exec(`UPDATE inputs SET state = ? WHERE session = ? AND state = ?`, to, session, from)
+// ResumeQueue unpauses both delivery policies in one statement.
+func (s *Store) ResumeQueue(session string) error {
+	_, err := s.db.Exec(`UPDATE inputs SET state = CASE state WHEN 'paused' THEN 'queued' ELSE 'fifo' END
+		WHERE session = ? AND state IN ('paused', 'fifo-paused')`, session)
 	return err
 }
 

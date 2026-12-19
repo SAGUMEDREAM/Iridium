@@ -184,14 +184,18 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 - 会话 ID（服务端认，2026-11-11）：`/v1/internal/sessions/{id}/…` 和 Satori 的 `channel_id` 可写 ID 的开头（唯一即可，不足 32 位才查）。几个会话同一个开头 400。agent 的提示里直接写着它会话的 ID（系统提示 `Session:`）和频道的 ID（频道上下文），命令照抄。改名在会话里跑算 agent 起的（`byAgent`），见 `plan.md`“会话标题”。
 - 输出给 agent 看：只打最后一段回复（`new --wait` 先一行 ID）；`cp` 一行 `路径 大小 sha256`；需要你时每个提问一行 `需要你：…`。进度只在 stderr 是终端时画。
 - `message.create`、`new` 不带 `--wait` 时等到 agent 接了这条消息（最多 15 秒）再返回，所以紧接着的 `ir wait` 等的是这一回合。
-- 回合在跑时发的话插进这一回合（和网页回车一样；2026-11-19 起没有“排到回合结束”的选项，`_data.steer` 已去掉）；`--wait` 等到这一回合结束，打印最后一段回复（可能还在说别的事）。只有命令（`/compact` 等）和等额度时发的话进待发队列：不带 `--wait` 马上返回，带 `--wait` 等它发出去、再等它那一回合（队列暂停了就退出码 2）。
+- 回合在跑时发的话插进这一回合（和网页默认回车一样）；`--wait` 等到这一回合结束，打印最后一段回复（可能还在说别的事）。只有命令（`/compact` 等）和等额度时发的话进待发队列：不带 `--wait` 马上返回，带 `--wait` 等它发出去、再等它那一回合（队列暂停了就退出码 2）。
 - 退出码：0 结束，2 需要你，1 出错（agent 出错退出、回合中被停、`ir` 自己出错）。
 
 - `NewSession.caller`、`Send.caller`：调用者会话，记成新会话的 `launcher`（谁开的；新会话进它所在的频道，`docs/channels.md`“拉起”；归档时一起归档）。不给时取请求所在的会话：socket 上 `X-Iridium-Session`（`ir` 从 `IRIDIUM_SESSION`、`CLAUDE_CODE_SESSION_ID`、`CODEX_THREAD_ID`… 取），远端是会话自己的 TOKEN；网页来的没有。不想挂：之后 `PATCH … detach:=true`（2026-11-11）。没给 `workspace` 时，调用者的组包含新会话的目录才进那个组，否则按自己的目录归组（2026-11-10）。
 
 ## 待发队列
 
-回合在跑时发的话直接插进这一回合，不进队列（kumo，2026-11-19：去掉“排队”发送方式）。队列只留给必须等的：
+会话状态里 `canQueue` 为真才显示排队入口，避免旧服务器把排队请求当作立即引导。网页在单个 agent 工作时可选“立即引导”（回车）或“排队”。后者用 `message.create` 的 `_data.queue` 指定接收会话的 ID，仍按频道原有唤醒和权限规则检查，必须只叫起这个会话。消息立即出现在频道里，`queue[].fifo` 为真。正常结束一轮才交给同一会话下一条，轮到时已经空闲且没有积压就直接开新回合。打断、停止、进程退出或回合报错后保留队列，点“继续队列”恢复该会话，普通消息不恢复这些项。
+
+输入框上方按频道显示待执行消息，预览取自频道原文。取消和清空依次撤回自己的待执行消息（`message.delete` 加 `_data.queued_only: true`），已经发给 agent 的不会被撤回。
+
+原有自动等待的消息另按以下规则处理。
 
 - 回合在跑时发的命令（`/compact`、`/clear` 等，写进回合会被当成普通的话）：等回合正常结束，排着的一起作为下一个回合发出（第一条开回合，其余并进去）。
 - 等额度期间发的话和命令：额度回来时发。
@@ -203,7 +207,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 | `POST /v1/internal/sessions/{id}/queue/{input}/steer` | → `{ok}` | 这一条马上发，并进正在跑的回合（没有就开新回合） |
 | `POST /v1/internal/sessions/{id}/continue` | → `{ok}` | 放开暂停的队列：没有回合在跑就马上发，否则等这个回合结束 |
 
-改这一条、删这一条：经频道里叫它的那条，Satori 的 `message.update`、`message.delete`（`channel_id` 是频道，`message_id` 是编号），还在队列里的副本跟着改、撤（2026-12-06：不再收会话 ID 加输入 ID）。频道里给 agent 的命令（`@<叫它的> /compact`）不是频道的消息，在队列里能插话，或 `message.delete` 撤下（`message_id` 是发它时回的 ID），不能改。`queue[]` 的 `channel`、`seq`：它是哪个频道的第几条（`seq` 没有：那个频道里说的命令），存在 `inputs` 表（迁移 67）；网页据此在自己那条的左下角画撤回键（`docs/前端设计规范.md`“撤回键”）。插话、继续仍是上面两条（网页不再用）。
+改这一条、删这一条：经频道里叫它的那条，Satori 的 `message.update`、`message.delete`（`channel_id` 是频道，`message_id` 是编号），还在队列里的副本跟着改、撤（2026-12-06：不再收会话 ID 加输入 ID）。频道里给 agent 的命令（`@<叫它的> /compact`）不是频道的消息，在队列里能插话，或 `message.delete` 撤下（`message_id` 是发它时回的 ID），不能改。`queue[]` 的 `channel`、`seq`：它是哪个频道的第几条（`seq` 没有：那个频道里说的命令），存在 `inputs` 表（迁移 67）；网页据此在自己那条的左下角画撤回键（`docs/前端设计规范.md`“撤回键”）。插话、继续仍是上面两条。
 
 ## 命令
 

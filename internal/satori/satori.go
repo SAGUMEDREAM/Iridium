@@ -76,6 +76,7 @@ type SendResult = api.SendReply
 // by ref, the words as plain text (Text, in place of content, escaped here), and files by their
 // path at the host (Paths, the backend's to take or refuse: ir on the socket).
 type SendOpts struct {
+	Queue       string   `json:"queue,omitempty"` // sole target session, one message per turn
 	Attachments []string `json:"attachments,omitempty"`
 	Caller      string   `json:"caller,omitempty"`
 	Text        *string  `json:"text,omitempty"`

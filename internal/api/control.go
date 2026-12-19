@@ -5,6 +5,7 @@ import "encoding/json"
 // Queued is a message waiting in a session's queue (docs/api.md "待发队列"). Paused: it waits for
 // "continue" (POST continue) or its own steer, not for the turn to end.
 type Queued struct {
+	FIFO bool   `json:"fifo,omitempty"` // explicitly queued for a turn of its own
 	ID   string `json:"id"`
 	Text string `json:"text"`
 	From string `json:"from"` // the sender's name, as the agent saw it

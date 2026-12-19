@@ -1,3 +1,4 @@
+import { serverPrefix } from "../serverScope";
 // The terminals in a window over the page (docs/term.md; kumo, 2026-12-04: a page of its own for
 // one terminal by its ID, of the kind of the settings, the usage and a session's record): the file
 // browser's window (file-window.tsx), as tall. Its head (kumo, 2026-12-07): a row of tabs as a
@@ -504,7 +505,7 @@ function TermView({ x, on, offline, autoFocus, onDown, onDrew }: { offline: bool
     el.addEventListener("touchcancel", touchEnd, { passive: true });
 
     const connect = () => {
-      const sock = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/v1/internal/terms/${encodeURIComponent(x.id)}/ws?from=${at}`);
+      const sock = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${serverPrefix}/v1/internal/terms/${encodeURIComponent(x.id)}/ws?from=${at}`);
       sock.binaryType = "arraybuffer";
       ws = sock;
       sock.onmessage = (e) => {

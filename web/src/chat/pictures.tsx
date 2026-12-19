@@ -11,7 +11,7 @@ import { t } from "../i18n";
 import { cn, Spinner, Tip } from "../ui";
 import { pictureBox, Zoom } from "./files";
 import { hasScript, kindOf, pictureName, type Step } from "./fold";
-import { Gallery } from "./gallery";
+import { Gallery, LonePicture } from "./gallery";
 import { knownPicDims, rememberPicDims } from "./picdims";
 
 export function PictureToggle({ step, shown, toggle }: { step: Step; shown: boolean; toggle: () => void }) {
@@ -160,4 +160,11 @@ function One({ url, p, name, tile }: { url: string; p: Picture; name: string; ti
       {!framed && p.unsent && <figcaption className="text-xs text-ink-4">{t("msg.unsent")}</figcaption>}
     </figure>
   );
+}
+
+// The result position is stable even if the remote file moved or was
+// overwritten. A cached summary can lack dimensions or image metadata.
+export function ViewedImage({ session, step, close }: { session: string; step: Step; close: () => void }) {
+  if (!step.result?.at) return null;
+  return <LonePicture open setOpen={(open) => { if (!open) close(); }} full={api.imageURL(session, step.result.at, 0)} name={pictureName(step, step.result.images?.[0]?.mime)} />;
 }

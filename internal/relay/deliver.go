@@ -179,6 +179,7 @@ type Reaction struct {
 // the agent last read the channel, all of it, before or after Seq (docs/channels.md "表情");
 // Origin: whose the turn it begins is (nil no one's).
 type Delivery struct {
+	FIFO        bool
 	Channel, To string
 	Seq         int64
 	Said, Input string
@@ -266,7 +267,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	// At work for another channel: it joins that turn, whose words stay there (route.Of); the
 	// line before this channel's words says so, and how to answer here. A turn another Iridium
 	// called it joins not (Joins): this one begins the next.
-	steer := r.Joins(to, "")
+	steer := !d.FIFO && r.Joins(to, "")
 	work := workAt{Channel: ch, New: true}
 	if now := r.workNow(to); now != "" && steer {
 		work = workAt{Channel: now}
@@ -282,12 +283,15 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	// The computers of the person the turn acts as (ir sh): joining one going on, its own
 	// person's, whoever's this input is.
 	if d.Origin != nil {
-		o := r.host.JoinedOrigin(to, *d.Origin)
+		o := *d.Origin
+		if !d.FIFO {
+			o = r.host.JoinedOrigin(to, o)
+		}
 		work.For = &o
 	}
 	h := r.home(to)
 	iw, keep := h.words(to, true, work, evs)
-	sc := session.Call{Channel: ch, Seq: seq, From: d.From}
+	sc := session.Call{FIFO: d.FIFO, Channel: ch, Seq: seq, From: d.From}
 	in, text := h.give(iw, session.CallWords, &sc, r.compose.Channel(cw))
 	id := session.NewInputID()
 	var givenAt int64

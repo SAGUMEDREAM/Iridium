@@ -1,3 +1,4 @@
+import { resource } from "../../serverScope";
 // Faces (docs/channels.md "头像"; the user, 2026-11-13): a session's agent's, under the session's
 // id; a channel's as a channel (channel), under the channel's id. One with none of its own has the one last given to a session of its model; with
 // neither, the harness's logo.
@@ -77,7 +78,7 @@ export function useFaceSrc(id: string, channel?: boolean): string {
 export function faceSrc(id: string, faces: Record<string, string> | undefined, count: number, channel?: boolean): string {
   const own = faces?.[channel ? `c:${id}` : id];
   if (own === "") return "";
-  return `/v1/internal/channels/${encodeURIComponent(id)}/avatar?${channel ? "of=channel&" : ""}v=${own ?? `n${count}`}`;
+  return resource(`/v1/internal/channels/${encodeURIComponent(id)}/avatar?${channel ? "of=channel&" : ""}v=${own ?? `n${count}`}`);
 }
 /** The face of session id's agent, or with channel of channel id as a channel; size across, its
  *  shape as chosen in 外观 (rounded-face: a person's, or within .face-c a channel's, as where it is
@@ -86,7 +87,7 @@ export function faceSrc(id: string, faces: Record<string, string> | undefined, c
  *  that one gave it). */
 export function Face({ id, agent, size, logo, className, none: instead, low, channel, src: given }: { id: string; agent: Agent; size: number; logo?: number; className?: string; none?: ReactNode; low?: boolean; channel?: boolean; src?: string }) {
   const own = useFaceSrc(id, channel);
-  const src = given ?? own;
+  const src = resource(given ?? own);
   const faceKey = channel ? `c:${id}` : id;
   const at = useAgain();
   // The picture that did not come, and at which asking: given up on till it is asked again.

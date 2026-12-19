@@ -19,7 +19,7 @@ import (
 )
 
 // The queue (Rhodium §6.1 "网页的待发队列"): a message sent while a turn runs waits for it to end,
-// then goes as the next turn, all waiting ones together. Each can be steered into the running
+// then goes as the next turn. Explicit FIFO inputs each get a turn of their own. Each can be steered into the running
 // turn, edited or deleted meanwhile. An interrupt, a stop, or the agent's exit or crash pauses the
 // queue: what waits then goes only on continue, or by its own steer. The queue is in the store
 // (inputs not sent).
@@ -54,6 +54,9 @@ var inputID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 // sender that lost the answer tries again safely). One whose writing failed may go again.
 func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, steer bool, images ...agent.Image) (input string, queued bool, err error) {
 	from := call.From
+	if call.FIFO {
+		steer = false
+	}
 	if want != "" && !inputID.MatchString(want) {
 		return "", false, fmt.Errorf("%w: an input id is a lowercase UUID", ErrBadRequest)
 	}
@@ -97,13 +100,16 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 	if terminal == api.SourceIridium || call.Pays {
 		in.Payer = call.Who // Iridium's own, or one paid for: whom its turn is counted to (payer)
 	}
-	if !steer && h.busy() {
-		in.State = "queued"
+	if !steer && h.mustWait(call.FIFO) {
+		h.mu.Lock()
+		paused := call.FIFO && (h.fifoStopped || slices.ContainsFunc(h.queue, func(q api.Queued) bool { return q.FIFO && q.Paused }))
+		h.mu.Unlock()
+		in.State = queueState(call.FIFO, paused)
 		if err := m.o.Store.AddInput(in); err != nil {
 			return "", false, err
 		}
 		h.mu.Lock()
-		h.queue = append(h.queue, api.Queued{ID: in.ID, Text: text, From: in.Tag, FromTerminal: terminal, FromLogin: login, FromDevice: api.Device(device), At: time.Now().UnixMilli(), Channel: in.Channel, Seq: in.Seq})
+		h.queue = append(h.queue, api.Queued{FIFO: call.FIFO, Paused: paused, ID: in.ID, Text: text, From: in.Tag, FromTerminal: terminal, FromLogin: login, FromDevice: api.Device(device), At: time.Now().UnixMilli(), Channel: in.Channel, Seq: in.Seq})
 		if len(images) > 0 {
 			h.qimages[in.ID] = images
 		}
@@ -111,8 +117,7 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 		h.publish()
 		return in.ID, true, nil
 	}
-	// You went on: what an interrupt or a stop left paused goes first, in its order (no key
-	// continues a queue any more: kumo, 2026-11-19).
+	// Only the legacy queue resumes implicitly when a person speaks again.
 	h.mu.Lock()
 	idle := !(h.live && h.turn != agent.Idle)
 	h.mu.Unlock()
@@ -178,9 +183,15 @@ func (m *Manager) SendIfRunning(ctx context.Context, id, want string, line assem
 }
 
 // busy: a message now would join a running turn, or wait behind others.
-func (h *Hosted) busy() bool {
+func (h *Hosted) busy() bool { return h.mustWait(false) }
+
+// The driver can report Running after Send returns, and Idle just before TurnEnd.
+func (h *Hosted) mustWait(fifo bool) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if fifo && (h.endUntold || h.awaitingTurn || slices.ContainsFunc(h.queue, func(q api.Queued) bool { return q.FIFO })) {
+		return true
+	}
 	if slices.ContainsFunc(h.queue, func(q api.Queued) bool { return !q.Paused }) {
 		return true
 	}
@@ -247,48 +258,78 @@ func (h *Hosted) writeLine(ctx context.Context, in store.Input, line assemble.In
 	// again once givenFor has passed, should its agent begin no turn for it.
 	h.mu.Lock()
 	h.givenAt = time.Now()
+	h.awaitingTurn = h.turn == agent.Idle
 	h.mu.Unlock()
 	h.tellIdle()
 	time.AfterFunc(givenFor, h.tellIdle)
 	if err := h.drv.Send(ctx, agent.Message{ID: in.ID, Text: line, Human: true, Images: images}); err != nil {
+		h.mu.Lock()
+		h.awaitingTurn = false
+		h.mu.Unlock()
 		return err
 	}
 	h.m.given(h.id, in.ID, line)
 	return nil
 }
 
-// release sends what waits in the queue, in order, as one turn: the queued ones, and the paused
-// ones too if all. One that cannot be written stays, and so do those after it, paused.
-func (h *Hosted) release(ctx context.Context, all bool) {
-	h.qmu.Lock()
-	defer h.qmu.Unlock()
-	h.releaseLocked(ctx, all)
+// Encode the delivery policy in the existing input state so it survives a restart.
+func queueState(fifo, paused bool) string {
+	if fifo {
+		if paused {
+			return "fifo-paused"
+		}
+		return "fifo"
+	}
+	if paused {
+		return "paused"
+	}
+	return "queued"
 }
 
-func (h *Hosted) releaseLocked(ctx context.Context, all bool) {
+// A FIFO input never shares a release with another input. A regular send
+// (implicit) can still resume legacy items, but never takes a FIFO item.
+func (h *Hosted) release(ctx context.Context, implicit bool) {
+	h.qmu.Lock()
+	defer h.qmu.Unlock()
+	h.releaseLocked(ctx, implicit)
+}
+
+func (h *Hosted) releaseLocked(ctx context.Context, implicit bool) {
 	h.mu.Lock()
 	// The queue goes as a turn of its own: a release asked while the agent was idle (its Hello, a
 	// turn's end) that runs once a turn has begun meanwhile waits for that turn's end, else what
 	// waited would join it.
-	if !all && h.live && h.turn != agent.Idle {
+	if !implicit && h.live && (h.turn != agent.Idle || h.endUntold) {
 		h.mu.Unlock()
 		return
 	}
 	var due []api.Queued
 	for _, q := range h.queue {
-		if all || !q.Paused {
+		if q.FIFO {
+			if implicit || q.Paused {
+				continue
+			}
+			if len(due) == 0 && !h.fifoStopped && !h.awaitingTurn {
+				due = append(due, q)
+			}
+			break
+		}
+		if implicit || !q.Paused {
 			due = append(due, q)
 		}
 	}
 	h.mu.Unlock()
-	for i, q := range due {
+	for _, q := range due {
 		// Out of the queue before it is written: the agent may answer it (and its turn end be
 		// shown) before this goes on, and a reply beside it still queued would show it twice.
 		at, images := h.unqueue(q.ID)
 		if err := h.write(ctx, queuedInput(h.id, q), images); err != nil {
 			h.logf("queue: %v", err)
 			h.requeue(at, q, images)
-			h.pauseLocked(due[i:])
+			h.mu.Lock()
+			waiting := slices.Clone(h.queue)
+			h.mu.Unlock()
+			h.pauseLocked(waiting)
 			return
 		}
 		if err := h.m.o.Store.SetInputState(q.ID, "sent"); err != nil {
@@ -342,15 +383,19 @@ func (h *Hosted) pauseLocked(items []api.Queued) {
 		if it.Paused {
 			continue
 		}
-		if err := h.m.o.Store.SetInputState(it.ID, "paused"); err != nil {
+		h.mu.Lock()
+		i := slices.IndexFunc(h.queue, func(x api.Queued) bool { return x.ID == it.ID })
+		h.mu.Unlock()
+		if i < 0 {
+			continue
+		}
+		if err := h.m.o.Store.SetInputState(it.ID, queueState(it.FIFO, true)); err != nil {
 			h.logf("queue: %v", err)
 			continue
 		}
 		h.mu.Lock()
-		if i := slices.IndexFunc(h.queue, func(x api.Queued) bool { return x.ID == it.ID }); i >= 0 {
-			h.queue[i].Paused = true
-			changed = true
-		}
+		h.queue[i].Paused = true
+		changed = true
 		h.mu.Unlock()
 	}
 	if changed {
@@ -372,7 +417,7 @@ func (m *Manager) Requeue(ctx context.Context, id string, inputs []string) error
 	changed := false
 	for _, in := range inputs {
 		h.mu.Lock()
-		i := slices.IndexFunc(h.queue, func(q api.Queued) bool { return q.ID == in && q.Paused })
+		i := slices.IndexFunc(h.queue, func(q api.Queued) bool { return q.ID == in && q.Paused && !q.FIFO })
 		h.mu.Unlock()
 		if i < 0 {
 			continue
@@ -403,22 +448,17 @@ func (m *Manager) Continue(ctx context.Context, id string) error {
 	}
 	h.qmu.Lock()
 	defer h.qmu.Unlock()
-	h.mu.Lock()
-	running := h.live && h.turn != agent.Idle
-	h.mu.Unlock()
-	if !running {
-		h.releaseLocked(ctx, true)
-		return nil
-	}
-	if err := m.o.Store.MoveQueue(id, "paused", "queued"); err != nil {
+	if err := m.o.Store.ResumeQueue(id); err != nil {
 		return err
 	}
 	h.mu.Lock()
+	h.fifoStopped = false
 	for i := range h.queue {
 		h.queue[i].Paused = false
 	}
 	h.mu.Unlock()
 	h.publish()
+	h.releaseLocked(ctx, false)
 	return nil
 }
 
@@ -509,7 +549,7 @@ func (h *Hosted) loadQueue() {
 		if tag == "" {
 			tag = in.Terminal
 		}
-		h.queue = append(h.queue, api.Queued{ID: in.ID, Text: in.Text, From: tag, FromTerminal: in.Terminal, FromLogin: in.Login, FromDevice: api.Device(in.Device), Paused: in.State == "paused", At: in.Created, Channel: in.Channel, Seq: in.Seq})
+		h.queue = append(h.queue, api.Queued{ID: in.ID, Text: in.Text, From: tag, FromTerminal: in.Terminal, FromLogin: in.Login, FromDevice: api.Device(in.Device), FIFO: in.State == "fifo" || in.State == "fifo-paused", Paused: in.State == "paused" || in.State == "fifo-paused", At: in.Created, Channel: in.Channel, Seq: in.Seq})
 	}
 }
 

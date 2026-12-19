@@ -7,11 +7,12 @@
 // Iridium's lines small and centred.
 // When the channel has a single agent, /commands, /model, /mode, /clear, Shift+Tab and Esc work
 // directly on that agent.
+import { X } from "lucide-react";
 import { JoiningRows } from "./joining";
 import { flushSync } from "react-dom";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { api, ApiError, sat } from "../../api/client";
+import { api, ApiError, sat, type ChannelMessage } from "../../api/client";
 import type { Ask, Block, ChannelReads, ChannelUnreads, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
 import { commandDone, firstPending, firstScreen, fresh, freshState, isWhole, nodeStateSoon, QUEUE_LAG, stateAhead, type Sent } from "../../chats";
 import { NO_ME, useApps, useMe, useHostAccess, useWhoList, useWorkspaces } from "../../data";
@@ -49,7 +50,7 @@ import { justMade } from "./adding";
 import { Hand } from "./hand";
 import { CUScreenOverlay } from "./cuscreen";
 import { isOpen, WorkLine } from "../work";
-import { agentRow, askQueue, atWords, plain, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Author, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
+import { agentRow, msgOf, askQueue, atWords, plain, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Author, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { contentKey, preparedHeight, usePrepareRows } from "./prepare";
 import { doneBefore, openAsks, readMarks, wordsBefore, workRuns, type Before, type Group, type Person } from "./rows";
@@ -281,7 +282,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     log.resend(x);
     changed();
     try {
-      const r = await api.send(id, x.text, x.files.map((f) => f.ref), x.input, x.quote, x.content, x.members);
+      const r = await api.send(id, x.text, x.files.map((f) => f.ref), x.input, x.quote, x.content, x.members, x.queue);
       x.seq = r.seq;
     } catch (e) {
       x.failed = errText(e);
@@ -755,6 +756,12 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
                 </Of>
               ) : null;
             })}
+            {may && agents.map((a) => {
+              const queue = stateAt(a.session)?.queue?.filter((q) => q.fifo && q.channel === id && q.seq);
+              return queue?.length ? (
+                <PendingInputs key={`${id}/${a.session}`} channel={id} session={a.session} queue={queue} messages={log.msgs} mine={mine} />
+              ) : null;
+            })}
             <AskQueue agents={agents} states={agents.map((a) => stateAt(a.session))} asks={asks} cwd={s.cwd} off={!may} />
             {!may ? (
               <NotJoined />
@@ -790,6 +797,69 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
      </Picking.Provider>
      </ChannelWork>
     </Nicks.Provider>
+  );
+}
+
+// Use channel text for previews. The queued input itself contains the agent's full prompt.
+function PendingInputs({ channel, session, queue, messages, mine }: {
+  channel: string;
+  session: string;
+  queue: LiveSession["queue"];
+  messages: readonly Msg[];
+  mine: (a: Person) => boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  // The restored page may end before the latest queued message, or start after it.
+  const [extra, setExtra] = useState<Msg[]>([]);
+  const bySeq = new Map([...extra, ...messages].map((m) => [m.n, m]));
+  const missing = queue.find((q) => q.seq && !bySeq.has(q.seq))?.seq;
+  useEffect(() => {
+    if (!missing) return;
+    let live = true;
+    void sat<ChannelMessage>("message.get", { channel_id: channel, message_id: String(missing) }).then(
+      (m) => {
+        const msg = msgOf(m);
+        if (live && msg) setExtra((old) => [...old, msg]);
+      },
+      () => {},
+    );
+    return () => { live = false; };
+  }, [channel, missing]);
+  const rows = queue.map((q) => {
+    const msg = bySeq.get(q.seq!);
+    const text = msg && (plain(fromSatori(quoteText(msg))) || msg.files.map((f) => f.name).join(", "));
+    return { seq: q.seq!, text: text || `#${q.seq}`, own: msg?.author.kind === "person" && mine(msg.author) };
+  });
+  const own = rows.filter((r) => r.own);
+  const paused = queue.some((q) => q.paused);
+  const run = async (seqs?: number[]) => {
+    setBusy(true);
+    try {
+      if (seqs) {
+        for (const n of seqs) await api.takeBack(channel, String(n), true);
+      } else await api.continueQueue(session);
+    } catch (e) {
+      toast(t("err.action"), { error: true, description: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mb-1 rounded-xl border border-edge bg-paper px-3 text-sm">
+      <div className="flex min-h-8 items-center gap-3 text-ink-2">
+        <span className="flex-1" role="status">{t(paused ? "queue.paused" : "queue.pending", { n: rows.length })}</span>
+        {paused && <button type="button" className="g-press h-9 text-ink" disabled={busy} onClick={() => void run()}>{t("queue.resume")}</button>}
+        {own.length > 0 && <button type="button" className="g-press h-9" disabled={busy} onClick={() => void run(own.map((r) => r.seq))}>{t(own.length === rows.length ? "channel.clear" : "queue.clearMine")}</button>}
+      </div>
+      <ol className="max-h-[min(25dvh,9rem)] overflow-y-auto overscroll-contain">
+        {rows.map((r) => (
+          <li key={r.seq} className="flex min-h-8 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate" title={r.text}>{r.text}</span>
+            {r.own && <button type="button" className="g-press grid size-8 shrink-0 place-items-center text-ink-3 pointer-coarse:size-10" aria-label={t("queue.remove", { text: r.text })} disabled={busy} onClick={() => void run([r.seq])}><X size={15} /></button>}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

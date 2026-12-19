@@ -24,7 +24,7 @@ export const fresh = (at: number) => Date.now() - at < 3_000;
  *  in the transcript (a command the agent ran itself); at: when it was answered. to: the agent's
  *  session a command said in a channel went to ("@nick /compact"), no message of the channel.
  *  leaving: its bubble goes, fading where it stood (motion.css g-depart). */
-export type Sent = { key: string; made?: number; text: string; content?: string; files: { ref: string; name: string; type: string; size?: number; url?: string; w?: number; h?: number }[]; from: number; input?: string; failed?: string; queued?: boolean; waited?: boolean; left?: number; gone?: boolean; at?: number; mid?: boolean; seq?: number; quote?: number; place?: number; to?: string; leaving?: boolean; members?: NewMember[] };
+export type Sent = { key: string; made?: number; text: string; content?: string; files: { ref: string; name: string; type: string; size?: number; url?: string; w?: number; h?: number }[]; from: number; input?: string; failed?: string; queue?: string; queued?: boolean; waited?: boolean; left?: number; gone?: boolean; at?: number; mid?: boolean; seq?: number; quote?: number; place?: number; to?: string; leaving?: boolean; members?: NewMember[] };
 
 /** Where a block's transcript line begins: its at up to the dot. */
 export const lineOf = (b: { at: string }) => parseInt(b.at);

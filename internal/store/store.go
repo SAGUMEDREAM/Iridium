@@ -1292,7 +1292,7 @@ type Input struct {
 	Tag      string // the source it is prefixed with, "[Tag] ": the terminal's name then; "" is Terminal
 	Device   string // the device a person's browser sent it from (api.Device), "" not known
 	Text     string
-	State    string // queued, paused, sent
+	State    string // queued, paused, fifo, fifo-paused, sent
 	Created  int64
 	// Channel, Seq: the channel it was said in and its message's number there (0: a command to
 	// the agent, no message of the channel); "" for none (session.Call).

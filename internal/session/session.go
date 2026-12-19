@@ -711,6 +711,9 @@ func (m *Manager) Interrupt(ctx context.Context, id string) error {
 	m.GoesOn(id, "")
 	h.mu.Lock()
 	live := h.live
+	if live {
+		h.fifoStopped = true
+	}
 	h.mu.Unlock()
 	if !live {
 		return ErrNotLive

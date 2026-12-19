@@ -2,8 +2,7 @@
 // one round key whose icon says what it does now; the meters are under it, not in it (chat.tsx). The
 // composer is the person's, not the agent's (kumo, 2026-11-16): its key sends, and is never the
 // stop key (that is on the agent's row at work, live.tsx StopKey); empty, it waits; with words in
-// the agent's turn they join it at once (kumo, 2026-11-19: no queue to choose, nothing above the
-// composer for one). / at
+// the agent's turn they join it at once unless explicitly queued. / at
 // the start lists the session's commands; @ lists what to name (docs/plan.md "@", 2026-11-10):
 // sessions, this machine's groups, each machine's workspaces, a folder by its path; a session's or
 // a group's row dropped here names one too, on a phone the list alone: a link where the caret is,
@@ -161,8 +160,7 @@ export type ComposerHandle = { focus: () => void; insert: (text: string) => void
 
 type Props = {
   s: LiveSession;
-  /** The session's own agent is in a turn: what is typed queues or steers in (keyMode), Esc
-   *  stops it. Nothing of the composer shows it. */
+  /** Esc stops the current turn. */
   turn: boolean;
   /** A message is going: shown at once as yours, faint till the transcript has it. */
   onSent: (sent: Sent) => void;
@@ -510,7 +508,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   };
   const [snap, setSnap] = useState(false);
   useEffect(() => void (snap && setSnap(false)), [snap]);
-  const go = async () => {
+  const go = async (queue?: string) => {
     // One's own message changed: its new words, no new message; the draft before back.
     if (quote?.edit) {
       const words = text.trim();
@@ -555,7 +553,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     const files = atts.map((a) => ({ ref: a.ref!, name: a.file.name, type: a.file.type, size: a.file.size, url: a.url, ...(a.w && a.h ? { w: a.w, h: a.h } : {}) }));
     // Its id chosen here: the transcript's block is found by it as it comes, whenever the answer does.
     const cards = takePicks(s.id);
-    const sent: Sent = { key: crypto.randomUUID(), made: Date.now(), text: words, ...(content ? { content } : {}), files, from: 0, input: crypto.randomUUID(), ...(quote ? { quote: quote.n } : {}), ...(cards.length ? { members: cards.map((c) => c.body) } : {}) };
+    const sent: Sent = { queue, key: crypto.randomUUID(), made: Date.now(), text: words, ...(content ? { content } : {}), files, from: 0, input: crypto.randomUUID(), ...(quote ? { quote: quote.n } : {}), ...(cards.length ? { members: cards.map((c) => c.body) } : {}) };
     for (const a of atts) other(a);
     // The rows over the box (the answered, the attachments) shut at once as it goes, with the
     // bubble's coming: one move of the conversation, not the bubble's up and theirs down after.
@@ -568,7 +566,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     // quota stays your bubble, a clock by it (chats.ts waiting).
     onSent(sent);
     try {
-      const sendMsg = () => api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members);
+      const sendMsg = () => api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members, sent.queue);
       // SessionState (GET /sessions/{id}) does not carry channel needs; read from the live list / remote row.
       const hasNeed = !!(s.needs || getCarried<Session[]>("list")?.find((x) => x.id === s.id)?.needs || nodeRowOf(s.id)?.needs);
       const going = s.channel && hasNeed && !/^\/\S/.test(words) ? optimisticClearNeed(s.id, sendMsg, (r) => !r.command) : sendMsg();
@@ -587,7 +585,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     onSentDone(sent);
   };
 
-  const label = t("composer.send");
+  const canQueue = turn && solo?.canQueue && nicks?.some((a) => a.session === solo.id) && !quote?.edit && !hand.length &&
+    !text.trimStart().startsWith("/") && !(shellable && !atts.length && shellLine(text));
+  const label = canQueue ? t("composer.steer") : t("composer.send");
   const icon = <ArrowUp size={16} strokeWidth={2.25} />;
 
   // The palette beside the composer, not in it: a frosted layer inside another sees only that one.
@@ -843,18 +843,27 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         <div className="flex w-0 shrink-0">
           {tools}
         </div>
+        {canQueue && !empty && (
+          <Tip label={t("composer.queue")}>
+            <button type="button" aria-label={t("composer.queue")} disabled={busy || uploading}
+              onClick={() => void go(solo.id)}
+              className="g-press h-8 shrink-0 rounded-lg px-2 text-sm text-ink-2 hover:bg-ink/5 disabled:opacity-40 pointer-coarse:h-10">
+              {t("composer.queueShort")}
+            </button>
+          </Tip>
+        )}
         <Tip label={label}>
           <button
             type="button"
             aria-label={label}
             disabled={empty || busy || uploading}
             onClick={() => void go()}
-            className="group/send g-press grid size-8 shrink-0 place-items-center pointer-coarse:size-10"
+            className={cn("group/send g-press grid h-8 shrink-0 place-items-center pointer-coarse:h-10", canQueue && !empty ? "px-1" : "w-8 pointer-coarse:w-10")}
           >
             {/* A rounded square the size of the attach key's glyph area, not a large disc; the
                 whole key still takes the press (the user, 2026-11-08). */}
-            <span className="grid size-7 place-items-center rounded-[calc(9px*var(--s))] bg-ink text-on-ink transition-opacity duration-(--dur-1) group-disabled/send:opacity-25 pointer-coarse:size-8 pointer-coarse:rounded-[calc(10px*var(--s))]">
-              {busy || uploading ? <LoaderCircle size={14} className="animate-spin" /> : <span className="grid">{icon}</span>}
+            <span className={cn("grid h-7 place-items-center rounded-[calc(9px*var(--s))] bg-ink text-sm text-on-ink transition-opacity duration-(--dur-1) group-disabled/send:opacity-25 pointer-coarse:h-8 pointer-coarse:rounded-[calc(10px*var(--s))]", canQueue && !empty ? "px-2" : "w-7 pointer-coarse:w-8")}>
+              {busy || uploading ? <LoaderCircle size={14} className="animate-spin" /> : <span className="grid">{canQueue && !empty ? label : icon}</span>}
             </span>
           </button>
         </Tip>

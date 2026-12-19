@@ -438,7 +438,7 @@ func TestCodexStepAsCodexWrites(t *testing.T) {
 		`{"timestamp":"t","type":"response_item","payload":{"type":"function_call_output","call_id":"w1","output":"Script completed\nOutput:\n"}}`:                                                                                             {kind: codexOutput, call: "w1"},
 		`{"timestamp":"t","type":"response_item","payload":{"type":"function_call","name":"wait","arguments":"{\"cell_id\":\"13\",\"yield_time_ms\":1000}","call_id":"w2"}}`:                                                                   {kind: codexCall, call: "w2", cell: "13"},
 		`{"timestamp":"t","type":"response_item","payload":{"type":"reasoning","summary":[],"encrypted_content":"…"}}`:                                                                                                                         {},
-		`{"timestamp":"t","type":"response_item","payload":{"type":"function_call","name":"view_image","arguments":"{\"path\":\"/work/a.png\"}","call_id":"v1"}}`:                                                                               {kind: codexCall, call: "v1", view: true, path: "/work/a.png"},
+		`{"timestamp":"t","type":"response_item","payload":{"type":"function_call","name":"view_image","arguments":"{\"path\":\"/work/a.png\"}","call_id":"v1"}}`:                                                                              {kind: codexCall, call: "v1", view: true, path: "/work/a.png"},
 		`{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ImageView","id":"exec-1","path":"/a.png"}}}`:                                                                                                   {kind: codexView, call: "exec-1", path: "/a.png"},
 		`{"timestamp":"t","type":"event_msg","payload":{"type":"task_complete","turn_id":"x"}}`:                                                                                                                                                {kind: codexEnd},
 	} {
@@ -460,6 +460,32 @@ func TestCodexStepAsCodexWrites(t *testing.T) {
 	} {
 		if got := codexStep([]byte(head), false); got.kind != want {
 			t.Errorf("long %s: %+v, want kind %d", head[:60], got, want)
+		}
+	}
+}
+
+func TestCodexForegroundViewsAfterYield(t *testing.T) {
+	a, b := pngOf(t, 5, 3, color.Black), pngOf(t, 7, 4, color.White)
+	script := func(id, input string) map[string]any {
+		c := cxCall(id)
+		c["payload"].(map[string]any)["input"] = input
+		return c
+	}
+	show := "for (const path of paths) image((await tools.view_image({path})).image_url)"
+	for _, bg := range []string{"await tools.exec_command({cmd: 'go test'})", show} {
+		f, views := codexRollout(t, script("bg", bg), cxSaid("bg", "Script running with cell ID 7\n"), script("fg", show), cxView("portrait.png"), cxView("wide.png"), cxOut(t, "fg", a, b))
+		if len(views) != 2 {
+			t.Fatal("missing view steps")
+		}
+		for i, expected := range [][]byte{a, b} {
+			_, data, err := f.Image(views[i].Result.At, 0)
+			if bg == show {
+				if !errors.Is(err, ErrNoImage) {
+					t.Fatal("competing view was attributed")
+				}
+			} else if err != nil || !bytes.Equal(expected, data) {
+				t.Fatalf("view %d: %v", i, err)
+			}
 		}
 	}
 }

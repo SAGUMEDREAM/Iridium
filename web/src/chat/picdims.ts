@@ -1,3 +1,4 @@
+import { localStorage } from "../serverScope";
 // Remembered natural dimensions of chat images whose server metadata lacked width/height
 // (e.g. unparsed formats, legacy caches, or tool result images before dimensions were recorded).
 // Stored synchronously in memory and persisted as a small LRU in localStorage so revisiting or

@@ -27,7 +27,7 @@ import { rememberedWorkRows, rememberWorkRows } from "./channel/rowheights";
 import { cmdOfCall, isShell, type Cmd } from "./cmd";
 import { bgLaunch, diffSum, foldLine, hasScript, isImageRead, kindOf, runCmds, toolLabel, type Step } from "./fold";
 import { StopKey } from "./live";
-import { Pictures, PictureToggle } from "./pictures";
+import { Pictures, PictureToggle, ViewedImage } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
 export { overRow, STEP_POP, type Over };
 import { allStepsOf, readSteps, spanBlocks, spanBrief, spanSub, spanWhole, stepsOf } from "./spans";
@@ -202,6 +202,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   const end = !running && to !== undefined && from !== undefined && to > from ? to : undefined;
   const blocks = useSpan(rec, from);
   const whole = useSpanWhole(rec, from, end);
+  const [view, setView] = useState<{ session: string; step: Step }>();
   const [card, setCard] = useState<Card | null>(null);
   const [only, setOnly] = useState<Only | null>(null);
   // Before its first step: being reached for its first REACH ms, thinking after (kumo, 2026-11-24).
@@ -320,6 +321,11 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     "data-step-row": summary ? undefined : step.at,
     onClick: (event: MouseEvent<HTMLButtonElement>) => {
       const id = ++intent.current;
+      if (opens && step.name === "view_image" && step.result?.at && !step.result.error) {
+        setCard(null);
+        setView({ session, step });
+        return;
+      }
       const close = (card?.open && card.step.at === step.at) || wasOn.current === step.at;
       wasOn.current = "";
       clearTimeout(wasOnTimer.current);
@@ -525,6 +531,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
         {oneWithImages && <PictureToggle step={oneWithImages} shown={previewAt === oneWithImages.at} toggle={() => setPreviewAt((at) => at === oneWithImages.at ? null : oneWithImages.at)} />}
         {running && may && can.stop && <StopKey session={session} esc={esc} />}
       </div>
+      {opens && view?.session === session && <ViewedImage step={view.step} session={session} close={() => setView(undefined)} />}
       {oneWithImages && previewAt === oneWithImages.at && <Pictures session={session} s={oneWithImages} />}
       {opens && <StepList reveal={reveal} session={session} cwd={cwd} steps={all} live={thinksOn ? (work?.thought ?? "") : undefined} held={heldLast} only={only} open={open} reserve={!whole && !unread ? Math.max(work?.steps ?? 0, rememberedRows ?? 0) : 0} card={card} setCard={setCard} stepKey={stepKey} warm={load} shut={() => toggle()} />}
     </div>

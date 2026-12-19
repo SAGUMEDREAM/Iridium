@@ -904,6 +904,9 @@ func (s *Server) sendAs(ctx context.Context, c caller, from, id string, req api.
 		return s.scriptSend(c, id, req)
 	}
 	if _, ok := s.scriptCommandOf(id, strings.TrimSpace(req.Text)); ok {
+		if req.Queue != "" {
+			return api.SendReply{}, fmt.Errorf("%w: scripts cannot be queued", session.ErrBadRequest)
+		}
 		return s.sayCommand(c, from, id, req)
 	}
 	// A session is no channel (kumo, 2026-12-06): what is said is said in a channel, a command
@@ -924,6 +927,9 @@ func (s *Server) sendAs(ctx context.Context, c caller, from, id string, req api.
 	// A command is its agent's alone (relay.Command): "@nick /compact" by a person, or "/compact"
 	// in a channel of one agent. Else said there, given to those it wakes (channels.go).
 	if to, cmd, ok := s.relay.Command(id, req.Text, c.session == ""); ok {
+		if req.Queue != "" {
+			return api.SendReply{}, fmt.Errorf("%w: commands cannot be queued as messages", session.ErrBadRequest)
+		}
 		req.Text = cmd
 		return s.command(ctx, c, from, id, to, req)
 	}

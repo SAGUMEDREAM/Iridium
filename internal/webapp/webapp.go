@@ -145,6 +145,7 @@ type Joined struct {
 
 // Web is the web layer: the middleware in front of the core, and the WebAuthn relying party.
 type Web struct {
+	servers  *serverBook
 	cfg      Config
 	core     *gate.Gate
 	public   bool
@@ -197,7 +198,8 @@ func New(cfg Config) (*Web, error) {
 		return nil, errors.New("webapp: Config.Store and Config.Core are required")
 	}
 	w := &Web{
-		cfg: cfg, core: cfg.Core, store: cfg.Store, log: cfg.Logger, now: cfg.Now, ipHeader: cfg.ClientIPHeader,
+		servers: newServerBook(cfg.StateDir, os.Getenv("IRIDIUM_WEB_SERVERS")),
+		cfg:     cfg, core: cfg.Core, store: cfg.Store, log: cfg.Logger, now: cfg.Now, ipHeader: cfg.ClientIPHeader,
 		flows: newFlows(), apps: appLogins{m: map[string]*appLogin{}}, reqs: map[*inFlight]struct{}{},
 		tries: limiter{m: map[string]*tries{}}, totps: pendingTOTPs{m: map[string]pendingTOTP{}},
 		prevCookies: map[string]prevCookie{}, challenges: map[string]challenge{},
@@ -470,9 +472,25 @@ func (w *Web) Handler(core, app http.Handler) http.Handler {
 			http.Redirect(rw, r, target, http.StatusFound)
 			return
 		}
+		if r.URL.Path == serverRoot || strings.HasPrefix(r.URL.Path, serverRoot+"/") {
+			w.servers.serve(rw, r)
+			return
+		}
 		if toCore(r.URL.Path) {
 			core.ServeHTTP(rw, r)
 		} else {
+			if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+				if id := r.URL.Query().Get("server"); id != "" {
+					target := w.servers.find(SessionOf(r.Context()), id)
+					if target == nil {
+						http.Redirect(rw, r, "/", http.StatusFound)
+						return
+					}
+					// Only this entry session can select the node stamped into the page.
+					r.SetPathValue("webServerID", target.Info.ID)
+					r.SetPathValue("webServerNode", target.Info.Node)
+				}
+			}
 			app.ServeHTTP(rw, r)
 		}
 	}
@@ -821,6 +839,9 @@ func (w *Web) commitLocked(c Change) error {
 		return err
 	}
 	w.st.apply(c)
+	for _, id := range c.DeleteSessions {
+		w.servers.drop(id)
+	}
 	return nil
 }
 

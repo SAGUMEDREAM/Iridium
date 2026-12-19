@@ -35,7 +35,7 @@ import { useHome, useMachines } from "../data";
 import { SystemMark } from "../me";
 import { openSettings } from "../route";
 import { Files, isLink, Picture, previews, SentFile, shownAs } from "./files";
-import { Pictures, PictureToggle } from "./pictures";
+import { Pictures, PictureToggle, ViewedImage } from "./pictures";
 import { cmdOfCall, cpOfCall, isShell, newOfCall, remotePreview, type Cmd, type CpSide } from "./cmd";
 import { argOf, bgLaunch, diffSum, foldLine, foldSaid, foldSpan, hasScript, inputOf, kindOf, kindOfCall, runCmds, sideText, toolLabel, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
 import { Code } from "./hl";
@@ -1100,6 +1100,14 @@ function StepView({ s, session, cwd, lifted, num }: { s: Step; session: string; 
   const images = s.kind === "tool" ? s.result?.images : undefined;
   const [shown, setShown] = useState(false);
   const opened = !lifted && s.kind === "tool" ? newOfCall(s) : undefined;
+  if (s.name === "view_image" && s.result?.at && !s.result.error) {
+    return <>
+      <button type="button" className={cn(ROW, "w-full text-left")} aria-haspopup="dialog" onClick={() => setShown(true)}>
+        <StepLine s={s} cwd={cwd} />
+      </button>
+      {shown && <ViewedImage session={session} step={s} close={() => setShown(false)} />}
+    </>;
+  }
   if (!images?.length)
     return opened ? (
       <div className="min-w-0">

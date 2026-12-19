@@ -1,3 +1,4 @@
+import { resource, serverID } from "../serverScope";
 // The one module that talks to the daemon (docs/api.md, docs/gate.md). Every path the page uses is
 // here, typed by internal/api's generated types.
 import { QueryClient } from "@tanstack/react-query";
@@ -202,12 +203,16 @@ export async function request(url: string, init: RequestInit = {}): Promise<Resp
     headers.set("satori-platform", who.platform);
     headers.set("satori-user-id", who.user);
   }
-  const r = await fetch(url, { ...init, headers });
+  const r = await fetch(resource(url), { ...init, headers });
+  if (serverID && r.status === 401 && r.headers.has("X-Iridium-Expired")) {
+    location.replace("/?expired=" + serverID);
+    return r;
+  }
   if (r.status !== 401 || typeof window === "undefined" || url.startsWith("/_ir/")) return r;
   // The cookie lasts minutes: one more by this device's key (devicekey.ts), and again.
   const { renewCookie } = await import("../devicekey");
   if (await renewCookie()) {
-    const again = await fetch(url, { ...init, headers });
+    const again = await fetch(resource(url), { ...init, headers });
     if (again.status !== 401) return again;
   }
   login();
@@ -538,7 +543,7 @@ export const api = {
   command: (ch: string, member: string, command: string): Promise<SendReply> => api.send(ch, command, undefined, undefined, undefined, `<at id="${escapeSatori(member)}"/> ${escapeSatori(command)}`),
   /** Takes back what was said in channel ch while it waits for its agents (Satori's message.delete):
    *  a message by its number (recalled for everyone), a command by the id its send gave. */
-  takeBack: (ch: string, id: string) => sat<object>("message.delete", { channel_id: ch, message_id: id }),
+  takeBack: (ch: string, id: string, queuedOnly = false) => sat<object>("message.delete", { channel_id: ch, message_id: id, ...(queuedOnly ? { _data: { queued_only: true } } : {}) }),
   /** A message: it joins a running turn (queued in the reply: a command).
    *  attachments: upload refs. input: its id, chosen here (a UUID): the transcript's block has it
    *  as it comes, before the answer; lost on the way, the send goes again under it, never twice.
@@ -546,14 +551,14 @@ export const api = {
    *  sendForm), in place of text escaped.
    *  members: agents brought into the channel before the words are said (docs/satori.md
    *  "_data.members"; the empty channel's cards, chat/channel/hand.tsx). */
-  send: async (id: string, text: string, attachments?: string[], input?: string, quote?: number, content?: string, members?: NewMember[]): Promise<SendReply> => {
+  send: async (id: string, text: string, attachments?: string[], input?: string, quote?: number, content?: string, members?: NewMember[], queue?: string): Promise<SendReply> => {
     // Satori's message.create (docs/satori.md), as every app sends; Iridium's _data says which uploads go
     // with it, and answers what the send did.
     await whoKnown();
     const body = {
       channel_id: id,
       content: (quote ? `<quote id="${quote}"/>` : "") + (content ?? escapeSatori(text)),
-      _data: { ...(attachments?.length ? { attachments } : {}), ...(input ? { id: input } : {}), ...(members?.length ? { members: { agents: members } } : {}) },
+      _data: { ...(queue ? { queue } : {}), ...(attachments?.length ? { attachments } : {}), ...(input ? { id: input } : {}), ...(members?.length ? { members: { agents: members } } : {}) },
     };
     for (let tries = 1; ; tries++) {
       try {
@@ -566,6 +571,7 @@ export const api = {
       }
     }
   },
+  continueQueue: (id: string) => write<{ ok: boolean }>("POST", `${S(id)}/continue`),
   interrupt: (id: string) => write<{ ok: boolean }>("POST", `${S(id)}/interrupt`),
   /** Look at once whether the folder of a session or channel is there (docs/channels.md "路径不存在"). */
   recheck: (id: string) => write<{ gone: boolean }>("POST", `${S(id)}/recheck`),
@@ -679,7 +685,7 @@ export const api = {
     const q = new URLSearchParams({ path: placeArg(machine, path) });
     if (download) q.set("download", "1");
     if (v) q.set("v", v);
-    return `/v1/internal/web/files/content?${q}`;
+    return resource(`/v1/internal/web/files/content?${q}`);
   },
 
   // --- files in messages, uploads ---
@@ -689,11 +695,11 @@ export const api = {
   // <node>/<ID>, with a file ref <node>/<id>: the server reads it through the link).
   fileURL: (id: string, ref: string, download = false, v?: number) => {
     const q = [download ? "download" : "", v ? `v=${v}` : ""].filter(Boolean).join("&");
-    return `${S(id)}/files/${enc(ref)}${q ? `?${q}` : ""}`;
+    return resource(`${S(id)}/files/${enc(ref)}${q ? `?${q}` : ""}`);
   },
-  thumbURL: (id: string, ref: string, size = 1024, v?: number) => `${S(id)}/files/${enc(ref)}/thumb?size=${size}${v ? `&v=${v}` : ""}`,
+  thumbURL: (id: string, ref: string, size = 1024, v?: number) => resource(`${S(id)}/files/${enc(ref)}/thumb?size=${size}${v ? `&v=${v}` : ""}`),
   /** Picture n of the tool result at (Result.images), as the model was given it. */
-  imageURL: (id: string, at: string, n: number) => `${S(id)}/image?at=${enc(at)}&n=${n}`,
+  imageURL: (id: string, at: string, n: number) => resource(`${S(id)}/image?at=${enc(at)}&n=${n}`),
   upload: (id: string, u: NewUpload) => write<Upload>("POST", `${S(id)}/uploads`, u),
   uploadAt: (up: string) => get<Upload>(`/v1/internal/uploads/${enc(up)}`),
   uploadChunk: (up: string, offset: number, chunk: Blob, signal?: AbortSignal) =>
@@ -885,7 +891,7 @@ export const api = {
     if (opts.window) p.set("window", String(opts.window));
     if (opts.tier) p.set("tier", opts.tier);
     const qs = p.toString();
-    return qs ? `/v1/internal/cu/stream?${qs}` : "/v1/internal/cu/stream";
+    return resource(qs ? `/v1/internal/cu/stream?${qs}` : "/v1/internal/cu/stream");
   },
 };
 

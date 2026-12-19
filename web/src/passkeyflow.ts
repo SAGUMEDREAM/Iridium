@@ -1,3 +1,4 @@
+import { serverID } from "./serverScope";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
 import { t } from "./i18n";
@@ -12,7 +13,7 @@ interface BrowserBinding {
 
 /** Whether passkey binding should hand off to the public origin URL (desktop WebView or local HTTP). */
 export function needsBrowserBind(): boolean {
-  if (inApp()) return true;
+  if (inApp() || serverID) return true;
   return location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
 }
 

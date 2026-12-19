@@ -1,3 +1,4 @@
+import { localStorage } from "./serverScope";
 // Each login's colour on the usage page (the user, 2026-11-12): never grey, black or white, its hue
 // taken from its avatar's main colour, and kept apart from the others' so no two read alike.
 // A hue is OKLCH's (degrees); every colour is drawn at one lightness and chroma, so the chart's

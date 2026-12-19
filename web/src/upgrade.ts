@@ -1,3 +1,4 @@
+import { sessionStorage } from "./serverScope";
 // A page left open over an upgrade (plan "弱网", Rhodium architecture §2): it loads itself again for
 // the new build as soon as it is served, at most twice for one build and never twice within 10 s
 // (kumo, 2026-12-03: it waited for the tab to come back in front, and sat on the old build with

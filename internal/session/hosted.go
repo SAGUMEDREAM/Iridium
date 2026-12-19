@@ -202,9 +202,11 @@ type Hosted struct {
 	mirroredAt time.Time
 	said       cached
 
-	qmu     sync.Mutex   // one queue decision or release at a time; before mu
-	queue   []api.Queued // under mu
-	qimages map[string][]agent.Image
+	awaitingTurn bool         // an idle agent was given input but has not reported Running yet
+	fifoStopped  bool         // abort or failure: no automatic FIFO release
+	qmu          sync.Mutex   // one queue decision or release at a time; before mu
+	queue        []api.Queued // under mu
+	qimages      map[string][]agent.Image
 
 	modelWait  string // Pick is pending while Model still describes the running agent.
 	restartDue bool   // restart the agent at the turn's end, for its new mode
@@ -861,6 +863,7 @@ func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	asked := h.stopAsked || err == nil || idleEnd
 	h.live, h.starting, h.stopAsked = false, false, false
 	hadTasks := len(h.tasks) > 0
+	h.awaitingTurn = false
 	h.turn, h.asks, h.tasks, h.goesOn = agent.Idle, nil, nil, ""
 	if !h.restarting {
 		if h.modelWait != "" {
@@ -1244,6 +1247,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 		if !replay {
 			h.turnAt = time.Now()
 			h.turnFailed, h.deniedTold = "", false
+			h.fifoStopped = false
 		}
 		if hid := h.hidProc.Load(); !replay && (hid == 0 || hid != int64(proc)) {
 			h.shownLater() // activity: out of the archive
@@ -1284,6 +1288,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 			h.endUntold = true // its TurnEnd comes next
 		case e.State != agent.Idle:
 			h.takenLocked(note)
+			h.awaitingTurn = false
 			h.givenAt = time.Time{} // what it was given, it took: idle again at its turn's end
 		}
 		h.turn = e.State
@@ -1345,6 +1350,19 @@ func (h *Hosted) onEvent(e agent.Event) {
 	case agent.TurnFailed:
 		h.logf("turn failed: %s", e.Why)
 		h.turnFailed = failedWords(e.Why)
+		if !replay {
+			h.fifoStopped = true
+			// The driver may not emit an end after a fatal error. Keep the
+			// existing policy for commands and calls from other channels.
+			waiting := slices.DeleteFunc(slices.Clone(h.queue), func(q api.Queued) bool { return !q.FIFO })
+			if len(waiting) > 0 {
+				later(func() {
+					h.qmu.Lock()
+					defer h.qmu.Unlock()
+					h.pauseLocked(waiting)
+				})
+			}
+		}
 	case agent.AskOpen:
 		e.Ask = restoreAskShadow(e.Ask)
 		if !replay && e.Ask.Kind == "permission" && h.allowedLocked(e.Ask) {
@@ -1796,7 +1814,7 @@ func (h *Hosted) state(o store.Overlay, archived bool) api.SessionState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := api.SessionState{Session: h.summaryLocked(o, archived), Asks: slices.Clone(h.asks), Tasks: slices.Clone(h.tasks), Model: h.model, Mode: h.mode, End: h.end, Proc: h.proc, Error: h.errText,
-		Effort: h.effort, Queue: slices.Clone(h.queue), Context: h.ctxSum, Tail: h.tail}
+		Effort: h.effort, CanQueue: true, Queue: slices.Clone(h.queue), Context: h.ctxSum, Tail: h.tail}
 	// The channel it works for, as its list row says it: an Iridium it runs for lights that one alone.
 	if work := h.m.working.Load(); work != nil && s.Status != api.StatusIdle {
 		s.WorkChannel = (*work)(h.id)

@@ -814,6 +814,9 @@ func (s *Service) messageDelete(_ context.Context, c Caller, body []byte) (any, 
 	var req struct {
 		ChannelID string `json:"channel_id"`
 		MessageID string `json:"message_id"`
+		Data      struct {
+			QueuedOnly bool `json:"queued_only"`
+		} `json:"_data"`
 	}
 	if err := decode(body, &req); err != nil {
 		return nil, err
@@ -837,7 +840,7 @@ func (s *Service) messageDelete(_ context.Context, c Caller, body []byte) (any, 
 		}
 		return nil, errNoMessage(req.MessageID)
 	}
-	if err := s.recall(c, st, m, acts); err != nil {
+	if err := s.recall(c, st, m, acts, req.Data.QueuedOnly); err != nil {
 		return nil, err
 	}
 	return struct{}{}, nil

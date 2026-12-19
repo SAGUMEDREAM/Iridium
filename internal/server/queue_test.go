@@ -59,6 +59,53 @@ func (p *httpRig) do(method, path string, body, out any) int {
 	return resp.StatusCode
 }
 
+// A channel queue must survive the relay's automatic retry after an abort.
+// Removing a message goes through the channel, preserving its author checks.
+func TestChannelFIFO(t *testing.T) {
+	t.Parallel()
+	p := newHTTPRig(t)
+	c := pageClient(p.s)
+	ch, _ := createAt(t, c, p.base, api.NewSession{Agent: api.AgentClaude, Cwd: atHost(p.work), Text: "one BUSY"})
+	id := agentAt(t, c, p.base, ch)
+	path := "/v1/internal/sessions/" + id
+	wait := func(status api.Status, size int) []api.Queued {
+		t.Helper()
+		var s api.SessionState
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			p.do("GET", path, nil, &s)
+			if s.Status == status && len(s.Queue) == size {
+				return s.Queue
+			}
+		}
+		t.Fatalf("got %s with %d pending", s.Status, len(s.Queue))
+		return nil
+	}
+	wait(api.StatusRunning, 0)
+	send := func(target, text string) int {
+		return satAt(t, c, p.base, "message.create", map[string]any{"channel_id": ch, "content": text, "_data": map[string]string{"queue": target}}, nil)
+	}
+	if send("other", "wrong recipient") == 200 || send(id, "remove me") != 200 || send(id, "next BUSY") != 200 {
+		t.Fatal("queue send")
+	}
+	q := wait(api.StatusRunning, 2)
+	if !q[0].FIFO || !q[1].FIFO || q[0].Seq >= q[1].Seq {
+		t.Fatal("FIFO order")
+	}
+	if satAt(t, c, p.base, "message.delete", map[string]any{"channel_id": ch, "message_id": strconv.FormatInt(q[0].Seq, 10), "_data": map[string]bool{"queued_only": true}}, nil) != 200 {
+		t.Fatal("withdraw")
+	}
+	p.do("POST", path+"/interrupt", nil, nil)
+	left := wait(api.StatusIdle, 1)
+	if !left[0].Paused || left[0].ID != q[1].ID {
+		t.Fatal("wrong item after abort")
+	}
+	p.do("POST", path+"/continue", nil, nil)
+	wait(api.StatusRunning, 0)
+	if satAt(t, c, p.base, "message.delete", map[string]any{"channel_id": ch, "message_id": strconv.FormatInt(left[0].Seq, 10), "_data": map[string]bool{"queued_only": true}}, nil) != 409 {
+		t.Fatal("recalled after dispatch")
+	}
+}
+
 // The queue over HTTP: of the one agent of a channel. A command named to it in the channel
 // ("@nick /compact") waits in its queue for the turn's end, no message of the channel: steered
 // in by the session's own route. What waits there for a message of another channel is changed

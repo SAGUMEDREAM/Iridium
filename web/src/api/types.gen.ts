@@ -321,6 +321,7 @@ export interface SessionState extends Session {
    * Queue: messages waiting for the turn to end, oldest first (docs/api.md "待发队列").
    */
   queue: Queued[];
+  canQueue?: boolean; // recognizes message.create _data.queue
   /**
    * Context: how full its context window was when last read; context:<id> has the parts.
    */
@@ -768,6 +769,7 @@ export interface NewSession {
  * (kumo, 2026-11-19: no choice of waiting for its end). Only a command waits.
  */
 export interface Send {
+  queue?: string; // require this session as the sole target and wait for its next turn
   text: string;
   /**
    * Attachments are file refs of the session (uploads, attached paths): their paths are written
@@ -2596,6 +2598,7 @@ export interface ArchiveChannels {
  * "continue" (POST continue) or its own steer, not for the turn to end.
  */
 export interface Queued {
+  fifo?: boolean; // explicitly queued for a turn of its own
   id: string;
   text: string;
   from: string; // the sender's name, as the agent saw it

@@ -1,3 +1,4 @@
+import { serverPrefix } from "../serverScope";
 // A room's audio in this page (docs/voice.md). Up: the microphone (the browser's echo cancelling;
 // the noise taken out as chosen: the browser's, or RNNoise) → 20 ms blocks (capture.worklet.js) →
 // Opus at the quality's rate → the room's WebSocket. Down: a frame → its speaker's decoder → the
@@ -114,7 +115,7 @@ export function supported() {
   return typeof AudioEncoder !== "undefined" && typeof AudioDecoder !== "undefined" && typeof AudioWorkletNode !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 }
 
-const url = (room: string) => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/v1/internal/guilds/${encodeURIComponent(room)}/voice`;
+const url = (room: string) => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${serverPrefix}/v1/internal/guilds/${encodeURIComponent(room)}/voice`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The microphone as the settings say: the echo always cancelled; the browser's noise suppression

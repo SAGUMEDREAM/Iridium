@@ -109,7 +109,7 @@ func (s *Service) withReactions(c Caller, ch string, ms []Message) {
 // recall takes back message m of channel st (message.delete of a message said there) as c: what
 // still waits in a queue for it is withdrawn, then it is gone for everyone, a line of Iridium's
 // own says who took it back, and message-deleted is told.
-func (s *Service) recall(c Caller, st *api.SessionState, m channel_.Message, acts Acts) error {
+func (s *Service) recall(c Caller, st *api.SessionState, m channel_.Message, acts Acts, queuedOnly bool) error {
 	if !channel_.Recallable(m) {
 		return refuse(http.StatusUnprocessableEntity, "no_such_message", channel_.ErrNotWords.Error())
 	}
@@ -119,7 +119,14 @@ func (s *Service) recall(c Caller, st *api.SessionState, m channel_.Message, act
 	}
 	// Not given yet: not given at all (withdrawn from the queues it waits in). Who was given it
 	// is told it is gone the next time it is called there.
-	if _, err := s.b.EditGiven(c, st.ID, m.Seq, m.Text, nil); err != nil {
+	if queuedOnly && m.Author != who.ID {
+		return refuse(http.StatusForbidden, "forbidden", "not your queued message")
+	}
+	n, err := s.b.EditGiven(c, st.ID, m.Seq, m.Text, nil)
+	if queuedOnly && (err != nil || n == 0) {
+		return refuse(http.StatusConflict, "conflict", "could not withdraw queued message")
+	}
+	if err != nil {
 		s.logf("satori: channel %s: withdrawing %d: %v", st.ID, m.Seq, err)
 	}
 	was := m

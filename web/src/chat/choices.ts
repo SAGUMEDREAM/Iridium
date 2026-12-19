@@ -1,3 +1,4 @@
+import { localStorage } from "../serverScope";
 // What a new agent of a kind may be started with where it would run (its models, the one it
 // runs when given none, its efforts, dsh's presets): for the invite menu (channel/pick.tsx) and
 // a session whose agent has not said its models yet (meters.tsx ModelKey). They pop at once

@@ -1,3 +1,4 @@
+import { isMyNeed } from "../sideNeeds";
 // Standalone mixed Inbox & Favorites window (/#hub; internal/desktop/hub.go).
 // Shows all servers' Inbox (needs, done, running, pending requests) and Favorites in one
 // dedicated desktop window, completely decoupled from main-app query/store/i18n bundles.
@@ -273,7 +274,6 @@ export function Hub() {
       .sort((a, b) => b.row.updatedAt - a.row.updatedAt);
 
   // Older servers also send notes addressed to other people in side.needs.
-  const isMyNeed = (r: SideRow) => !!(r.asked || r.mine || r.at === "me");
   const needs = collect("needs").filter((e) => isMyNeed(e.row));
   const asks = activeServers.filter((srv) => (srv.side?.asks ?? 0) > 0);
   const done = collect("done");

@@ -311,8 +311,10 @@ func codexImagePath(path string) string {
 // wait taking up a yielded script.
 type codexViews struct {
 	end       int64
-	open      map[string]string      // calls without their output: the cell each waits for ("" none)
-	running   map[string]bool        // cells going on after their call's output
+	open      map[string]string // calls without their output: the cell each waits for ("" none)
+	running   map[string]bool   // yielded cell -> could itself be viewing pictures
+	plain     map[string]bool   // complete exec inputs without image operations
+	showsView bool              // the foreground script explicitly emits a view_image result
 	last      string
 	pending   []codexRead
 	viewCalls map[string]string      // open/seen direct view_image call_id -> normalized path
@@ -349,6 +351,7 @@ func (c *codexViews) read(r io.ReaderAt, size int64) error {
 		c.shots = map[int64]codexShot{}
 		c.open = map[string]string{}
 		c.running = map[string]bool{}
+		c.plain = map[string]bool{}
 		c.viewCalls = map[string]string{}
 		c.byCall = map[string][]codexRead{}
 		c.outByCall = map[string]codexShot{}
@@ -374,6 +377,7 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 	case codexEnd:
 		clear(c.open)
 		clear(c.running)
+		clear(c.plain)
 		clear(c.viewCalls)
 		clear(c.byCall)
 		clear(c.outByCall)
@@ -381,6 +385,13 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 	case codexCall:
 		c.pending = nil // another call began before the output
 		c.open[l.call], c.last = l.cell, l.call
+		c.showsView = l.showsView
+		if l.plain {
+			c.plain[l.call] = true
+		}
+		if possible, ok := c.running[l.cell]; ok && !possible {
+			c.plain[l.call] = true
+		}
 		if l.view {
 			c.viewCalls[l.call] = l.path
 		}
@@ -404,7 +415,20 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 		}
 		// Another cell may have produced this view. Only a verified upload
 		// can identify it in the foreground call's output.
-		alone := waits == "" && len(c.running) == 0 || waits != "" && len(c.running) == 1 && c.running[waits]
+		_, resuming := c.running[waits]
+		alone := waits == "" && len(c.running) == 0 || waits != "" && len(c.running) == 1 && resuming
+		// A yielded exec stays in the rollout until a wait consumes it, even
+		// after it finished. Only discount non-image scripts for an explicit
+		// foreground view -> image. Unknown or clipped inputs stay ambiguous.
+		if !alone && c.showsView {
+			alone = true
+			for _, possible := range c.running {
+				if possible {
+					alone = false
+					break
+				}
+			}
+		}
 		c.pending = append(c.pending, codexRead{off: at, verify: !alone, path: l.path, time: l.time})
 	case codexOutput:
 		if views := c.byCall[l.call]; len(views) > 0 {
@@ -426,8 +450,10 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 			delete(c.running, waits)
 		}
 		delete(c.open, l.call)
+		plain := c.plain[l.call]
+		delete(c.plain, l.call)
 		if l.yielded != "" {
-			c.running[l.yielded] = true
+			c.running[l.yielded] = !plain
 		}
 	}
 }
@@ -581,9 +607,10 @@ const (
 
 // codexStepLine is a rollout line as codexViews reads it.
 type codexStepLine struct {
-	kind int
-	call string // a call's, output's, or ImageView's id
-	view bool   // codexCall for direct view_image tool
+	kind             int
+	call             string // a call's, output's, or ImageView's id
+	plain, showsView bool
+	view             bool // codexCall for direct view_image tool
 	// cell: the script cell a wait call takes up; yielded: the cell an output says goes on.
 	cell, yielded string
 	path          string
@@ -634,6 +661,9 @@ func codexStep(line []byte, whole bool) codexStepLine {
 	case l.Type == "response_item" && (p.Type == "custom_tool_call" || p.Type == "function_call"):
 		c := codexStepLine{kind: codexCall, call: p.CallID}
 		switch p.Name {
+		case "exec":
+			c.plain = strings.Contains(p.Input, "await") && !strings.Contains(p.Input, "image")
+			c.showsView = emitsView.MatchString(p.Input)
 		case "wait":
 			var a struct {
 				Cell json.RawMessage `json:"cell_id"`
@@ -712,9 +742,10 @@ var topType = regexp.MustCompile(`^\{"timestamp":"[^"]*",(?:"ordinal":\d+,)?"typ
 // callID is a call's id on a rollout line; waitCell the cell a wait call takes up, in its
 // arguments (a string of JSON).
 var (
-	callID   = regexp.MustCompile(`"call_id":"([^"\\]+)"`)
-	waitCell = regexp.MustCompile(`\\"cell_id\\":(?:\\")?([^"\\,}\s]+)`)
-	viewPath = regexp.MustCompile(`\\"path\\":\\"((?:[^"\\]|\\.)*)\\"`)
+	callID    = regexp.MustCompile(`"call_id":"([^"\\]+)"`)
+	emitsView = regexp.MustCompile(`\bimage\s*\(\s*\(?\s*await\s+tools\.view_image\s*\(`)
+	waitCell  = regexp.MustCompile(`\\"cell_id\\":(?:\\")?([^"\\,}\s]+)`)
+	viewPath  = regexp.MustCompile(`\\"path\\":\\"((?:[^"\\]|\\.)*)\\"`)
 )
 
 // outputHead is, of an output, the cell a script that goes on after it names ("Script running

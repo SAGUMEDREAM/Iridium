@@ -71,7 +71,7 @@
 
 照规范的 internal 路由（advanced/internal.md）：Iridium 自己的接口全在 `/v1/internal/<路径>`（`docs/api.md`），给 Satori 没有的东西：工具块、待发队列、模型和模式、文件夹组、设置、应用管理……带了 `Satori-Platform`、`Satori-User-ID` 就必须是调用者自己的。主机的 `ir` 经 unix socket 走同样的路径。网页只用这里和标准方法。
 
-`message.create` 多收一个 `_data`：`{attachments?, caller?, id?, text?, paths?}`（上传好的引用、代替 `content` 的纯文字、主机上的文件；引用哪条写在内容里：`<quote id="编号"/>`；`id` 是发送方自己定的消息 ID，小写 UUID，同一个 `id` 再发不会写第二遍，回答它当时的结果，丢了回答可以放心重发，网页每条都带），回答的 Message 也带 `_data`，是发送的结果（`api.SendReply`：`input`、`queued`、`seq` 频道里的编号、`said` 说进了多 agent 或无 agent 的频道、`unseen` agent 用 `ir` 发话时它没读过的消息、`session`、`to` 命令交给的 agent 会话、`command`、`desktop`）。回合在跑时发的一律插进这一回合（`_data.steer` 2026-11-19 去掉，带了也不看）；`queued` 只在发的是命令或 agent 在等额度时为真。
+`message.create` 多收一个 `_data`：`{attachments?, caller?, id?, text?, paths?, queue?}`（上传好的引用、代替 `content` 的纯文字、主机上的文件；引用哪条写在内容里：`<quote id="编号"/>`；`id` 是发送方自己定的消息 ID，小写 UUID，同一个 `id` 再发不会写第二遍，回答它当时的结果，丢了回答可以放心重发，网页每条都带），回答的 Message 也带 `_data`，是发送的结果（`api.SendReply`：`input`、`queued`、`seq` 频道里的编号、`said` 说进了多 agent 或无 agent 的频道、`unseen` agent 用 `ir` 发话时它没读过的消息、`session`、`to` 命令交给的 agent 会话、`command`、`desktop`）。回合在跑时默认插话。`_data.queue` 是要排队的会话 ID（字符串），仅限该会话是唯一唤醒对象的普通消息。`queued` 为真表示还在等待。见 `docs/api.md`“待发队列”。
 
 `message.create` 的 `_data.members`（kumo，2026-12-07，空频道的角色卡）：形状同 `channel.create` 的 `ChannelSetup`，只收 `agents`（带 `people`、`nick`、`on` 400，改人用 `PUT …/people`）。先把这些 agent 一个个加进频道，同 `POST …/members`：各发一次 `guild-member-added`、写一行“@X 加入了频道”，起不来的写“X 未加入：原因”；都加完了再说这句话，按各自的唤醒叫起。没给 `on` 的同添加面板：频道里原来没有 agent 时，第一个加进来的听请它的人说话（同建频道的第一个）；其余只听 @。这句话照原样说，不加 @（kumo，2026-12-08）：没被点到的这次不叫起。同一个 `_data.id` 再发不会再加。只邀请不说话照旧走 `POST …/members`。没有 `guild.member.add` 这类方法：Satori 标准里没有，扩展只放在 `_data`。
 

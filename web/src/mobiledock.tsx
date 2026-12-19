@@ -1,3 +1,4 @@
+import { ServerKey } from "./webServers";
 // Shared mobile permanent bottom dock controls and home-dock data hook used by both Home and
 // MobileCapsule so Home, Sheet, and FileWindow overlays keep identical geometry, icons, and
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
@@ -434,6 +435,7 @@ export function MobileDockBar({
       ),
     });
   }
+  if (inbox) items.push({ k: "servers", el: <ServerKey dock /> });
   if (inbox) items.push({ k: "inbox", el: inbox });
   if (onTerm) {
     items.push({

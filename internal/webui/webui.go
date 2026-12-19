@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"os"
 	"path"
 	"strings"
 	"sync"
@@ -171,6 +172,9 @@ func (a *App) load() {
 	})
 	if idx := a.files["/index.html"]; idx != nil && idx.raw != nil && a.node != "" {
 		idx.raw = bytes.Replace(idx.raw, []byte("<head>"), []byte(`<head><meta name="ir-node" content="`+html.EscapeString(a.node)+`">`), 1)
+		if os.Getenv("IRIDIUM_WEB_SERVERS") != "" {
+			idx.raw = bytes.Replace(idx.raw, []byte("<head>"), []byte(`<head><meta name="ir-servers">`), 1)
+		}
 		idx.br = nil
 		idx.gz = nil
 	}
@@ -247,6 +251,14 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p == "/index.html" {
 		h.Set("Content-Security-Policy", CSP)
 		h.Set("Referrer-Policy", "same-origin")
+		if id := r.PathValue("webServerID"); id != "" {
+			// Keep the entry's scripts and CSP, substituting only the node identity.
+			h.Set("Cache-Control", "no-store")
+			meta := `<meta name="ir-node" content="`
+			body := bytes.Replace(f.raw, []byte(meta+html.EscapeString(a.node)+`">`), []byte(meta+html.EscapeString(r.PathValue("webServerNode"))+`"><meta name="ir-server" content="`+html.EscapeString(id)+`">`), 1)
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+			return
+		}
 	}
 	enc := r.Header.Get("Accept-Encoding")
 	coding := ""
