@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/cmdline"
@@ -490,9 +492,6 @@ func (s *Server) enforceBotWork(change accessChange) {
 	for _, run := range state.active {
 		g := run.grant
 		if run.peer != nil {
-			if !s.botPeerAllowed(*run.peer, g.Computer) {
-				run.cancel()
-			}
 			continue
 		}
 		if change.channel != "" && change.channel != g.Channel {
@@ -562,22 +561,18 @@ func (s *Server) botPeerAllowed(c caller, computer string) bool {
 // A provider can revoke a running command locally even if the originating
 // node has not received the updated roster yet.
 func (s *Server) admitBotPeer(r *http.Request, c caller, computer string) (*http.Request, func()) {
-	state := &s.botWork
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	if !s.botPeerAllowed(c, computer) {
+	if _, ok := s.linkOf(c); !ok || c.Login == "" {
 		return nil, nil
 	}
 	ctx, cancel := context.WithCancel(r.Context())
-	if state.active == nil {
-		state.active = make(map[*http.Request]botRun)
-	}
-	state.active[r] = botRun{grant: botGrant{Computer: computer}, peer: &c, cancel: cancel}
-	return r.WithContext(ctx), func() {
+	release, err := s.admit(c, cmp.Or(computer, store.Host), access.NeedBash, cancel)
+	if err != nil {
 		cancel()
-		state.mu.Lock()
-		delete(state.active, r)
-		state.mu.Unlock()
+		return nil, nil
+	}
+	return r.WithContext(ctx), func() {
+		release()
+		cancel()
 	}
 }
 

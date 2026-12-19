@@ -1,13 +1,230 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
+	"context"
+	"encoding/json"
+	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
+
+type farTurnKey struct{ app, agent string }
+
+type farTurnEntry struct {
+	holders    string
+	holdersSet bool
+}
+
+type mayLease struct {
+	c    caller
+	at   string
+	need access.Need
+	stop func()
+}
+
+// mayState holds active admitted leases and live remote turn holder lists
+// (docs/may.md). Lock ordering: never hold mu while calling may or stop.
+type mayState struct {
+	mu       sync.Mutex
+	leases   map[*mayLease]struct{}
+	farTurns map[farTurnKey]farTurnEntry
+	farSent  map[string]map[string]string // session -> peerApp -> last encoded Holders sent
+}
+
+type linkHoldersPush struct {
+	Agent   string   `json:"agent"`
+	Holders []string `json:"holders"`
+}
+
+func (s *Server) farTurnOf(app, agent string) (farTurnEntry, bool) {
+	if s == nil || app == "" || agent == "" {
+		return farTurnEntry{}, false
+	}
+	s.mayState.mu.Lock()
+	e, ok := s.mayState.farTurns[farTurnKey{app, agent}]
+	s.mayState.mu.Unlock()
+	return e, ok
+}
+
+func (s *Server) setFarTurn(app, agent, holders string, set bool) bool {
+	if s == nil || app == "" || agent == "" || !set {
+		return false
+	}
+	k := farTurnKey{app, agent}
+	next := farTurnEntry{holders: holders, holdersSet: true}
+	s.mayState.mu.Lock()
+	if s.mayState.farTurns == nil {
+		s.mayState.farTurns = map[farTurnKey]farTurnEntry{}
+	}
+	prev, had := s.mayState.farTurns[k]
+	changed := !had || prev != next
+	s.mayState.farTurns[k] = next
+	s.mayState.mu.Unlock()
+	return changed
+}
+
+// seedFarTurn populates the remote turn table after a daemon restart if no
+// newer entry has been recorded yet.
+func (s *Server) seedFarTurn(app, agent, holders string, set bool) {
+	if s == nil || app == "" || agent == "" || !set {
+		return
+	}
+	k := farTurnKey{app, agent}
+	s.mayState.mu.Lock()
+	if s.mayState.farTurns == nil {
+		s.mayState.farTurns = map[farTurnKey]farTurnEntry{}
+	}
+	if _, exists := s.mayState.farTurns[k]; !exists {
+		s.mayState.farTurns[k] = farTurnEntry{holders: holders, holdersSet: true}
+	}
+	s.mayState.mu.Unlock()
+}
+
+func (s *Server) recordFarTurn(c caller) {
+	if s == nil || c.linkCommand != nil || !s.isLinkCaller(c) || !strings.HasPrefix(c.Login, ident.AgentPrefix) || !c.linkHoldersSet {
+		return
+	}
+	if s.setFarTurn(c.App, c.Login, c.linkHolders, true) {
+		s.recheckLeases()
+	}
+}
+
+func (s *Server) noteFarSent(session, app string, holders []string) {
+	if s == nil || session == "" || app == "" || holders == nil {
+		return
+	}
+	enc := strings.Join(holders, " ")
+	s.mayState.mu.Lock()
+	if s.mayState.farSent == nil {
+		s.mayState.farSent = map[string]map[string]string{}
+	}
+	if s.mayState.farSent[session] == nil {
+		s.mayState.farSent[session] = map[string]string{}
+	}
+	s.mayState.farSent[session][app] = enc
+	s.mayState.mu.Unlock()
+}
+
+// formatLinkHolders builds the outbound Holders list for app (excluding app's
+// own logins and relay local IDs, while keeping both bound and original IDs).
+func (s *Server) formatLinkHolders(hs []caller, app string) []string {
+	list := make([]string, 0, len(hs)*2)
+	seen := make(map[string]bool, len(hs)*2)
+	add := func(who string) {
+		node, login, ok := ident.Login(who)
+		if !ok || !ident.ValidNode(node) || node == app || !validLogin(login) || seen[who] {
+			return
+		}
+		seen[who] = true
+		list = append(list, who)
+	}
+	for _, h := range hs {
+		hFull, _ := s.linkPerson(h.Identity)
+		if h.Node && !h.Web() && h.App != app {
+			if hFull != "" && hFull != s.personID(gate.HostID) {
+				add(hFull)
+			}
+			add(h.ID())
+		} else {
+			add(hFull)
+		}
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	return list
+}
+
+// pushFarHolders notifies every peer node that previously received sessionID's
+// Holders list when its live holders change or are fully revoked.
+func (s *Server) pushFarHolders(sessionID string) {
+	if s == nil || s.linkc == nil || sessionID == "" {
+		return
+	}
+	s.mayState.mu.Lock()
+	peers := s.mayState.farSent[sessionID]
+	if len(peers) == 0 {
+		s.mayState.mu.Unlock()
+		return
+	}
+	apps := make([]string, 0, len(peers))
+	for app := range peers {
+		apps = append(apps, app)
+	}
+	s.mayState.mu.Unlock()
+
+	agentID := ident.AgentPrefix + sessionID
+	hs, allRev := s.holders(caller{agent: true, session: sessionID})
+	if !allRev && (len(hs) == 0 || (hs[0].Login == "" && hs[0].App == "")) {
+		return
+	}
+	for _, app := range apps {
+		linkID, linked := s.linkc.Of(app)
+		if !linked || !s.linkc.Online(linkID) {
+			continue
+		}
+		var list []string
+		if allRev {
+			list = []string{}
+		} else {
+			list = s.formatLinkHolders(hs, app)
+			if list == nil {
+				list = []string{}
+			}
+		}
+		enc := strings.Join(list, " ")
+		s.mayState.mu.Lock()
+		if s.mayState.farSent[sessionID] != nil && s.mayState.farSent[sessionID][app] == enc {
+			s.mayState.mu.Unlock()
+			continue
+		}
+		if s.mayState.farSent[sessionID] == nil {
+			s.mayState.farSent[sessionID] = map[string]string{}
+		}
+		s.mayState.farSent[sessionID][app] = enc
+		s.mayState.mu.Unlock()
+		body, _ := json.Marshal(linkHoldersPush{Agent: agentID, Holders: list})
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/v1/internal/link/holders", bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+			if resp, err := s.linkc.Send(ctx, linkID, nil, req); err == nil {
+				_ = resp.Body.Close()
+			}
+		}
+		cancel()
+	}
+}
+
+// receiveFarHolders is POST /v1/internal/link/holders: updates a peer agent's
+// live turn holders and rechecks admitted leases. Older peers never call it.
+func (s *Server) receiveFarHolders(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !s.ownLinkToken(c) {
+		s.forbid(w, r, errLinkToken)
+		return
+	}
+	var push linkHoldersPush
+	if !readJSON(w, r, &push) {
+		return
+	}
+	if !strings.HasPrefix(push.Agent, ident.AgentPrefix) || push.Holders == nil {
+		fail(w, http.StatusBadRequest, "invalid holders update")
+		return
+	}
+	if s.setFarTurn(c.App, push.Agent, strings.Join(push.Holders, " "), true) {
+		s.recheckLeases()
+	}
+	reply(w, http.StatusOK, map[string]bool{"ok": true})
+}
 
 // holders returns the active callers whose permissions c carries right now
 // (never a stale request-start snapshot), and whether all permissions on the
@@ -16,14 +233,23 @@ func (s *Server) holders(c caller) (hs []caller, revoked bool) {
 	if s == nil {
 		return []caller{c}, false
 	}
-	// Link nested command or Link agent with an explicit Holders header.
+	// Link nested command or Link agent. Prefer the live remote turn table
+	// (updated by incoming requests and POST internal/link/holders).
 	if c.linkCommand != nil || (s.isLinkCaller(c) && strings.HasPrefix(c.Login, ident.AgentPrefix)) {
-		if c.linkHoldersSet {
-			if strings.TrimSpace(c.linkHolders) == "" {
+		app, agent := c.App, c.Login
+		if c.linkCommand != nil {
+			app, agent = c.linkCommand.App, c.linkCommand.Agent
+		}
+		holdersRaw, holdersSet := c.linkHolders, c.linkHoldersSet
+		if e, ok := s.farTurnOf(app, agent); ok {
+			holdersRaw, holdersSet = e.holders, e.holdersSet
+		}
+		if holdersSet {
+			if strings.TrimSpace(holdersRaw) == "" {
 				return nil, true
 			}
 			out := make([]caller, 0, 2)
-			for who := range strings.FieldsSeq(c.linkHolders) {
+			for who := range strings.FieldsSeq(holdersRaw) {
 				node, login, ok := ident.Login(who)
 				if !ok || node == s.self || !ident.ValidNode(node) || !validLogin(login) {
 					continue
@@ -138,10 +364,7 @@ func satisfiesNeed(a store.Access, need access.Need) bool {
 	}
 }
 
-// may authorizes c for need on at (""/"host" or a personal computer ID/name).
-// It passes when any active holder satisfies need; otherwise it returns the
-// first holder's denial (docs/may.md).
-func (s *Server) may(c caller, at string, need access.Need) error {
+func (s *Server) mayLive(c caller, at string, need access.Need) error {
 	hs, revoked := s.holders(c)
 	if revoked {
 		return errNonGuestOnly.Doing("using " + s.machineLabel(at)).Because("all permissions on this turn were revoked")
@@ -160,6 +383,77 @@ func (s *Server) may(c caller, at string, need access.Need) error {
 		}
 	}
 	return first
+}
+
+// may authorizes c for need on at (""/"host" or a personal computer ID/name).
+// It passes when any active holder satisfies need; otherwise it returns the
+// first holder's denial (docs/may.md).
+func (s *Server) may(c caller, at string, need access.Need) error {
+	s.recordFarTurn(c)
+	return s.mayLive(c, at, need)
+}
+
+// admit checks may(c, at, need) once and registers stop to run on any future
+// recheckLeases where may no longer passes. Call release when the operation
+// ends on its own.
+func (s *Server) admit(c caller, at string, need access.Need, stop func()) (release func(), err error) {
+	s.recordFarTurn(c)
+	if err := s.mayLive(c, at, need); err != nil {
+		return nil, err
+	}
+	// Do not retain a stale Holders snapshot on the lease once recorded in farTurns.
+	leaseCaller := c
+	if leaseCaller.linkCommand == nil && s.isLinkCaller(leaseCaller) && strings.HasPrefix(leaseCaller.Login, ident.AgentPrefix) && leaseCaller.linkHoldersSet {
+		leaseCaller.linkHolders = ""
+		leaseCaller.linkHoldersSet = false
+	}
+	l := &mayLease{c: leaseCaller, at: at, need: need, stop: stop}
+	s.mayState.mu.Lock()
+	if s.mayState.leases == nil {
+		s.mayState.leases = map[*mayLease]struct{}{}
+	}
+	s.mayState.leases[l] = struct{}{}
+	s.mayState.mu.Unlock()
+	return func() {
+		s.mayState.mu.Lock()
+		delete(s.mayState.leases, l)
+		s.mayState.mu.Unlock()
+	}, nil
+}
+
+// recheckLeases re-evaluates every active lease admitted through admit and
+// invokes stop (at most once, outside the lock) for each lease that no longer
+// satisfies may. Named recheckLeases to avoid colliding with the existing
+// HTTP handler (*Server).recheck (POST /v1/internal/sessions/{id}/recheck).
+func (s *Server) recheckLeases() {
+	if s == nil {
+		return
+	}
+	s.mayState.mu.Lock()
+	if len(s.mayState.leases) == 0 {
+		s.mayState.mu.Unlock()
+		return
+	}
+	all := make([]*mayLease, 0, len(s.mayState.leases))
+	for l := range s.mayState.leases {
+		all = append(all, l)
+	}
+	s.mayState.mu.Unlock()
+	for _, l := range all {
+		if s.mayLive(l.c, l.at, l.need) == nil {
+			continue
+		}
+		var stop func()
+		s.mayState.mu.Lock()
+		if _, ok := s.mayState.leases[l]; ok {
+			delete(s.mayState.leases, l)
+			stop = l.stop
+		}
+		s.mayState.mu.Unlock()
+		if stop != nil {
+			stop()
+		}
+	}
 }
 
 // checkMachine enforces live machine authorization for c on machine

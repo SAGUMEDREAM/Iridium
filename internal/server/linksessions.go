@@ -129,6 +129,7 @@ func (s *Server) farState(st api.SessionState) {
 func (s *Server) sessionsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/link/sessions", s.linkSessions) // sessions.Path
 	mux.HandleFunc("POST /v1/internal/link/continuation", s.continuationResult)
+	mux.HandleFunc("POST /v1/internal/link/holders", s.receiveFarHolders)
 }
 
 // linkSessions is GET /v1/internal/link/sessions: another Iridium (A) that runs sessions for

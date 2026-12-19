@@ -24,6 +24,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/cmdline"
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/pty"
@@ -931,8 +932,38 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 		by = cmp.Or(s.ch.Shown(c.session), by)
 	}
 	in := term.Info{ID: s.terms.NewID(), Computer: computer, Line: line, Cwd: cwd, By: by, Opener: s.opener(c), Limited: c.Limited, Session: c.session, LinkCommand: s.linkCommandOf(c)}
+	var release func()
+	var once sync.Once
+	done := func() {
+		once.Do(func() {
+			if release != nil {
+				release()
+			}
+		})
+	}
+	var err error
+	release, err = s.admit(c, cmp.Or(computer, store.Host), access.NeedBash, func() {
+		if cur := s.terms.Get(in.ID); cur != nil {
+			s.terms.Drop(cur.ID)
+			cur.Stop()
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
 	// An agent's (its command line, its shell): nothing pages in it.
-	in.Agent, in.Changed = line != "" || s.agentAsks(c), s.termsChanged
+	in.Agent = line != "" || s.agentAsks(c)
+	in.Changed = func() {
+		s.termsChanged()
+		cur := s.terms.Get(in.ID)
+		if cur == nil {
+			done()
+			return
+		}
+		if ended, _, _ := cur.Ended(); ended {
+			done()
+		}
+	}
 	if computer == "" {
 		env := term.Env(s.m.ShellEnv(), in.ID, in.Agent)
 		// The command's ir goes back to this same daemon as the same agent.
@@ -952,6 +983,7 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 		t := s.terms.Add(in, cols, rows)
 		t.Pin(pin)
 		if err := term.Local(t, term.Argv(env, line), env, cwd); err != nil {
+			done()
 			s.terms.Drop(in.ID)
 			if errors.Is(err, pty.ErrUnsupported) {
 				return nil, errNoTerm
@@ -963,9 +995,11 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	}
 	mc, _, err := session.ShellComputer(ctx, s.Remote, computer)
 	if err != nil {
+		done()
 		return nil, err
 	}
 	if !mc.Has(wire.CapTerm) {
+		done()
 		return nil, errNoTerm
 	}
 	meta, _ := json.Marshal(termMeta{By: in.By, Opener: in.Opener, Limited: in.Limited, Session: in.Session, Pinned: pin, LinkCommand: in.LinkCommand})
@@ -974,6 +1008,7 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	far := newFarTerm(s, mc, t, -1)
 	t.Start(far)
 	if err := mc.TermOpen(ctx, wire.TermOpen{Term: in.ID, Line: line, Cwd: cwd, Cols: cols, Rows: rows, Agent: in.Agent, Meta: meta}, far); err != nil {
+		done()
 		far.close()
 		s.terms.Drop(in.ID)
 		return nil, err
@@ -1170,11 +1205,59 @@ func (s *Server) termsSync(id string) {
 		case t == nil && st.Exit == nil:
 			var meta termMeta
 			_ = json.Unmarshal(st.Meta, &meta)
-			t = s.terms.Add(term.Info{ID: st.Term, Computer: id, Line: st.Line, Cwd: st.Cwd, By: meta.By, Opener: meta.Opener, Limited: meta.Limited, Session: meta.Session, LinkCommand: meta.LinkCommand, Agent: st.Agent, Changed: s.termsChanged, Started: time.UnixMilli(st.Started)}, max(st.Cols, 2), max(st.Rows, 1))
+			var adoptCaller caller
+			hasAdoptCaller := false
+			if lc := meta.LinkCommand; lc != nil {
+				s.seedFarTurn(lc.App, lc.Agent, lc.Holders, lc.HoldersSet)
+				adoptCaller = caller{Identity: s.identity(lc.App, lc.Agent, meta.By), linkFor: lc.For, linkHolders: lc.Holders, linkHoldersSet: lc.HoldersSet, linkCommand: lc}
+				adoptCaller.Limited = meta.Limited
+				hasAdoptCaller = true
+			} else if meta.Opener != "" {
+				if node, login, ok := ident.Login(meta.Opener); ok {
+					adoptCaller = caller{Identity: s.identity(node, login, meta.By)}
+					adoptCaller.Limited = meta.Limited
+					hasAdoptCaller = true
+				}
+			}
+			var release func()
+			var once sync.Once
+			done := func() {
+				once.Do(func() {
+					if release != nil {
+						release()
+					}
+				})
+			}
+			if hasAdoptCaller {
+				var err error
+				release, err = s.admit(adoptCaller, id, access.NeedBash, func() {
+					if cur := s.terms.Get(st.Term); cur != nil {
+						s.terms.Drop(cur.ID)
+						cur.Stop()
+					}
+				})
+				if err != nil {
+					mc.TermForget(st.Term)
+					continue
+				}
+			}
+			changed := func() {
+				s.termsChanged()
+				cur := s.terms.Get(st.Term)
+				if cur == nil {
+					done()
+					return
+				}
+				if ended, _, _ := cur.Ended(); ended {
+					done()
+				}
+			}
+			t = s.terms.Add(term.Info{ID: st.Term, Computer: id, Line: st.Line, Cwd: st.Cwd, By: meta.By, Opener: meta.Opener, Limited: meta.Limited, Session: meta.Session, LinkCommand: meta.LinkCommand, Agent: st.Agent, Changed: changed, Started: time.UnixMilli(st.Started)}, max(st.Cols, 2), max(st.Rows, 1))
 			t.Pin(meta.Pinned)
 			far := newFarTerm(s, mc, t, st.End)
 			t.Start(far)
 			if err := mc.TermAttach(ctx, st.Term, st.Base, far); err != nil {
+				done()
 				mc.TermForget(st.Term)
 				far.close()
 				s.terms.Drop(st.Term)
@@ -1266,37 +1349,6 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 	reply(w, http.StatusOK, out)
 }
 
-// termSocks are the terminal sockets open at the computers joined here (termSocket): whose each
-// is, and how it ends. As who uses a computer changes (its users, its owner, it or a login
-// removed: gate.Config.OnUsers), those of people no longer among its users end
-// (enforce).
-type termSocks struct {
-	mu   sync.Mutex
-	open map[*termSock]struct{}
-}
-
-type termSock struct {
-	c        caller
-	computer string
-	end      context.CancelFunc
-}
-
-// add keeps a socket c opened at computer, ended by end; the func it gives forgets it.
-func (ts *termSocks) add(c caller, computer string, end context.CancelFunc) func() {
-	k := &termSock{c, computer, end}
-	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	if ts.open == nil {
-		ts.open = map[*termSock]struct{}{}
-	}
-	ts.open[k] = struct{}{}
-	return func() {
-		ts.mu.Lock()
-		defer ts.mu.Unlock()
-		delete(ts.open, k)
-	}
-}
-
 // termSocket is GET /v1/internal/terms/{id}/ws: the terminal for a page that draws it. Binary
 // messages are bytes: down, what its program wrote, from place ?from (0: all that is kept); up,
 // what is typed. Text messages are JSON: down {"t":"hello","cols","rows","at"} first, then
@@ -1308,6 +1360,14 @@ func (s *Server) termSocket(w http.ResponseWriter, r *http.Request, t *term.Term
 		s.forbid(w, r, &access.Denied{What: "a terminal's bytes", Need: access.NeedPerson, Rule: "an agent reads its screen (ir sh " + t.ID + ")"})
 		return
 	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	release, err := s.admit(callerOf(r), cmp.Or(t.Computer, store.Host), access.NeedBash, cancel)
+	if err != nil {
+		s.forbid(w, r, err)
+		return
+	}
+	defer release()
 	// The page's own origin only (the default check): a terminal is typed to through this.
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
@@ -1315,9 +1375,6 @@ func (s *Server) termSocket(w http.ResponseWriter, r *http.Request, t *term.Term
 	}
 	defer ws.CloseNow()
 	ws.SetReadLimit(1 << 20)
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	defer s.termSocks.add(callerOf(r), t.Computer, cancel)()
 	// Who types here: a CLI agent given its prompt by them is counted to them (cliusage).
 	who := callerOf(r).ID()
 	from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)

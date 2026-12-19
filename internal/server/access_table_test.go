@@ -111,6 +111,7 @@ var accessTable = map[string]accessRow{
 	"PUT internal/binds/looks":                       {who: "HMSGN", nf: true}, // no pair: 404
 	"GET internal/channels/{id}/viewers":             {who: "LKR"},
 	"POST internal/link/continuation":                {},                                              // a bare Link token, tested by TestContinuationReturnsToChannelHost
+	"POST internal/link/holders":                     {},                                              // a bare Link token, live turn holder updates (docs/may.md)
 	"GET internal/link/sessions":                     {who: "LKR"},                                    // another Iridium's own TOKEN only
 	"GET internal/link/peer":                         {who: "LKR"},                                    // another Iridium's own TOKEN only
 	"GET internal/channels/{id}/avatar":              {who: "HMSGAPLKR", nf: true, agents: "GAPLK"}, // an agent of A: its face

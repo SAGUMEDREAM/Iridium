@@ -698,30 +698,12 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 		// Carry every active holder verbatim (plus the original remote ID when
 		// bound on this relay) so the destination decides live in one pass.
 		if !linkedCommand && !allRev && len(hs) > 0 {
-			list := make([]string, 0, len(hs)*2)
-			seen := make(map[string]bool, len(hs)*2)
-			add := func(who string) {
-				node, login, ok := ident.Login(who)
-				if !ok || !ident.ValidNode(node) || node == app || !validLogin(login) || seen[who] {
-					return
-				}
-				seen[who] = true
-				list = append(list, who)
-			}
-			for _, h := range hs {
-				hFull, _ := s.linkPerson(h.Identity)
-				if h.Node && !h.Web() && h.App != app {
-					if hFull != "" && hFull != s.personID(gate.HostID) {
-						add(hFull)
-					}
-					add(h.ID())
-				} else {
-					add(hFull)
-				}
-			}
-			if len(list) > 0 {
+			if list := s.formatLinkHolders(hs, app); len(list) > 0 {
 				as.Holders = list
 			}
+		}
+		if as.Holders != nil {
+			s.noteFarSent(c.session, app, as.Holders)
 		}
 		as.Name = s.linkAgentName(c.session)
 		if c.linkCommand != nil && as.Name == "" {

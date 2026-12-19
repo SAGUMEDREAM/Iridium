@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -153,51 +152,7 @@ func (s *Server) enforce(change accessChange) {
 			s.logf("server: interrupting %s after access change: %v", id, err)
 		}
 	}
-	if change.channel == "" && s.terms != nil {
-		s.termSocks.mu.Lock()
-		for k := range s.termSocks.open {
-			if k.c.linkHoldersSet {
-				if s.checkMachine(k.c, cmp.Or(k.computer, store.Host)) != nil {
-					k.end()
-				}
-				continue
-			}
-			who := s.opener(k.c)
-			if id, ok := s.turnIdentity(k.c); ok && s.isLinkCaller(k.c) && id.Login != "" {
-				who = s.loginID(id.App, id.Login)
-			}
-			if affected(who, "", k.computer, true, k.c.Limited) {
-				k.end()
-			}
-		}
-		s.termSocks.mu.Unlock()
-		for _, t := range s.terms.List() {
-			if b := t.LinkCommand; b != nil && b.HoldersSet {
-				peer := caller{Identity: s.identity(b.App, b.Agent, ""), linkFor: b.For, linkHolders: b.Holders, linkHoldersSet: true}
-				peer.Limited = t.Limited
-				if s.checkMachine(peer, cmp.Or(t.Computer, store.Host)) != nil {
-					s.terms.Drop(t.ID)
-					t.Stop()
-				}
-				continue
-			}
-			who := t.Opener
-			if t.LinkCommand != nil && t.LinkCommand.For != "" {
-				who = t.LinkCommand.For
-			}
-			if affected(who, "", t.Computer, true, t.Limited) {
-				s.terms.Drop(t.ID)
-				t.Stop()
-			}
-		}
-		s.linkCbMu.Lock()
-		for k, cb := range s.linkCallbacks {
-			if affected(cb.origin.ID(), "", "", true, cb.origin.Limited) {
-				delete(s.linkCallbacks, k)
-			}
-		}
-		s.linkCbMu.Unlock()
-	}
+	s.recheckLeases()
 	for _, m := range s.ch.Subscribers() {
 		if change.channel != "" && change.channel != m.Channel {
 			continue

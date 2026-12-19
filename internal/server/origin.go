@@ -1484,6 +1484,10 @@ func (s *Server) refreshTurnHolders(ids ...string) {
 	if s == nil {
 		return
 	}
+	s.recheckLeases()
+	for _, id := range ids {
+		s.pushFarHolders(id)
+	}
 	var here []string
 	for _, id := range ids {
 		if id == "" {

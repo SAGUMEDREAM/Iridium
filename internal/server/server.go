@@ -116,7 +116,7 @@ type Server struct {
 	termsSeq  atomic.Int64
 	termsMu   sync.Mutex
 	termsOnce sync.Once
-	termSocks termSocks // the terminal sockets open at computers (enforce)
+	mayState  mayState // admitted leases and live remote turn holders (may.go)
 	// CLI runs the ir of a session at another machine (POST /v1/internal/cli); nil: none.
 	CLI CLIAt
 	// tokenFor stands in for the session manager's SessionToken in tests.

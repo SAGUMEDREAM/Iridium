@@ -32,8 +32,7 @@ func TestMayScan(t *testing.T) {
 	wantSocketExceptions := map[string]string{
 		"linkpeer.go:linkPeerAccept":   "Link node-to-node peer transport (not a user/machine lease)",
 		"linksessions.go:linkSessions": "Link node-to-node sessions transport (not a user/machine lease)",
-		"terms.go:nodeTermSocket":      "pending Step 2 migration to s.admit",
-		"terms.go:termSocket":          "pending Step 2 migration to s.admit",
+		"terms.go:nodeTermSocket":      "proxy pipe to peer termSocket, which enforces s.admit on the target machine",
 	}
 	wantReceivedGrantFiles := []string{
 		"guestcan.go",

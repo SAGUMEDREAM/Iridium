@@ -867,7 +867,7 @@ func TestLinkedHostTurnUnion(t *testing.T) {
 	}
 	// Absent Holders (legacy peer) still falls back to For.
 	legacy := caller{
-		Identity: gate.Identity{Self: c.s.self, Node: true, App: b.s.self, Login: ident.AgentPrefix + "s1"},
+		Identity: gate.Identity{Self: c.s.self, Node: true, App: b.s.self, Login: ident.AgentPrefix + "s-legacy"},
 		linkFor:  src,
 	}
 	if err := c.s.checkMachine(legacy, store.Host); err != nil {

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	cu "github.com/kumoSleeping/iridium/icu"
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cuhost"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -386,10 +388,15 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		copyFlush(w, resp.Body)
 
 	case placeComputer:
-		if err := s.termsAt(c, at.ID); err != nil {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		release, err := s.admit(c, at.ID, access.NeedBash, cancel)
+		if err != nil {
 			s.forbid(w, r, err)
 			return
 		}
+		defer release()
+		r = r.WithContext(ctx)
 		var mc *remote.Machine
 		if s.Remote != nil {
 			mc = s.Remote.Find(at.ID)
@@ -409,10 +416,15 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		s.serveRemoteCUStream(w, r, mc, windowID, tier.Name)
 
 	case placeHere:
-		if err := s.termsAt(c, ""); err != nil {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		release, err := s.admit(c, store.Host, access.NeedBash, cancel)
+		if err != nil {
 			s.forbid(w, r, err)
 			return
 		}
+		defer release()
+		r = r.WithContext(ctx)
 		if !s.cu.usable() {
 			if hasCached && len(cachedJPEG) > 0 {
 				s.serveCachedOnlyStream(w, cachedState, cachedJPEG, cachedW, cachedH, "live preview unavailable on "+runtime.GOOS)

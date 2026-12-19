@@ -253,6 +253,7 @@ DELETE internal/binds?there - -> 204  unbind the caller's pair with there on bot
 PUT internal/binds/looks {there, nameNode?, faceNode?} -> Bind  whose name and face the caller's pair shows, the same on both; person only
 GET internal/channels/{id}/viewers - -> NDJSON  watch the viewers of a shared channel as a linked person, counted until the stream closes (Link login only)
 ! POST internal/link/continuation {session, input, id, kind, outcome, terminal?} -> {}  continuation receipt from the linked node running the session
+! POST internal/link/holders {agent, holders} -> {ok}  live turn holder update from the linked node running the session
 GET internal/link/sessions - -> WebSocket  an Iridium linked serves the sessions it runs for this one (members of channels here, agent link): this one's calls of them, what happens in them; another Iridium's own TOKEN only
 PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|none
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  an app's name, avatar; not a guest (a computer's: its owner too)
