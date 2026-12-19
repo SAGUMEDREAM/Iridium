@@ -52,7 +52,7 @@ import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, plain, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Author, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { contentKey, preparedHeight, usePrepareRows } from "./prepare";
-import { doneBefore, openAsks, readMarks, workRuns, type Group, type Person } from "./rows";
+import { doneBefore, openAsks, readMarks, wordsBefore, workRuns, type Before, type Group, type Person } from "./rows";
 import { lendActs } from "./menu";
 import { appsNamed, useRecvLabel } from "./recv";
 import { fromOf, wakesFor } from "./scripts";
@@ -359,6 +359,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // The conversation, as the log gives it (log.ts, rows.ts): its rows in order, under their heads.
   const groups = log.groups(mine);
   const hidden = useMemo(() => doneBefore(log.msgs), [log.msgs]);
+  const before = useMemo(() => wordsBefore(log.msgs), [log.msgs]);
   // Words between agents fold when long (folds.ts betweenAgents).
   // A node's channel: its agents are its members that are agents there (who.ts), no session here.
   const nickSet = new Set([...agents.map((a) => a.nick), ...(isFar(id) ? (members?.members ?? []).filter((m) => whoIs(m).kind === "agent").map((m) => m.name ?? "") : [])].map((n) => n.toLowerCase()).filter(Boolean));
@@ -628,7 +629,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       `${g.key}|${g.mark ?? ""}|${g.bare ? 1 : 0}|${g.lines
         .map((l) =>
           l.m
-            ? `${l.key}:${contentKey(l.m)}:${l.m.files.length}:${l.m.work?.steps ?? 0}:${l.m.work?.running ? 1 : 0}:${isOpen(id, l.m.n) ? 1 : 0}:${foldOf(id, `m${l.m.n}`) ?? ""}:${l.m.edited ?? 0}:${l.m.ask ? 1 : 0}`
+            ? `${l.key}:${contentKey(l.m)}:${l.m.files.length}:${l.m.work?.steps ?? 0}:${l.m.work?.running ? 1 : 0}:${isOpen(id, l.m.n) ? 1 : 0}${isOpen(id, `${l.m.n}:before`) ? 1 : 0}:${foldOf(id, `m${l.m.n}`) ?? ""}:${l.m.edited ?? 0}:${l.m.ask ? 1 : 0}`
             : l.key,
         )
         .join(",")}`,
@@ -711,7 +712,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
-                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} pending={fx.pending} waits={may ? waits : undefined} activeActions={activeActions} withdraw={fx.withdraw} />
+                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} before={before} pending={fx.pending} waits={may ? waits : undefined} activeActions={activeActions} withdraw={fx.withdraw} />
                   {/* In the gap under it, over nothing: coming late, it moves nothing (docs/前端设计规范.md). */}
                   {SHOW_READS && marks.has(g.key) && <ReadMarks readers={marks.get(g.key)!} agents={agents} />}
                  </>
@@ -996,7 +997,7 @@ function blockFor(m: Msg): Block {
  *  themselves. hidden: those whose count of what was done before them is the line of the one
  *  before (rows.ts doneBefore). */
 export type QuotedPreview = { who: string; text: string; author?: Author; plainNicks?: boolean; n?: number };
-type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => QuotedPreview | undefined; bars?: (session: string) => ReactNode; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
+type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => QuotedPreview | undefined; bars?: (session: string) => ReactNode; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; before?: ReadonlyMap<number, Before>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
 
 /** Whether a group draws the same: its rows the same messages (the log keeps a message not changed
  *  the same object), the sets it reads saying the same of its messages, the rest the same values.
@@ -1004,7 +1005,7 @@ type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Ms
 function sameGroup(a: GroupProps, b: GroupProps): boolean {
   if (b.g.lines.some((l) => l.sent)) return false;
   for (const k of Object.keys(b) as (keyof GroupProps)[]) {
-    if (k === "g" || k === "hidden" || k === "olds" || k === "waits" || k === "activeActions" || a[k] === b[k]) continue;
+    if (k === "g" || k === "hidden" || k === "before" || k === "olds" || k === "waits" || k === "activeActions" || a[k] === b[k]) continue;
     return false;
   }
   if (a.g !== b.g) {
@@ -1015,9 +1016,11 @@ function sameGroup(a: GroupProps, b: GroupProps): boolean {
     }
   }
   if (!a.olds !== !b.olds) return false;
-  for (const l of b.g.lines) if (l.m && (a.hidden?.has(l.m.n) !== b.hidden?.has(l.m.n) || a.olds?.has(l.m.n) !== b.olds?.has(l.m.n) || !!a.waits?.has(l.m.n) !== !!b.waits?.has(l.m.n) || !!a.activeActions?.has(l.m.n) !== !!b.activeActions?.has(l.m.n))) return false;
+  for (const l of b.g.lines) if (l.m && (a.hidden?.has(l.m.n) !== b.hidden?.has(l.m.n) || !sameBefore(a.before?.get(l.m.n), b.before?.get(l.m.n)) || a.olds?.has(l.m.n) !== b.olds?.has(l.m.n) || !!a.waits?.has(l.m.n) !== !!b.waits?.has(l.m.n) || !!a.activeActions?.has(l.m.n) !== !!b.activeActions?.has(l.m.n))) return false;
   return true;
 }
+
+const sameBefore = (a?: Before, b?: Before) => a === b || (!!a && !!b && a.from === b.from && a.to === b.to && a.after === b.after);
 
 /** Whether a group is all going: bubbles leaving alone (log.ts leave), its whole row fades. */
 const goes = (g: Group<Sent>) => g.lines.length > 0 && g.lines.every((l) => !!l.sent?.leaving);
@@ -1037,7 +1040,7 @@ function MessageBars({ a, remote, can }: { a: AgentRow; remote: string | null; c
 
 const arriving = new WeakSet<Sent>();
 
-export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, pending, waits, activeActions, withdraw }: GroupProps) {
+export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, before, pending, waits, activeActions, withdraw }: GroupProps) {
   const a = g.author;
   const size = useChatFace();
   // Its own row of the list alone: not drawn again as any other session changes. An agent of
@@ -1116,7 +1119,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
           // Another Iridium's agent: its record read there ("<node>/<session>"), its line opened
           // as this one's; nothing else of it here, its turn not stopped (can, CAN_NODE).
           const session = far ? recordID(m.src?.session ?? a.session, a.node) : (m.src?.session ?? a.session);
-          const line = (props: { work?: Work; did?: Did; span?: { from: number; to: number } }) => <WorkLine channel={channel} n={m.n} session={session} may={may} esc={agents.length === 1} can={can} writing={!!m.writing} {...props} />;
+          const line = (props: { work?: Work; did?: Did; span?: { from: number; to: number; after?: number }; part?: string }) => <WorkLine channel={channel} n={m.n} session={session} may={may} esc={agents.length === 1} can={can} writing={!!m.writing} {...props} />;
           return (
             <RunLine
               key={m.n}
@@ -1135,6 +1138,8 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               {/* What an older message says was done before it, where the one before has no line of its own for it. */}
               {/* No work of its own (said before messages carried it, or a twin where it was called): its steps from its record, by the span it says, as before. */}
               {!m.work && !hidden?.has(m.n) && (m.did || (m.src?.from !== undefined && !!m.src.to)) && line({ ...(m.did ? { did: m.did } : {}), ...(m.src?.from !== undefined && m.src.to ? { span: { from: m.src.from, to: m.src.to } } : {}) })}
+              {/* Work of its own: what it did before its words (its first thought), on a line over them (rows.ts wordsBefore). */}
+              {m.work && before?.has(m.n) && line({ span: before.get(m.n)!, part: "before" })}
               {/* Its process ended badly: the channel's message of it, said as such (the line under
                   the conversation it was is gone: kumo, 2026-11-25). */}
               {said && m.kind === "error" && <Crash error={w.words} at="said" />}

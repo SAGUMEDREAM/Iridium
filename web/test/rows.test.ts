@@ -6,7 +6,7 @@ import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import type { Sent } from "../src/chats";
 import { msgOf } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
-import { doneBefore, grouped, ordered, workRuns } from "../src/chat/channel/rows";
+import { doneBefore, grouped, ordered, wordsBefore, workRuns } from "../src/chat/channel/rows";
 
 // This Iridium's node (Me.node): its agents "home/agent:<session>".
 
@@ -218,6 +218,20 @@ describe("work", () => {
     const did = '<iridium:activity bash="2"></iridium:activity>';
     const ms = [agent(1, "a", 'look<iridium:work steps="2" from="1" to="5"/>'), agent(2, "b", `x${did}`), agent(3, "a", `done${did}`), agent(4, "a", `again${did}`)].map((m) => msgOf(m)!);
     expect([...doneBefore(ms)]).toEqual([3]);
+  });
+  test("what an agent did before its words, over them: its stretch to its work, past the line under its message before", () => {
+    const w = (from: number, to?: number) => `<iridium:work steps="1" from="${from}"${to ? ` to="${to}"` : ""}/>`;
+    const ms = [
+      agent(1, "a", `first${w(30, 50)}`, { from: 10, to: 40 }),
+      agent(2, "a", `again${w(70, 90)}`, { from: 40, to: 75 }),
+      agent(3, "a", `more${w(95, 99)}`, { from: 90, to: 96 }),
+      agent(4, "a", `at once${w(99)}`, { from: 99 }),
+      agent(5, "a", `after an open one${w(120)}`, { from: 100 }),
+      agent(6, "b", `b${w(20, 40)}`, { from: 0, to: 25 }),
+      agent(7, "b", `covered${w(35, 45)}`, { from: 30, to: 36 }),
+      agent(8, "b", "no work", { from: 45, to: 60 }),
+    ].map((m) => msgOf(m)!);
+    expect(Object.fromEntries(wordsBefore(ms))).toEqual({ 1: { from: 10, to: 30 }, 2: { from: 40, to: 70, after: 50 }, 3: { from: 90, to: 95 }, 6: { from: 0, to: 20 } });
   });
 });
 

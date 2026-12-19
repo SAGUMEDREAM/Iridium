@@ -88,9 +88,10 @@ const openList = () => {
   }
   return opens;
 };
-/** Whether the line of message n of channel is open. */
-export const isOpen = (channel: string, n: number) => openList().includes(`${channel} ${n}`);
-function setOpen(channel: string, n: number, open: boolean) {
+/** Whether the line of message n of channel is open (n with its part, WorkLine part: another
+ *  line of the same message). */
+export const isOpen = (channel: string, n: number | string) => openList().includes(`${channel} ${n}`);
+function setOpen(channel: string, n: number | string, open: boolean) {
   const k = `${channel} ${n}`;
   const rest = openList().filter((x) => x !== k);
   opens = open ? [...rest, k].slice(-OPEN_KEEP) : rest;
@@ -98,7 +99,7 @@ function setOpen(channel: string, n: number, open: boolean) {
   for (const f of openSubs) f();
 }
 const openSub = (f: () => void) => (openSubs.add(f), () => void openSubs.delete(f));
-const useOpen = (channel: string, n: number) => useSyncExternalStore(openSub, () => isOpen(channel, n));
+const useOpen = (channel: string, n: number | string) => useSyncExternalStore(openSub, () => isOpen(channel, n));
 
 // --- the line ---
 
@@ -172,8 +173,10 @@ type Card = { step: Step; el: HTMLElement; open: boolean; over?: Over };
  *  through the node, its turn not stopped (CAN_NODE). One whose record is not to be read (can.open
  *  off: an agent's words carried as a login's before 0.2.108, lib.ts far): its line what its
  *  message says alone (writing: its words still being written), nothing opened, nothing asked here
- *  by its session, its turn stopped by stop where can says (session: what tells its keys apart). */
-export function WorkLine({ channel, n, session, work, did, span, may, esc, writing, can = CAN_ALL, stop, away: givenAway }: { channel: string; n: number; session: string; work?: Work; did?: Did; span?: { from: number; to: number }; may: boolean; esc?: boolean; writing?: boolean; can?: Can; stop?: () => Promise<unknown>; away?: AwayPlace }) {
+ *  by its session, its turn stopped by stop where can says (session: what tells its keys apart).
+ *  span.after: its steps from there on alone (those before it are another line's). part: a line
+ *  of the message other than its own (rows.ts wordsBefore: "before"), opened and kept apart. */
+export function WorkLine({ channel, n, part, session, work, did, span, may, esc, writing, can = CAN_ALL, stop, away: givenAway }: { channel: string; n: number; part?: string; session: string; work?: Work; did?: Did; span?: { from: number; to: number; after?: number }; may: boolean; esc?: boolean; writing?: boolean; can?: Can; stop?: () => Promise<unknown>; away?: AwayPlace }) {
   useLang();
   // Its session where its record is here; none else (nothing read or kept by it).
   const full = useHostAccess();
@@ -192,7 +195,8 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   // Reading a record requires host access. Channel members can still stop a turn.
   // Nothing to open till it has done a step: before that it only says it is being reached (kumo, 2026-11-24).
   const opens = !!rec && from !== undefined && (steps > 0 || !!span);
-  const open = useOpen(channel, n) && opens;
+  const key = part ? `${n}:${part}` : n;
+  const open = useOpen(channel, key) && opens;
   // Once the record's end is known, use it instead of the live tool count, which can differ
   // from what was recorded. This also bounds steps already cached while the work was live.
   const end = !running && to !== undefined && from !== undefined && to > from ? to : undefined;
@@ -229,12 +233,13 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
       });
     return () => { active = false; };
   }, [opens, open, session, from, steps, running, end, thinking, whole, attempt]);
-  const recorded = useMemo(() => (end === undefined ? blocks : blocks?.filter((b) => parseInt(b.at) < end)), [blocks, end]);
+  const after = span?.after;
+  const recorded = useMemo(() => (end === undefined && after === undefined ? blocks : blocks?.filter((b) => (end === undefined || parseInt(b.at) < end) && (after === undefined || parseInt(b.at) >= after))), [blocks, end, after]);
   const all = useMemo(() => (recorded ? allStepsOf(recorded, running, limit) : undefined), [recorded, running, limit]);
   useEffect(() => {
-    if (!running && all && (whole || all.length > 0)) rememberWorkRows(channel, n, all.length);
-  }, [channel, n, running, whole, all?.length]);
-  const rememberedRows = !whole && !unread ? rememberedWorkRows(channel, n) : undefined;
+    if (!running && all && (whole || all.length > 0)) rememberWorkRows(channel, key, all.length);
+  }, [channel, key, running, whole, all?.length]);
+  const rememberedRows = !whole && !unread ? rememberedWorkRows(channel, key) : undefined;
   const runs = useMemo(() => (all ? foldLine(all) : []), [all]);
   // Its thinking after its first step, held till the record has it (otae-c, 2026-12-07: the key
   // went as a stretch ended and came back a moment later, read from the record, a jerk): each
@@ -304,7 +309,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     };
   }, [card?.open, card?.step.at, card?.el]);
   const intent = useRef(0);
-  useEffect(() => () => { intent.current++; }, [channel, n, session, from, opens]);
+  useEffect(() => () => { intent.current++; }, [channel, key, session, from, opens]);
   const isBrief = () => from !== undefined && spanBrief(session, from);
   const load = (step: Step) => readStep(session, step, isBrief());
   useAhead(opens && one ? () => void load(one).catch(() => {}) : undefined, [opens, session, from, one?.at, one?.result?.at]);
@@ -388,7 +393,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     }
     // Keep the same rows until the fold has closed.
     if (!open || stays) setOnly(to);
-    if (!stays) setOpen(channel, n, !open);
+    if (!stays) setOpen(channel, key, !open);
   };
   // A single match opens its card at the summary key without changing the fold.
   const groupKey = (o: Only, count: number) => {

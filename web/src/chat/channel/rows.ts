@@ -161,6 +161,31 @@ export function doneBefore(msgs: readonly Msg[]): Set<number> {
   return out;
 }
 
+/** Where in its record an agent's message that carries work went before its words: from where
+ *  its stretch begins (src.from) to where its work begins, past what the line under the same
+ *  agent's message before it shows (after). Its thinking before it first spoke was on no line:
+ *  its work begins at its words (kumo, 2026-12-19: Gemini's first thought, gone once it spoke).
+ *  None where the line before is still open (to unknown: what came after is its) or nothing is left. */
+export type Before = { from: number; to: number; after?: number };
+export function wordsBefore(msgs: readonly Msg[]): Map<number, Before> {
+  const out = new Map<number, Before>();
+  const last = new Map<string, Msg>();
+  for (const m of msgs) {
+    if (m.author.kind !== "agent") continue;
+    const k = agentID(m.author);
+    const prev = last.get(k)?.work;
+    last.set(k, m);
+    const from = m.src?.from;
+    const to = m.work?.from;
+    if (from === undefined || to === undefined || to <= from) continue;
+    if (prev && !prev.to) continue;
+    const after = prev?.to !== undefined && prev.to > from ? prev.to : undefined;
+    if (after !== undefined && after >= to) continue;
+    out.set(m.n, { from, to, ...(after !== undefined ? { after } : {}) });
+  }
+  return out;
+}
+
 /** Where each reader's mark goes (docs/channels.md "已读"): under the group that holds the last
  *  message it has read, by the group's key; one that has read nothing shown, or all of what is
  *  before the first group, has none. skip: the member that is looking. */

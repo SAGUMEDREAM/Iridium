@@ -148,13 +148,13 @@ function flushWork() {
 }
 
 /** Returns the remembered rendered step-row count (tools + thinking) for a WorkLine, if known. */
-export function rememberedWorkRows(channel: string, n: number): number | undefined {
+export function rememberedWorkRows(channel: string, n: number | string): number | undefined {
   const hit = loadWork()[`${channel} ${n}`];
   return hit ? hit[0] : undefined;
 }
 
 /** Records the exact rendered step-row count (tools + thinking) for a WorkLine. */
-export function rememberWorkRows(channel: string, n: number, count: number): void {
+export function rememberWorkRows(channel: string, n: number | string, count: number): void {
   if (!channel || !Number.isInteger(count) || count < 0) return;
   const k = `${channel} ${n}`;
   const all = loadWork();
