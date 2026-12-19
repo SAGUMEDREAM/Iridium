@@ -11,6 +11,7 @@ export const en: Dict = {
   "pkg.standalone": "Standalone CLI",
   "pkg.available": "Update available",
   "cu.screen": "Live screen",
+  "cu.host": "Host",
   "cu.live": "Live",
   "cu.paused": "Paused",
   "cu.idle": "Idle",

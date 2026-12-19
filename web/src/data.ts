@@ -51,6 +51,8 @@ export const agentsAt = (id: string) => (isFar(id) ? { queryKey: ["agents", cata
  *  (docs/api.md "身份"). The settings' 凭据 (credentials.tsx), its count and the composer's 存为凭据
  *  (chat/savesecret.tsx) read it; asked ahead with the settings (app.tsx loadPanels). */
 export const secretsQ = { queryKey: ["secrets"], queryFn: api.secrets, staleTime: 30_000 };
+/** Hosts reachable for live ICU screen preview (probed by the server; empty when unsupported). */
+export const cuHostsQ = { queryKey: ["cuHosts"] as const, queryFn: async () => (await orNone(api.cuHosts)()) ?? [], staleTime: 15_000 };
 /** One folder's listing (machine: "" this one); prefetched before it is shown (the popover
  *  opening, a row hovered), so the picker opens and steps at its full height instead of a spinner
  *  springing open into the list. "~": the home folder (useHome). */

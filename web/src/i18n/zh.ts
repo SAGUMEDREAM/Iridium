@@ -11,6 +11,7 @@ export const zh = {
   "pkg.standalone": "独立 CLI",
   "pkg.available": "可升级",
   "cu.screen": "实时画面",
+  "cu.host": "机器",
   "cu.live": "实时",
   "cu.paused": "已暂停",
   "cu.idle": "静止",

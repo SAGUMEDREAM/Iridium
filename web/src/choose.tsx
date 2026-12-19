@@ -10,6 +10,7 @@ const SelectPortal = popupPortal(Select.Portal);
 /** A choice's key: the one picked and a chevron, lifted under the pointer and while open (the
  *  roster's tier key is drawn the same). */
 export const CHOOSE_KEY = "g-press flex h-7 max-w-48 min-w-0 cursor-default items-center gap-1 rounded-md pr-1.5 pl-2.5 text-sm outline-none hover:g-picked disabled:opacity-40 data-popup-open:g-picked";
+const CHOOSE_COMPACT_KEY = "g-press flex h-6 min-w-0 cursor-default items-center gap-1 rounded-md pr-1 pl-1 text-xs outline-none hover:g-picked disabled:opacity-40 data-popup-open:g-picked";
 
 export type ChooseOption = { value: string; label: ReactNode; hint?: ReactNode; group?: string; disabled?: boolean };
 
@@ -26,6 +27,7 @@ export function Choose({
   popupClassName,
   align = "end",
   prefix,
+  compact,
 }: {
   value: string;
   options: ChooseOption[];
@@ -36,11 +38,12 @@ export function Choose({
   popupClassName?: string;
   align?: "start" | "end";
   prefix?: ReactNode;
+  compact?: boolean;
 }) {
   let lastGroup: string | undefined;
   return (
     <Select.Root value={value} onValueChange={(v) => v !== null && onChange(v as string)} items={options.map((o) => ({ value: o.value, label: o.label }))} disabled={disabled}>
-      <Select.Trigger aria-label={label} className={cn(CHOOSE_KEY, className)}>
+      <Select.Trigger aria-label={label} className={cn(compact ? CHOOSE_COMPACT_KEY : CHOOSE_KEY, className)}>
         {prefix}
         <Select.Value className="min-w-0 truncate" />
         <Select.Icon className="shrink-0 text-ink-3">

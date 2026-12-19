@@ -1,12 +1,15 @@
 // Top-of-pane live ICU preview and low-bandwidth interactive remote control (desktop + mobile RDP-style).
 // Renders binary dirty-tile JPEG frames onto one persistent <canvas> inside ChannelPage (never portaled
 // into the phone bottom dock and never covering the desktop left sidebar).
+import { Popover } from "@base-ui/react/popover";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
   Clipboard,
   Gauge,
   Keyboard,
+  Laptop,
   Maximize2,
   Minimize2,
   Monitor,
@@ -14,23 +17,27 @@ import {
   MousePointerClick,
   Pause,
   Play,
-  X,
   ZoomIn,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
-import type { CUAction, CUHostInfo, CUInput, CULiveState } from "../../api/types.gen";
-import { useHostAccess } from "../../data";
+import { useQuery } from "../../api/query";
+import type { App, CUAction, CUHostInfo, CUInput, CULiveState } from "../../api/types.gen";
+import { Choose, type ChooseOption } from "../../choose";
+import { cuHostsQ, useApps, useHostAccess, useMachines } from "../../data";
 import { t, useLang } from "../../i18n";
-import { isFar } from "../../node";
+import { MachineFace, type Machine } from "../../machines";
+import { farNode, NODE_TYPE } from "../../node";
+import { useAhead } from "../../prefetch";
 import { useCarried } from "../../store";
-import { cn, PHONE, Tip, useMedia } from "../../ui";
+import { cn, PeerFace, PHONE, PopSurface, ServerFace, Tip, useMedia } from "../../ui";
 import {
   clientToCanvasNorm,
   CUFrameDecoder,
   formatBytesCompact,
   isCUScreenShown,
   mapKeyboardEventToCU,
+  objectContainRect,
   paintCUPacket,
   setCUScreenMode,
   useCUScreenAuto,
@@ -82,13 +89,36 @@ function useCUStream(
   opts: { enabled: boolean; computer?: string; channel?: string; windowId?: number; tier: StreamTier },
 ): StreamStats {
   const visible = useDocVisible();
-  const active = opts.enabled && visible;
+  const hasTarget = !!(opts.computer || opts.channel);
+  const active = opts.enabled && visible && hasTarget;
+  const targetKey = `${opts.channel ?? ""}\0${opts.computer ?? ""}\0${opts.windowId ?? 0}`;
+  const prevTargetRef = useRef(targetKey);
   const [stats, setStats] = useState<StreamStats>(() => ({
     ...EMPTY_STATS,
-    status: opts.enabled ? "connecting" : "paused",
+    status: !hasTarget ? "error" : opts.enabled ? "connecting" : "paused",
   }));
 
   useEffect(() => {
+    if (prevTargetRef.current !== targetKey) {
+      prevTargetRef.current = targetKey;
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext("2d");
+        ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      setStats({
+        ...EMPTY_STATS,
+        host: opts.computer ?? "",
+        status: !hasTarget ? "error" : active ? "connecting" : "paused",
+      });
+    }
+  }, [targetKey, hasTarget, active, opts.computer, canvasRef]);
+
+  useEffect(() => {
+    if (!hasTarget) {
+      setStats((prev) => ({ ...prev, status: "error", error: "", fps: 0 }));
+      return;
+    }
     if (!active) {
       setStats((prev) => ({ ...prev, status: opts.enabled ? "idle" : "paused", fps: 0 }));
       return;
@@ -188,7 +218,7 @@ function useCUStream(
       clearTimeout(idleTimer);
       ac.abort();
     };
-  }, [active, opts.enabled, opts.computer, opts.channel, opts.windowId, opts.tier, canvasRef]);
+  }, [active, hasTarget, opts.enabled, opts.computer, opts.channel, opts.windowId, opts.tier, canvasRef]);
 
   return stats;
 }
@@ -199,22 +229,24 @@ function hostShort(host?: string): string {
   return at >= 0 ? host.slice(at + 1) : host;
 }
 
-function statusDotClass(status: StreamStatus): string {
+function statusDotClass(status: StreamStatus, hasTarget: boolean): string {
+  if (!hasTarget) return "bg-ink-4";
   switch (status) {
     case "live":
-      return "bg-emerald-500";
+      return "bg-run";
     case "idle":
-      return "bg-emerald-500/55";
+      return "bg-run/55";
     case "connecting":
-      return "bg-amber-400";
+      return "bg-need";
     case "error":
-      return "bg-rose-500";
+      return "bg-err";
     default:
       return "bg-ink-4";
   }
 }
 
-function statusLabel(status: StreamStatus): string {
+function statusLabel(status: StreamStatus, hasTarget: boolean): string {
+  if (!hasTarget) return t("cu.offline");
   switch (status) {
     case "live":
       return t("cu.live");
@@ -244,14 +276,72 @@ function modsFromEvent(e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean
   return out;
 }
 
+function safeCapture(el: Element, pointerId: number) {
+  try {
+    el.setPointerCapture?.(pointerId);
+  } catch {
+    // Synthetic events or canceled pointers may not support capture.
+  }
+}
+
+function WindowsMark({ size }: { size: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden>
+      <path fill="currentColor" d="M1 2.6 6.7 1.8v5.6H1zm6.6-.9L15 .7v6.7H7.6zM1 8.3h5.7v5.6L1 13.1zm6.6 0H15V15l-7.4-1z" />
+    </svg>
+  );
+}
+
+/** Machine avatar matching the rest of the app: ServerFace (local), PeerFace (Link node), MachineFace (Computer Use). */
+function HostFace({
+  host,
+  size,
+  apps,
+  machines,
+}: {
+  host: CUHostInfo;
+  size: number;
+  apps?: readonly App[];
+  machines: readonly Machine[];
+}) {
+  if (host.local) return <ServerFace size={size} badge={false} />;
+  if (host.host.startsWith("host@")) {
+    const nodeApp = apps?.find((a) => a.type === NODE_TYPE && a.name === host.name);
+    if (nodeApp) {
+      return (
+        <span className={cn("inline-flex shrink-0 rounded-full", !nodeApp.online && "opacity-50 grayscale")}>
+          <PeerFace src={nodeApp.avatar} size={size} id={nodeApp.id} name={nodeApp.name} />
+        </span>
+      );
+    }
+    return <PeerFace size={size} id={host.host} name={host.name} />;
+  }
+  const machine =
+    machines.find((m) => m.name === host.name) ??
+    machines.find((m) => m.name.toLowerCase() === host.name.toLowerCase());
+  if (machine) {
+    return <MachineFace m={machine} size={size} className={!machine.online ? "opacity-50 grayscale" : undefined} />;
+  }
+  const inner = Math.round(size * 0.66);
+  return (
+    <span className="g-disc grid shrink-0 place-items-center rounded-full text-ink-2" style={{ width: size, height: size }}>
+      {host.os === "windows" ? <WindowsMark size={inner} /> : host.os === "darwin" ? <Laptop size={inner} strokeWidth={2.5} /> : <Monitor size={inner} strokeWidth={2.5} />}
+    </span>
+  );
+}
+
 /** Compact monitor toggle key in the channel top bar (TopRight). */
 export function CUScreenKey({ id }: { id: string }) {
   useLang();
+  const qc = useQueryClient();
   const full = useHostAccess();
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
   const autoOn = useCUScreenAuto();
-  if (!full || isFar(id)) return null;
+  const ahead = useAhead(() => {
+    if (full) void qc.prefetchQuery(cuHostsQ);
+  }, [qc, full]);
+  if (!full) return null;
 
   const shown = isCUScreenShown(mode, autoOn, !!live?.active);
   const active = !!live?.active;
@@ -262,6 +352,7 @@ export function CUScreenKey({ id }: { id: string }) {
         type="button"
         aria-label={t("cu.screen")}
         aria-pressed={shown}
+        {...ahead}
         onClick={() => setCUScreenMode(id, shown ? "hidden" : "open")}
         className={cn(
           "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10",
@@ -272,7 +363,7 @@ export function CUScreenKey({ id }: { id: string }) {
         {active && (
           <span
             aria-hidden
-            className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-emerald-500"
+            className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-run"
             style={{ boxShadow: "0 0 0 1.5px var(--paper)" }}
           />
         )}
@@ -281,15 +372,25 @@ export function CUScreenKey({ id }: { id: string }) {
   );
 }
 
+const KEY_MINI = "g-press grid size-6 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink disabled:opacity-40 pointer-coarse:size-7";
+const KEY_BAR = "g-press grid size-6 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink disabled:opacity-40 pointer-coarse:size-7";
+const KEY_TOUCH_BASE = "g-press flex h-7 shrink-0 items-center justify-center gap-1 rounded-md hover:g-picked hover:text-ink";
+const KEY_TOUCH = `${KEY_TOUCH_BASE} px-2 text-xs text-ink-2`;
+const KEY_TOUCH_ICON = `${KEY_TOUCH_BASE} w-7 text-ink-2`;
+const KEY_TOUCH_KEY = `${KEY_TOUCH_BASE} px-1.5 text-[11px] text-ink-2 uppercase`;
+
 /** Top-of-pane mini-screen, top-anchored expanded preview, and interactive remote control inside ChannelPage. */
 export function CUScreenOverlay({ id }: { id: string }) {
   useLang();
   const full = useHostAccess();
   const phone = useMedia(PHONE);
+  const apps = useApps().data?.apps;
+  const machines = useMachines();
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
   const autoOn = useCUScreenAuto();
 
+  const [forId, setForId] = useState(id);
   const [expanded, setExpanded] = useState(false);
   const [paused, setPaused] = useState(false);
   const [highFps, setHighFps] = useState(false);
@@ -301,14 +402,38 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const [clipText, setClipText] = useState("");
   const [notice, setNotice] = useState("");
   const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
-
   const [pickedHost, setPickedHost] = useState<string>("");
-  const [hosts, setHosts] = useState<CUHostInfo[]>([]);
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  // Reset transient per-channel UI state synchronously when switching channels.
+  if (forId !== id) {
+    setForId(id);
+    if (expanded) setExpanded(false);
+    if (paused) setPaused(false);
+    if (highFps) setHighFps(false);
+    if (controlling) setControlling(false);
+    if (zoom2x) setZoom2x(false);
+    if (rightArmed) setRightArmed(false);
+    if (clipOpen) setClipOpen(false);
+    if (pickedHost) setPickedHost("");
+    if (notice) setNotice("");
+  }
+
+  const hostsQuery = useQuery({ ...cuHostsQ, enabled: full });
+  const hosts = hostsQuery.data ?? [];
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cursorRef = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
+  const composingRef = useRef(false);
+
+  const updateCursor = useCallback((next: { x: number; y: number } | ((prev: { x: number; y: number }) => { x: number; y: number })) => {
+    const val = typeof next === "function" ? next(cursorRef.current) : next;
+    cursorRef.current = val;
+    setCursor(val);
+  }, []);
 
   // Gesture state refs so pointer handlers stay synchronous and allocation-light.
   const lastPreviewTapRef = useRef<{ at: number; x: number; y: number }>({ at: 0, x: 0, y: 0 });
@@ -330,13 +455,13 @@ export function CUScreenOverlay({ id }: { id: string }) {
     startY: number;
     lastX: number;
     lastY: number;
-    startAt: number;
     moved: boolean;
     twoFinger: boolean;
     longFired: boolean;
     longTimer?: ReturnType<typeof setTimeout>;
     directDragging: boolean;
     lastSendAt: number;
+    scrollLast: { x: number; y: number } | null;
     scrollAccX: number;
     scrollAccY: number;
   } | null>(null);
@@ -347,7 +472,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
     y: 0.5,
   });
 
-  const visible = full && !isFar(id) && isCUScreenShown(mode, autoOn, !!live?.active);
+  const visible = full && isCUScreenShown(mode, autoOn, !!live?.active);
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -359,44 +484,61 @@ export function CUScreenOverlay({ id }: { id: string }) {
 
   useEffect(() => () => clearTimeout(noticeTimerRef.current), []);
 
-  // Fetch available hosts when the screen is visible so the expanded header can switch targets.
-  useEffect(() => {
-    if (!visible) return;
-    let alive = true;
-    void api.cuHosts().then(
-      (list) => {
-        if (alive) setHosts(list ?? []);
+  // Build host list options for Choose (including live?.host when not yet probed or temporarily missing).
+  const allHosts = useMemo<CUHostInfo[]>(() => {
+    if (!live?.host || hosts.some((h) => h.host === live.host)) return hosts;
+    return [
+      {
+        host: live.host,
+        name: hostShort(live.host),
+        os: live.os,
+        supported: !hostsQuery.isFetched,
       },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [visible]);
+      ...hosts,
+    ];
+  }, [hosts, live?.host, live?.os, hostsQuery.isFetched]);
 
-  // Reset per-channel transient UI state when switching channels.
-  useEffect(() => {
-    setExpanded(false);
-    setControlling(false);
-    setHighFps(false);
-    setZoom2x(false);
-    setRightArmed(false);
-    setClipOpen(false);
-    setPickedHost("");
-    setNotice("");
-  }, [id]);
+  // Default host resolution: user pick -> channel's live host -> far channel's node host -> first supported host.
+  const farNodeId = farNode(id);
+  const farNodeName = useMemo(() => {
+    if (!farNodeId) return "";
+    return apps?.find((a) => a.type === NODE_TYPE && a.id === farNodeId)?.name ?? "";
+  }, [apps, farNodeId]);
 
-  const effectiveHost = pickedHost || live?.host || hosts.find((h) => h.supported)?.host || "";
-  const effectiveWindow = pickedHost && pickedHost !== live?.host ? 0 : (live?.windowId ?? 0);
+  const effectivePicked = pickedHost && allHosts.some((h) => h.host === pickedHost) ? pickedHost : "";
+  const defaultHost =
+    live?.host ||
+    (farNodeName ? hosts.find((h) => h.supported && h.host === `host@${farNodeName}`)?.host : "") ||
+    hosts.find((h) => h.supported)?.host ||
+    "";
+  const effectiveHost = effectivePicked || defaultHost;
+  const effectiveWindow = !effectivePicked && (!live?.host || effectiveHost === live.host) ? (live?.windowId ?? 0) : 0;
+  const streamChannel = !effectivePicked && !!live?.host ? id : undefined;
+  const hasTarget = !!(effectiveHost || streamChannel);
 
   const tier: StreamTier = !expanded ? "mini" : controlling || highFps ? "high" : "large";
   const stats = useCUStream(canvasRef, {
     enabled: visible && !paused,
-    computer: effectiveHost,
-    channel: pickedHost ? undefined : id,
+    computer: effectiveHost || undefined,
+    channel: streamChannel,
     windowId: effectiveWindow,
     tier,
   });
+
+  // Measure the outer stage box so the inner image frame matches exact rendered pixels (zero cursor drift).
+  useEffect(() => {
+    if (!visible) return;
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setStageSize((prev) => (Math.abs(prev.w - r.width) < 0.5 && Math.abs(prev.h - r.height) < 0.5 ? prev : { w: r.width, h: r.height }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [visible, expanded, controlling]);
 
   const sendInput = useCallback(
     async (payload: Omit<CUInput, "computer" | "windowId">) => {
@@ -429,7 +571,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
       if (on) {
         setExpanded(true);
         setPaused(false);
-        requestAnimationFrame(() => stageRef.current?.focus());
+        requestAnimationFrame(() => stageRef.current?.focus({ preventScroll: true }));
       } else {
         setZoom2x(false);
         setRightArmed(false);
@@ -441,12 +583,60 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const normFromClient = useCallback(
     (clientX: number, clientY: number): { x: number; y: number } => {
       const canvas = canvasRef.current;
-      if (!canvas) return cursor;
+      if (!canvas) return cursorRef.current;
       const rect = canvas.getBoundingClientRect();
       return clientToCanvasNorm(rect, canvas.width || stats.frameW || 16, canvas.height || stats.frameH || 10, clientX, clientY);
     },
-    [cursor, stats.frameW, stats.frameH],
+    [stats.frameW, stats.frameH],
   );
+
+  // Non-passive wheel listener so scrolling over the remote stage never scrolls the chat behind it.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!visible || !controlling || !el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const norm = normFromClient(e.clientX, e.clientY);
+      const acc = wheelAccRef.current;
+      acc.x = norm.x;
+      acc.y = norm.y;
+      acc.dy += -e.deltaY;
+      acc.dx += -e.deltaX;
+      if (!acc.timer) {
+        acc.timer = setTimeout(() => {
+          const step = 40;
+          let dy = Math.round(acc.dy / step);
+          let dx = Math.round(acc.dx / step);
+          if (dy === 0 && Math.abs(acc.dy) >= 4) dy = acc.dy > 0 ? 1 : -1;
+          if (dx === 0 && Math.abs(acc.dx) >= 4) dx = acc.dx > 0 ? 1 : -1;
+          acc.dx = 0;
+          acc.dy = 0;
+          acc.timer = undefined;
+          if (dx !== 0 || dy !== 0) {
+            void sendInput({ kind: "scroll", x: acc.x, y: acc.y, dx, dy });
+          }
+        }, 50);
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [visible, controlling, normFromClient, sendInput]);
+
+  // Clear pending wheel timer on unmount.
+  useEffect(() => () => clearTimeout(wheelAccRef.current.timer), []);
+
+  const midpoint = () => {
+    const pts = [...touchPointersRef.current.values()];
+    if (pts.length === 0) return null;
+    let sx = 0;
+    let sy = 0;
+    for (const p of pts) {
+      sx += p.x;
+      sy += p.y;
+    }
+    return { x: sx / pts.length, y: sy / pts.length };
+  };
 
   // Preview mode double-tap support for touch browsers where native dblclick can be suppressed.
   const handlePreviewPointerUp = (e: React.PointerEvent) => {
@@ -461,20 +651,21 @@ export function CUScreenOverlay({ id }: { id: string }) {
     }
   };
 
-  // --- Desktop mouse / pointer handlers in Control mode ---
+  // --- Desktop mouse vs touch pointer dispatch (follows pointerType, not viewport shape) ---
   const onControlPointerDown = (e: React.PointerEvent) => {
     if (!controlling) return;
-    stageRef.current?.focus();
+    e.stopPropagation();
 
-    if (phone || e.pointerType === "touch") {
+    if (e.pointerType === "touch") {
       onTouchControlDown(e);
       return;
     }
 
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    stageRef.current?.focus({ preventScroll: true });
+    safeCapture(e.currentTarget, e.pointerId);
     const norm = normFromClient(e.clientX, e.clientY);
-    setCursor(norm);
+    updateCursor(norm);
     mouseDragRef.current = {
       id: e.pointerId,
       startX: e.clientX,
@@ -489,7 +680,8 @@ export function CUScreenOverlay({ id }: { id: string }) {
 
   const onControlPointerMove = (e: React.PointerEvent) => {
     if (!controlling) return;
-    if (phone || e.pointerType === "touch") {
+    e.stopPropagation();
+    if (e.pointerType === "touch") {
       onTouchControlMove(e);
       return;
     }
@@ -497,7 +689,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
     if (!st || st.id !== e.pointerId) return;
     const dist = Math.hypot(e.clientX - st.startX, e.clientY - st.startY);
     const norm = normFromClient(e.clientX, e.clientY);
-    setCursor(norm);
+    updateCursor(norm);
     if (!st.dragging && dist >= 5) {
       st.dragging = true;
       void sendInput({
@@ -522,7 +714,8 @@ export function CUScreenOverlay({ id }: { id: string }) {
       handlePreviewPointerUp(e);
       return;
     }
-    if (phone || e.pointerType === "touch") {
+    e.stopPropagation();
+    if (e.pointerType === "touch") {
       onTouchControlUp(e);
       return;
     }
@@ -530,7 +723,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
     if (!st || st.id !== e.pointerId) return;
     mouseDragRef.current = null;
     const norm = normFromClient(e.clientX, e.clientY);
-    setCursor(norm);
+    updateCursor(norm);
 
     if (st.dragging) {
       void sendInput({ kind: "up", x: norm.x, y: norm.y, button: st.button });
@@ -552,30 +745,35 @@ export function CUScreenOverlay({ id }: { id: string }) {
     });
   };
 
-  // --- Phone RDP-style Trackpad & Direct Touch handlers ---
+  // --- Touch RDP-style Trackpad & Direct Touch handlers ---
   const onTouchControlDown = (e: React.PointerEvent) => {
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    safeCapture(e.currentTarget, e.pointerId);
     touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (touchPointersRef.current.size >= 2) {
-      if (touchGestureRef.current?.longTimer) clearTimeout(touchGestureRef.current.longTimer);
-      if (touchGestureRef.current) touchGestureRef.current.twoFinger = true;
+      const g = touchGestureRef.current;
+      if (g) {
+        if (g.longTimer) clearTimeout(g.longTimer);
+        g.twoFinger = true;
+        g.scrollLast = midpoint();
+      }
       return;
     }
 
+    stageRef.current?.focus({ preventScroll: true });
     const g = {
       id: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       lastX: e.clientX,
       lastY: e.clientY,
-      startAt: Date.now(),
       moved: false,
       twoFinger: false,
       longFired: false,
       directDragging: false,
       lastSendAt: 0,
+      scrollLast: null as { x: number; y: number } | null,
       scrollAccX: 0,
       scrollAccY: 0,
       longTimer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -585,8 +783,8 @@ export function CUScreenOverlay({ id }: { id: string }) {
     g.longTimer = setTimeout(() => {
       if (!g.moved && !g.twoFinger) {
         g.longFired = true;
-        const targetPt = touchMode === "trackpad" ? cursor : normFromClient(g.startX, g.startY);
-        if (touchMode === "direct") setCursor(targetPt);
+        const targetPt = touchMode === "trackpad" ? cursorRef.current : normFromClient(g.startX, g.startY);
+        if (touchMode === "direct") updateCursor(targetPt);
         void sendInput({ kind: "click", x: targetPt.x, y: targetPt.y, button: "right", count: 1 });
       }
     }, 420);
@@ -595,24 +793,32 @@ export function CUScreenOverlay({ id }: { id: string }) {
   };
 
   const onTouchControlMove = (e: React.PointerEvent) => {
-    const prevPt = touchPointersRef.current.get(e.pointerId);
+    if (!touchPointersRef.current.has(e.pointerId)) return;
     touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const g = touchGestureRef.current;
     if (!g) return;
 
-    // Two-finger pan scrolls the remote view at the current cursor position.
-    if (touchPointersRef.current.size >= 2 && prevPt) {
+    // Two-finger pan scrolls using the midpoint delta (avoids 2x per-finger duplication).
+    if (touchPointersRef.current.size >= 2) {
       g.twoFinger = true;
       if (g.longTimer) clearTimeout(g.longTimer);
-      g.scrollAccY += e.clientY - prevPt.y;
-      g.scrollAccX += e.clientX - prevPt.x;
-      const stepPx = 22;
+      const mid = midpoint();
+      if (!mid) return;
+      if (!g.scrollLast) {
+        g.scrollLast = mid;
+        return;
+      }
+      g.scrollAccY += mid.y - g.scrollLast.y;
+      g.scrollAccX += mid.x - g.scrollLast.x;
+      g.scrollLast = mid;
+      const stepPx = 20;
       const ticksY = Math.trunc(g.scrollAccY / stepPx);
       const ticksX = Math.trunc(g.scrollAccX / stepPx);
       if (ticksY !== 0 || ticksX !== 0) {
         g.scrollAccY -= ticksY * stepPx;
         g.scrollAccX -= ticksX * stepPx;
-        void sendInput({ kind: "scroll", x: cursor.x, y: cursor.y, dx: ticksX, dy: ticksY });
+        const pt = cursorRef.current;
+        void sendInput({ kind: "scroll", x: pt.x, y: pt.y, dx: ticksX, dy: ticksY });
       }
       return;
     }
@@ -634,13 +840,13 @@ export function CUScreenOverlay({ id }: { id: string }) {
       const dy = ((e.clientY - g.lastY) / h) * gain;
       g.lastX = e.clientX;
       g.lastY = e.clientY;
-      setCursor((prev) => ({
+      updateCursor((prev) => ({
         x: Math.max(0, Math.min(0.9995, prev.x + dx)),
         y: Math.max(0, Math.min(0.9995, prev.y + dy)),
       }));
     } else {
       const norm = normFromClient(e.clientX, e.clientY);
-      setCursor(norm);
+      updateCursor(norm);
       if (!g.directDragging) {
         g.directDragging = true;
         const startNorm = normFromClient(g.startX, g.startY);
@@ -655,7 +861,9 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const onTouchControlUp = (e: React.PointerEvent) => {
     touchPointersRef.current.delete(e.pointerId);
     const g = touchGestureRef.current;
-    if (!g || g.id !== e.pointerId) return;
+    if (!g) return;
+    if (touchPointersRef.current.size < 2) g.scrollLast = null;
+    if (g.id !== e.pointerId) return;
     if (g.longTimer) clearTimeout(g.longTimer);
     touchGestureRef.current = null;
 
@@ -663,14 +871,14 @@ export function CUScreenOverlay({ id }: { id: string }) {
 
     if (g.directDragging) {
       const norm = normFromClient(e.clientX, e.clientY);
-      setCursor(norm);
+      updateCursor(norm);
       void sendInput({ kind: "up", x: norm.x, y: norm.y, button: "left" });
       return;
     }
 
     if (!g.moved) {
-      const targetPt = touchMode === "trackpad" ? cursor : normFromClient(e.clientX, e.clientY);
-      if (touchMode === "direct") setCursor(targetPt);
+      const targetPt = touchMode === "trackpad" ? cursorRef.current : normFromClient(e.clientX, e.clientY);
+      if (touchMode === "direct") updateCursor(targetPt);
       const btn: "left" | "right" = rightArmed ? "right" : "left";
       if (rightArmed) setRightArmed(false);
 
@@ -685,45 +893,21 @@ export function CUScreenOverlay({ id }: { id: string }) {
 
   const onControlPointerCancel = (e: React.PointerEvent) => {
     touchPointersRef.current.delete(e.pointerId);
-    if (touchGestureRef.current?.id === e.pointerId) {
-      if (touchGestureRef.current.longTimer) clearTimeout(touchGestureRef.current.longTimer);
-      if (touchGestureRef.current.directDragging) {
-        void sendInput({ kind: "up", x: cursor.x, y: cursor.y, button: "left" });
+    const g = touchGestureRef.current;
+    if (g?.id === e.pointerId) {
+      if (g.longTimer) clearTimeout(g.longTimer);
+      if (g.directDragging) {
+        const pt = cursorRef.current;
+        void sendInput({ kind: "up", x: pt.x, y: pt.y, button: "left" });
       }
       touchGestureRef.current = null;
     }
     if (mouseDragRef.current?.id === e.pointerId) {
       if (mouseDragRef.current.dragging) {
-        void sendInput({ kind: "up", x: cursor.x, y: cursor.y, button: mouseDragRef.current.button });
+        const pt = cursorRef.current;
+        void sendInput({ kind: "up", x: pt.x, y: pt.y, button: mouseDragRef.current.button });
       }
       mouseDragRef.current = null;
-    }
-  };
-
-  const onControlWheel = (e: React.WheelEvent) => {
-    if (!controlling) return;
-    e.preventDefault();
-    const norm = normFromClient(e.clientX, e.clientY);
-    const acc = wheelAccRef.current;
-    acc.x = norm.x;
-    acc.y = norm.y;
-    // Browser deltaY > 0 means scrolling down -> CU dy < 0.
-    acc.dy += -e.deltaY;
-    acc.dx += -e.deltaX;
-    if (!acc.timer) {
-      acc.timer = setTimeout(() => {
-        const step = 40;
-        let dy = Math.round(acc.dy / step);
-        let dx = Math.round(acc.dx / step);
-        if (dy === 0 && Math.abs(acc.dy) >= 4) dy = acc.dy > 0 ? 1 : -1;
-        if (dx === 0 && Math.abs(acc.dx) >= 4) dx = acc.dx > 0 ? 1 : -1;
-        acc.dx = 0;
-        acc.dy = 0;
-        acc.timer = undefined;
-        if (dx !== 0 || dy !== 0) {
-          void sendInput({ kind: "scroll", x: acc.x, y: acc.y, dx, dy });
-        }
-      }, 50);
     }
   };
 
@@ -733,10 +917,11 @@ export function CUScreenOverlay({ id }: { id: string }) {
     if (!mapped) return;
     e.preventDefault();
     e.stopPropagation();
+    const pt = cursorRef.current;
     if (mapped.kind === "type") {
-      await sendInput({ kind: "type", x: cursor.x, y: cursor.y, text: mapped.text });
+      await sendInput({ kind: "type", x: pt.x, y: pt.y, text: mapped.text });
     } else {
-      const res = await sendInput({ kind: "key", x: cursor.x, y: cursor.y, key: mapped.key });
+      const res = await sendInput({ kind: "key", x: pt.x, y: pt.y, key: mapped.key });
       if (res?.text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         void navigator.clipboard.writeText(res.text).catch(() => {});
       }
@@ -748,7 +933,8 @@ export function CUScreenOverlay({ id }: { id: string }) {
     const txt = e.clipboardData.getData("text");
     if (!txt) return;
     e.preventDefault();
-    void sendInput({ kind: "paste", x: cursor.x, y: cursor.y, text: txt }).then((res) => {
+    const pt = cursorRef.current;
+    void sendInput({ kind: "paste", x: pt.x, y: pt.y, text: txt }).then((res) => {
       if (res?.ok) flashNotice(t("cu.pasted"));
     });
   };
@@ -763,7 +949,8 @@ export function CUScreenOverlay({ id }: { id: string }) {
       }
     }
     if (!txt) return;
-    const res = await sendInput({ kind: "paste", x: cursor.x, y: cursor.y, text: txt });
+    const pt = cursorRef.current;
+    const res = await sendInput({ kind: "paste", x: pt.x, y: pt.y, text: txt });
     if (res?.ok) {
       setClipText("");
       flashNotice(t("cu.pasted"));
@@ -774,7 +961,6 @@ export function CUScreenOverlay({ id }: { id: string }) {
     const res = await sendInput({ kind: "copy" });
     if (res?.ok) {
       setClipText(res.text ?? "");
-      setClipOpen(true);
       if (res.text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         void navigator.clipboard.writeText(res.text).catch(() => {});
       }
@@ -789,89 +975,103 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const recentPt =
     !controlling && lastAction?.hasPt && Date.now() - lastAction.at < 8000 ? { x: lastAction.x ?? 0, y: lastAction.y ?? 0 } : null;
 
-  const hostName = hostShort(stats.host || effectiveHost);
-  const targetName = stats.target || live?.target || t("cu.desktop");
-  const titleText = hostName ? `${hostName} · ${targetName}` : targetName;
+  const avatarSize = expanded ? 15 : 14;
+  const hostOptions: ChooseOption[] = allHosts.map((h) => ({
+    value: h.host,
+    disabled: !h.supported,
+    label: (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <HostFace host={h} size={avatarSize} apps={apps} machines={machines} />
+        <span className="truncate">{h.name}</span>
+      </span>
+    ),
+  }));
 
   const rawRatio = stats.frameW > 0 && stats.frameH > 0 ? stats.frameW / stats.frameH : 16 / 10;
-  const aspectRatio = !expanded ? Math.max(1.2, Math.min(2.1, rawRatio)) : Math.max(0.55, Math.min(2.6, rawRatio));
+  const stageAspect = !expanded ? Math.max(1.25, Math.min(2.1, rawRatio)) : Math.max(0.55, Math.min(2.5, rawRatio));
+  const frameBoxStyle =
+    stageSize.w > 0 && stageSize.h > 0
+      ? (() => {
+          const fitted = objectContainRect(
+            { left: 0, top: 0, width: stageSize.w, height: stageSize.h },
+            stats.frameW > 0 ? stats.frameW : stageAspect,
+            stats.frameH > 0 ? stats.frameH : 1,
+          );
+          return { width: `${Math.max(1, fitted.width)}px`, height: `${Math.max(1, fitted.height)}px` };
+        })()
+      : { width: "100%", height: "100%" };
+
+  const statusText = notice || [
+    statusLabel(stats.status, hasTarget),
+    stats.status === "live" && stats.fps > 0 ? `${stats.fps.toFixed(1)}fps` : "",
+    stats.lastBytes > 0 ? formatBytesCompact(stats.lastBytes) : "",
+  ].filter(Boolean).join(" ");
+
+  const hostSelect =
+    hostOptions.length > 0 ? (
+      <div className={expanded ? "flex min-w-0 max-w-44 shrink sm:max-w-52" : "flex min-w-0 flex-1"}>
+        <Choose
+          compact={!expanded}
+          align="start"
+          label={t("cu.host")}
+          value={effectiveHost}
+          options={hostOptions}
+          onChange={(v) => {
+            setPickedHost(v);
+            setZoom2x(false);
+            setRightArmed(false);
+          }}
+          prefix={<span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(stats.status, hasTarget))} />}
+          className="min-w-0 flex-1"
+          popupClassName="min-w-[max(var(--anchor-width),11rem)]"
+        />
+      </div>
+    ) : (
+      <span className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-[11px] text-ink-3">
+        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(stats.status, false))} />
+        <span className="truncate">{t("cu.offline")}</span>
+      </span>
+    );
 
   return (
     <aside
       aria-label={t("cu.screen")}
       className={cn(
-        "g-fade glass absolute flex flex-col overflow-hidden rounded-xl border border-[var(--edge)] shadow-lg select-none",
+        "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-lg select-none",
         !expanded
-          ? cn("top-14 right-3 z-20", phone ? "w-44" : "w-64")
+          ? "top-13 right-2.5 z-20 w-46 sm:right-3 sm:w-56"
           : phone
-            ? "top-13 inset-x-2.5 z-25 max-h-[calc(100%-3.75rem)]"
-            : cn("top-13 inset-x-3 z-25 mx-auto max-h-[calc(100%-4rem)]", controlling || highFps ? "max-w-5xl" : "max-w-3xl"),
+            ? "inset-x-2 top-12.5 z-45 max-h-[calc(100%-3.5rem)]"
+            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-5xl" : "max-w-3xl"),
+        controlling && "overscroll-none",
       )}
     >
-      {/* Clean single-layer top toolbar (no FileWindow close-button overlap). */}
-      <div className={cn("flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--edge)] text-xs text-ink-2", expanded ? "px-2.5 py-1.5" : "h-7 px-2")}>
-        <span className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(stats.status))} />
-        <span className={cn("min-w-0 truncate font-medium text-ink", expanded ? "max-w-44 sm:max-w-64" : "flex-1")}>{titleText}</span>
+      {/* Compact single-row header: machine dropdown with avatar by default, design-system controls, no close button. */}
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-0.5 border-b border-edge text-xs text-ink-2",
+          expanded ? "h-8 px-1.5 pointer-coarse:h-9" : "h-7 px-1 pointer-coarse:h-8",
+        )}
+      >
+        {hostSelect}
 
         {expanded && (
-          <span className=" truncate text-[11px] text-ink-3 tabular-nums">
-            {notice || (
-              <>
-                {statusLabel(stats.status)}
-                {stats.status === "live" && stats.fps > 0 ? ` ${stats.fps.toFixed(1)}fps` : ""}
-                {stats.lastBytes > 0 ? ` · ${formatBytesCompact(stats.lastBytes)}` : ""}
-              </>
-            )}
+          <span className={cn("min-w-0 truncate px-1 text-[11px] text-ink-3 tabular-nums", !notice && "hidden sm:inline")}>
+            {statusText}
           </span>
         )}
 
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {expanded && hosts.length > 1 && (
-            phone ? (
-              <select
-                aria-label={t("cu.screen")}
-                value={effectiveHost}
-                onChange={(e) => setPickedHost(e.target.value)}
-                className="h-6 max-w-28 truncate rounded-md border border-[var(--edge)] bg-paper px-1.5 text-[11px] text-ink outline-none"
-              >
-                {hosts.map((h) => (
-                  <option key={h.host} value={h.host} disabled={!h.supported}>
-                    {h.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <div className="flex items-center gap-0.5">
-                {hosts.map((h) => {
-                  const picked = h.host === effectiveHost;
-                  return (
-                    <button
-                      key={h.host}
-                      type="button"
-                      disabled={!h.supported}
-                      onClick={() => setPickedHost(h.host)}
-                      className={cn(
-                        "g-press rounded-md px-1.5 py-0.5 text-[11px] text-ink-2 hover:g-picked hover:text-ink disabled:opacity-40",
-                        picked && "g-picked font-medium text-ink",
-                      )}
-                    >
-                      {h.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )
-          )}
-
-          {expanded && !phone && (
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {expanded && !phone && !controlling && (
             <Tip label={t("cu.highFps")} side="bottom">
               <button
                 type="button"
-                aria-pressed={highFps || controlling}
+                aria-label={t("cu.highFps")}
+                aria-pressed={highFps}
                 onClick={() => setHighFps((v) => !v)}
                 className={cn(
                   "g-press flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-ink-2 hover:g-picked hover:text-ink",
-                  (highFps || controlling) && "g-picked font-medium text-ink",
+                  highFps && "g-picked font-medium text-ink",
                 )}
               >
                 <Gauge size={12} />
@@ -883,16 +1083,15 @@ export function CUScreenOverlay({ id }: { id: string }) {
           {expanded ? (
             <button
               type="button"
+              disabled={!hasTarget && !controlling}
               aria-pressed={controlling}
               onClick={() => toggleControl()}
               className={cn(
-                "g-press flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors",
-                controlling
-                  ? "bg-emerald-500/18 text-emerald-700 ring-1 ring-emerald-500/40 dark:text-emerald-300"
-                  : "text-ink-2 hover:g-picked hover:text-ink",
+                "g-press flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] text-ink-2 hover:g-picked hover:text-ink disabled:opacity-40 pointer-coarse:h-7",
+                controlling && "g-picked font-medium text-ink",
               )}
             >
-              <MousePointerClick size={12} />
+              {controlling ? <span aria-hidden className="size-1.5 rounded-full bg-run" /> : <MousePointerClick size={12} />}
               <span>{controlling ? t("cu.exitControl") : t("cu.control")}</span>
             </button>
           ) : (
@@ -900,8 +1099,9 @@ export function CUScreenOverlay({ id }: { id: string }) {
               <button
                 type="button"
                 aria-label={t("cu.control")}
+                disabled={!hasTarget}
                 onClick={() => toggleControl(true)}
-                className="g-press grid size-5 shrink-0 place-items-center rounded text-ink-3 hover:g-picked hover:text-ink"
+                className={KEY_MINI}
               >
                 <MousePointerClick size={11} />
               </button>
@@ -909,32 +1109,70 @@ export function CUScreenOverlay({ id }: { id: string }) {
           )}
 
           {expanded && (
-            <Tip label={t("cu.clipboard")} side="bottom">
+            <Popover.Root open={clipOpen} onOpenChange={setClipOpen}>
+              <Tip label={t("cu.clipboard")} side="bottom">
+                <Popover.Trigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={t("cu.clipboard")}
+                      aria-pressed={clipOpen}
+                      disabled={!hasTarget}
+                      className={cn(KEY_BAR, clipOpen && "g-picked text-ink")}
+                    >
+                      <Clipboard size={12} />
+                    </button>
+                  }
+                />
+              </Tip>
+              <PopSurface side="bottom" align="end" sideOffset={6} className="w-64 p-2">
+                <div className="flex flex-col gap-1.5">
+                  <input
+                    type="text"
+                    value={clipText}
+                    onChange={(e) => setClipText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleSendPaste();
+                      }
+                    }}
+                    placeholder={t("cu.clipboardPlaceholder")}
+                    className="h-7 w-full min-w-0 rounded-md border border-edge bg-paper px-2 text-xs text-ink outline-none select-text"
+                  />
+                  <div className="flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyRemote()}
+                      className="g-press h-7 rounded-md border border-edge px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
+                    >
+                      {t("cu.copyRemote")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSendPaste()}
+                      className="g-press h-7 rounded-md border border-edge px-2 text-xs font-medium text-ink hover:g-picked"
+                    >
+                      {t("cu.sendPaste")}
+                    </button>
+                  </div>
+                </div>
+              </PopSurface>
+            </Popover.Root>
+          )}
+
+          {expanded && (
+            <Tip label={paused ? t("cu.resume") : t("cu.pause")} side="bottom">
               <button
                 type="button"
-                aria-label={t("cu.clipboard")}
-                aria-pressed={clipOpen}
-                onClick={() => setClipOpen((v) => !v)}
-                className={cn(
-                  "g-press grid size-6 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink",
-                  clipOpen && "g-picked text-ink",
-                )}
+                aria-label={paused ? t("cu.resume") : t("cu.pause")}
+                onClick={() => setPaused((p) => !p)}
+                className={KEY_BAR}
               >
-                <Clipboard size={12} />
+                {paused ? <Play size={12} /> : <Pause size={12} />}
               </button>
             </Tip>
           )}
-
-          <Tip label={paused ? t("cu.resume") : t("cu.pause")} side="bottom">
-            <button
-              type="button"
-              aria-label={paused ? t("cu.resume") : t("cu.pause")}
-              onClick={() => setPaused((p) => !p)}
-              className={cn("g-press grid shrink-0 place-items-center rounded text-ink-3 hover:g-picked hover:text-ink", expanded ? "size-6" : "size-5")}
-            >
-              {paused ? <Play size={expanded ? 12 : 11} /> : <Pause size={expanded ? 12 : 11} />}
-            </button>
-          </Tip>
 
           <Tip label={expanded ? t("cu.collapse") : t("cu.expand")} side="bottom">
             <button
@@ -944,72 +1182,25 @@ export function CUScreenOverlay({ id }: { id: string }) {
                 if (expanded) {
                   setControlling(false);
                   setZoom2x(false);
+                  setRightArmed(false);
                   setExpanded(false);
                 } else {
                   setExpanded(true);
                 }
               }}
-              className={cn("g-press grid shrink-0 place-items-center rounded text-ink-3 hover:g-picked hover:text-ink", expanded ? "size-6" : "size-5")}
+              className={expanded ? KEY_BAR : KEY_MINI}
             >
               {expanded ? <Minimize2 size={12} /> : <Maximize2 size={11} />}
-            </button>
-          </Tip>
-
-          <Tip label={t("cu.close")} side="bottom">
-            <button
-              type="button"
-              aria-label={t("cu.close")}
-              onClick={() => {
-                setControlling(false);
-                setExpanded(false);
-                setCUScreenMode(id, "hidden");
-              }}
-              className={cn("g-press grid shrink-0 place-items-center rounded text-ink-3 hover:g-picked hover:text-ink", expanded ? "size-6" : "size-5")}
-            >
-              <X size={expanded ? 13 : 11} />
             </button>
           </Tip>
         </div>
       </div>
 
-      {/* Inline clipboard proxy bar (push text to remote clipboard+paste / pull remote clipboard). */}
-      {expanded && clipOpen && (
-        <div className="flex shrink-0 items-center gap-1.5 border-b border-[var(--edge)] bg-paper/80 px-2.5 py-1.5 text-xs">
-          <input
-            type="text"
-            value={clipText}
-            onChange={(e) => setClipText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void handleSendPaste();
-              }
-            }}
-            placeholder={t("cu.clipboardPlaceholder")}
-            className="h-7 min-w-0 flex-1 rounded-md border border-[var(--edge)] bg-paper px-2 text-xs text-ink outline-none select-text"
-          />
-          <button
-            type="button"
-            onClick={() => void handleSendPaste()}
-            className="g-press h-7 shrink-0 rounded-md border border-[var(--edge)] px-2 text-xs font-medium text-ink hover:g-picked"
-          >
-            {t("cu.sendPaste")}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCopyRemote()}
-            className="g-press h-7 shrink-0 rounded-md border border-[var(--edge)] px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
-          >
-            {t("cu.copyRemote")}
-          </button>
-        </div>
-      )}
-
-      {/* Main screen stage: width-driven aspect ratio, double-click expand/collapse in preview mode, full pointer/key capture in control mode. */}
+      {/* Main screen stage: exact fitted inner box keeps canvas, virtual pointer, and model dot aligned. */}
       <div
         ref={stageRef}
+        data-cu-stage=""
         tabIndex={controlling ? 0 : -1}
-        title={!controlling ? t("cu.dblClickHint") : undefined}
         onDoubleClick={() => {
           if (!controlling) setExpanded((v) => !v);
         }}
@@ -1020,38 +1211,46 @@ export function CUScreenOverlay({ id }: { id: string }) {
         onPointerMove={onControlPointerMove}
         onPointerUp={onControlPointerUp}
         onPointerCancel={onControlPointerCancel}
-        onWheel={onControlWheel}
         onKeyDown={(e) => void onStageKeyDown(e)}
         onPaste={onStagePaste}
-        style={{ aspectRatio: String(aspectRatio) }}
+        style={{
+          aspectRatio: String(stageAspect),
+          background: "oklch(0.12 0 0)",
+          boxShadow: controlling ? "inset 0 0 0 1px var(--run)" : undefined,
+        }}
         className={cn(
-          "group relative w-full overflow-hidden bg-black/92 outline-none",
-          expanded && (phone ? "max-h-[54dvh]" : "max-h-[calc(100dvh-9.5rem)]"),
-          controlling ? "touch-none cursor-crosshair focus-visible:ring-1 focus-visible:ring-emerald-500/60" : "touch-manipulation cursor-pointer",
+          "relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden outline-none",
+          controlling ? "touch-none cursor-crosshair" : "touch-manipulation cursor-pointer",
         )}
       >
         <div
-          className="relative h-full w-full transition-transform duration-100 ease-out"
-          style={
-            controlling && zoom2x
+          data-cu-frame=""
+          style={{
+            ...frameBoxStyle,
+            ...(controlling && zoom2x
               ? {
                   transform: "scale(2)",
                   transformOrigin: `${(cursor.x * 100).toFixed(2)}% ${(cursor.y * 100).toFixed(2)}%`,
                 }
-              : undefined
-          }
+              : undefined),
+          }}
+          className="relative shrink-0"
         >
-          <canvas ref={canvasRef} className="block h-full w-full object-contain" />
+          <canvas ref={canvasRef} className="block size-full" />
 
           {/* Recent model click indicator in preview mode. */}
           {recentPt && stats.hasFrame && (
             <span
               aria-hidden
               className={cn(
-                "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-emerald-400",
-                expanded ? "size-4" : "size-3",
+                "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2",
+                expanded ? "size-4" : "size-2.5",
               )}
-              style={{ left: `${Math.max(2, Math.min(98, recentPt.x * 100))}%`, top: `${Math.max(2, Math.min(98, recentPt.y * 100))}%` }}
+              style={{
+                borderColor: "var(--run)",
+                left: `${Math.max(2, Math.min(98, recentPt.x * 100))}%`,
+                top: `${Math.max(2, Math.min(98, recentPt.y * 100))}%`,
+              }}
             />
           )}
 
@@ -1059,14 +1258,19 @@ export function CUScreenOverlay({ id }: { id: string }) {
           {controlling && phone && touchMode === "trackpad" && (
             <span
               aria-hidden
-              className="pointer-events-none absolute z-10 -translate-x-0.5 -translate-y-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
-              style={{ left: `${(cursor.x * 100).toFixed(2)}%`, top: `${(cursor.y * 100).toFixed(2)}%` }}
+              data-cu-cursor=""
+              className="pointer-events-none absolute z-10 -translate-x-0.5 -translate-y-0.5"
+              style={{
+                left: `${(cursor.x * 100).toFixed(2)}%`,
+                top: `${(cursor.y * 100).toFixed(2)}%`,
+                filter: "drop-shadow(0 1px 2px oklch(0 0 0 / 0.85))",
+              }}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
                 <path
                   d="M4 3L11.5 20.5L14.2 13.8L21 11.2L4 3Z"
-                  fill={rightArmed ? "#fb7185" : "#34d399"}
-                  stroke="#0f172a"
+                  fill={rightArmed ? "var(--err)" : "var(--run)"}
+                  stroke="oklch(0.14 0 0)"
                   strokeWidth="2"
                   strokeLinejoin="round"
                 />
@@ -1076,25 +1280,26 @@ export function CUScreenOverlay({ id }: { id: string }) {
         </div>
 
         {!stats.hasFrame && (
-          <span className="pointer-events-none absolute inset-0 grid place-items-center px-3 text-center text-xs text-white/75">
-            {stats.status === "error" ? stats.error || t("cu.offline") : statusLabel(stats.status)}
-          </span>
-        )}
-
-        {!expanded && (
-          <span className="pointer-events-none absolute right-1.5 bottom-1.5 grid size-6 place-items-center rounded-md bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100">
-            <Maximize2 size={12} />
+          <span
+            className="pointer-events-none absolute inset-0 grid place-items-center px-3 text-center text-xs"
+            style={{ color: "oklch(0.86 0 0)" }}
+          >
+            {stats.status === "error" ? stats.error || t("cu.offline") : statusLabel(stats.status, hasTarget)}
           </span>
         )}
       </div>
 
-      {/* Mobile RDP-style micro-toolbar & soft-keyboard bridge when controlling on vertical screens. */}
+      {/* Single-row horizontally scrollable touch toolbar on vertical screens while controlling. */}
       {expanded && controlling && phone && (
-        <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--edge)] bg-paper/95 px-2 py-1.5 text-[11px]">
+        <div
+          data-cu-touchbar=""
+          className="no-bar flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto border-t border-edge px-1.5 py-1.5 text-xs"
+        >
           <button
             type="button"
+            aria-pressed={touchMode === "direct"}
             onClick={() => setTouchMode((m) => (m === "trackpad" ? "direct" : "trackpad"))}
-            className="g-press flex h-7 items-center gap-1 rounded-md border border-[var(--edge)] px-2 font-medium text-ink hover:g-picked"
+            className={cn(KEY_TOUCH_BASE, "px-2 text-xs font-medium text-ink", touchMode === "direct" && "g-picked")}
           >
             <MousePointer size={12} />
             <span>{touchMode === "trackpad" ? t("cu.trackpad") : t("cu.directTouch")}</span>
@@ -1104,10 +1309,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
             type="button"
             aria-pressed={zoom2x}
             onClick={() => setZoom2x((v) => !v)}
-            className={cn(
-              "g-press flex h-7 items-center gap-0.5 rounded-md border border-[var(--edge)] px-2 text-ink-2 hover:g-picked hover:text-ink",
-              zoom2x && "g-picked font-medium text-ink",
-            )}
+            className={cn(KEY_TOUCH_BASE, "px-2 text-xs", zoom2x ? "g-picked font-medium text-ink" : "text-ink-2")}
           >
             <ZoomIn size={12} />
             <span>2×</span>
@@ -1118,81 +1320,107 @@ export function CUScreenOverlay({ id }: { id: string }) {
             aria-pressed={rightArmed}
             onClick={() => {
               if (touchMode === "trackpad") {
-                void sendInput({ kind: "click", x: cursor.x, y: cursor.y, button: "right", count: 1 });
+                const pt = cursorRef.current;
+                void sendInput({ kind: "click", x: pt.x, y: pt.y, button: "right", count: 1 });
               } else {
                 setRightArmed((v) => !v);
               }
             }}
-            className={cn(
-              "g-press h-7 rounded-md border border-[var(--edge)] px-2 text-ink-2 hover:g-picked hover:text-ink",
-              rightArmed && "bg-rose-500/15 font-medium text-rose-600 dark:text-rose-300",
-            )}
+            className={cn(KEY_TOUCH_BASE, "px-2 text-xs", rightArmed ? "g-picked font-medium text-ink" : "text-ink-2")}
           >
-            {t("cu.rightClick")}
+            {rightArmed && <span aria-hidden className="size-1.5 rounded-full bg-err" />}
+            <span>{t("cu.rightClick")}</span>
           </button>
 
           <button
             type="button"
             aria-label="Scroll up"
-            onClick={() => void sendInput({ kind: "scroll", x: cursor.x, y: cursor.y, dy: 5 })}
-            className="g-press grid size-7 place-items-center rounded-md border border-[var(--edge)] text-ink-2 hover:g-picked hover:text-ink"
+            onClick={() => {
+              const pt = cursorRef.current;
+              void sendInput({ kind: "scroll", x: pt.x, y: pt.y, dy: 5 });
+            }}
+            className={KEY_TOUCH_ICON}
           >
             <ArrowUp size={13} />
           </button>
           <button
             type="button"
             aria-label="Scroll down"
-            onClick={() => void sendInput({ kind: "scroll", x: cursor.x, y: cursor.y, dy: -5 })}
-            className="g-press grid size-7 place-items-center rounded-md border border-[var(--edge)] text-ink-2 hover:g-picked hover:text-ink"
+            onClick={() => {
+              const pt = cursorRef.current;
+              void sendInput({ kind: "scroll", x: pt.x, y: pt.y, dy: -5 });
+            }}
+            className={KEY_TOUCH_ICON}
           >
             <ArrowDown size={13} />
           </button>
 
           <button
             type="button"
-            onClick={() => mobileInputRef.current?.focus()}
-            className="g-press flex h-7 items-center gap-1 rounded-md border border-[var(--edge)] px-2 text-ink-2 hover:g-picked hover:text-ink"
+            onClick={() => mobileInputRef.current?.focus({ preventScroll: true })}
+            className={KEY_TOUCH}
           >
             <Keyboard size={12} />
             <span>{t("cu.keyboard")}</span>
           </button>
 
-          <div className="ml-auto flex items-center gap-1">
-            {(["esc", "tab", "backspace", "enter"] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => void sendInput({ kind: "key", x: cursor.x, y: cursor.y, key: k })}
-                className="g-press h-7 rounded-md border border-[var(--edge)] px-1.5 text-[10px] text-ink-2 uppercase hover:g-picked hover:text-ink"
-              >
-                {k === "backspace" ? "⌫" : k === "enter" ? "↵" : k}
-              </button>
-            ))}
-          </div>
+          {(["esc", "tab", "backspace", "enter"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => {
+                const pt = cursorRef.current;
+                void sendInput({ kind: "key", x: pt.x, y: pt.y, key: k });
+              }}
+              className={KEY_TOUCH_KEY}
+            >
+              {k === "backspace" ? "⌫" : k === "enter" ? "↵" : k}
+            </button>
+          ))}
 
-          {/* Hidden soft-keyboard input bridge for mobile typing / IME commits. */}
+          {/* IME-safe soft keyboard bridge for phone typing. */}
           <input
             ref={mobileInputRef}
             type="text"
+            inputMode="text"
+            enterKeyHint="send"
             autoCapitalize="off"
             autoCorrect="off"
             autoComplete="off"
             aria-label={t("cu.keyboard")}
-            className="sr-only"
+            className="pointer-events-none absolute bottom-0 left-0 size-px opacity-0"
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={(e) => {
+              composingRef.current = false;
+              const val = e.currentTarget.value;
+              if (val) {
+                e.currentTarget.value = "";
+                const pt = cursorRef.current;
+                void sendInput({ kind: "type", x: pt.x, y: pt.y, text: val });
+              }
+            }}
             onInput={(e) => {
+              if (composingRef.current) return;
+              const ne = e.nativeEvent as InputEvent | undefined;
+              if (ne?.isComposing) return;
               const el = e.currentTarget;
               const val = el.value;
               if (val) {
                 el.value = "";
-                void sendInput({ kind: "type", x: cursor.x, y: cursor.y, text: val });
+                const pt = cursorRef.current;
+                void sendInput({ kind: "type", x: pt.x, y: pt.y, text: val });
               }
             }}
             onKeyDown={(e) => {
+              if (composingRef.current || e.nativeEvent.isComposing) return;
               if (e.key === "Backspace" || e.key === "Enter" || e.key === "Escape" || e.key === "Tab") {
                 e.preventDefault();
                 const mapped = mapKeyboardEventToCU(e);
                 if (mapped && mapped.kind === "key") {
-                  void sendInput({ kind: "key", x: cursor.x, y: cursor.y, key: mapped.key });
+                  const pt = cursorRef.current;
+                  void sendInput({ kind: "key", x: pt.x, y: pt.y, key: mapped.key });
                 }
               }
             }}
@@ -1200,14 +1428,14 @@ export function CUScreenOverlay({ id }: { id: string }) {
         </div>
       )}
 
-      {/* Compact single-line model action summary in preview mode (no wasted side panel). */}
-      {!controlling && lastAction && (
-        <div className="flex shrink-0 items-center gap-1.5 border-t border-[var(--edge)] px-2.5 py-1 text-[11px] leading-4 text-ink-2">
+      {/* Single-line model action summary in expanded preview mode only (keeps mini footprint small). */}
+      {expanded && !controlling && lastAction && (
+        <div className="flex h-6 shrink-0 items-center gap-1.5 border-t border-edge px-2 text-[11px] text-ink-2">
           {lastAction.agent && <span className="shrink-0 font-medium text-ink">{lastAction.agent}</span>}
-          <span className={cn("min-w-0 flex-1 truncate", !lastAction.ok && "text-rose-600 dark:text-rose-400")}>
+          <span className={cn("min-w-0 flex-1 truncate", !lastAction.ok && "text-err")}>
             {lastAction.summary}
           </span>
-          {lastAction.error && <span className="max-w-44 shrink-0 truncate text-rose-600 dark:text-rose-400">{lastAction.error}</span>}
+          {lastAction.error && <span className="max-w-44 shrink-0 truncate text-err">{lastAction.error}</span>}
         </div>
       )}
     </aside>
