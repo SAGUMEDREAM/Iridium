@@ -436,57 +436,63 @@ export function SettingsWindow({
     <I size={size} strokeWidth={1.75} className={cn("shrink-0 transition-colors", active ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />
   );
 
+  const hasFooterMe = wide && fullPage && !!onClose && !appState;
   const hasHeaderGuide = (wide && fullPage) || !wide;
+  const hasTopGroup = !hasFooterMe || seesIr || ((bash || manages) && (needs.length > 0 || held));
   const hasWorkGroup = bash || seesRoles || manages;
   const hasCollabGroup = manages || bash || showLinks || !!me;
   const hasNodeGroup = seesSecrets || bash;
   const ownName = data?.ownName;
 
-  // Single-line flat navigation sidebar (kumo #971, #981, #994, #995, #1008): 4 balanced groups
-  // (工作台, 协作与互联, 节点, 本设备) with zero expandable child trees in the left rail and a
-  // single account entry at the top.
+  // Single-line flat navigation sidebar (kumo #971, #981, #994, #995, #1008, #1420): 4 balanced groups
+  // (工作台, 协作与互联, 节点, 本设备) with zero expandable child trees in the left rail. In desktop
+  // full-page browser mode the personal entry lives solely in the bottom-left return bar.
   const list = (
     <div className="flex flex-col pb-4">
-      <Group first>
-        <button
-          type="button"
-          role="treeitem"
-          data-flip="settings:me"
-          aria-selected={lit === "me"}
-          aria-label={me?.name || t("nav.me")}
-          onClick={() => pick("me")}
-          className={cn(
-            "group relative mb-0.5 flex h-9.5 w-full cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11",
-            lit === "me" ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
+      {hasTopGroup && (
+        <Group first>
+          {!hasFooterMe && (
+            <button
+              type="button"
+              role="treeitem"
+              data-flip="settings:me"
+              aria-selected={lit === "me"}
+              aria-label={me?.name || t("nav.me")}
+              onClick={() => pick("me")}
+              className={cn(
+                "group relative mb-0.5 flex h-9.5 w-full cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11",
+                lit === "me" ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
+              )}
+            >
+              <Avatar src={me?.avatar} name={me?.name ?? ""} size={24} pattern={me?.id} />
+              <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{me?.name}</span>
+            </button>
           )}
-        >
-          <Avatar src={me?.avatar} name={me?.name ?? ""} size={24} pattern={me?.id} />
-          <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{me?.name}</span>
-        </button>
-        {seesIr &&
-          row(
-            "ir",
-            <ServerFace size={16} />,
-            t("settings.nodeRow"),
-            (ownName || (bash && update?.available)) && (
-              <>
-                {ownName && <span className="max-w-24 truncate font-normal">{ownName}</span>}
-                {bash && update?.available && <span className="size-1.5 shrink-0 rounded-full bg-err" aria-label={t("settings.updateReady")} />}
-              </>
-            ),
-            seesPublic(me) ? () => void qc.prefetchQuery(publicQ) : undefined,
-          )}
-        {(bash || manages) &&
-          (needs.length > 0 || held) &&
-          row(
-            "requests",
-            icon(Inbox, lit === "requests"),
-            t("manage.requests"),
-            needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
-          )}
-      </Group>
+          {seesIr &&
+            row(
+              "ir",
+              <ServerFace size={16} />,
+              t("settings.nodeRow"),
+              (ownName || (bash && update?.available)) && (
+                <>
+                  {ownName && <span className="max-w-24 truncate font-normal">{ownName}</span>}
+                  {bash && update?.available && <span className="size-1.5 shrink-0 rounded-full bg-err" aria-label={t("settings.updateReady")} />}
+                </>
+              ),
+              seesPublic(me) ? () => void qc.prefetchQuery(publicQ) : undefined,
+            )}
+          {(bash || manages) &&
+            (needs.length > 0 || held) &&
+            row(
+              "requests",
+              icon(Inbox, lit === "requests"),
+              t("manage.requests"),
+              needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
+            )}
+        </Group>
+      )}
       {hasWorkGroup && (
-        <Group title={t("settings.group.work")}>
+        <Group first={!hasTopGroup} title={t("settings.group.work")}>
           {bash && row("harness", icon(Cpu, lit === "harness"), "Harness", n(installedKinds.length))}
           {seesRoles && row("roles", icon(VenetianMask, lit === "roles"), t("settings.roles"), n(roles.length), rolesBoardAhead)}
           {manages && row("scripts", icon(FileCode2, lit === "scripts"), t("settings.scripts"), n(scriptsCount), () => void qc.prefetchQuery(actorsQ()))}
@@ -660,17 +666,7 @@ export function SettingsWindow({
         fullPage ? (
           <div ref={waveTint} data-tint-surface="" data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
             <aside className="relative flex w-[max(220px,var(--sidebar-w,292px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
-              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 px-2.5">
-                {onClose && (
-                  <IconKey
-                    label={appState ? t("nav.home") : t("nav.back")}
-                    onClick={appState ? openHome : onClose}
-                    data-settings-return=""
-                    className="size-8 shrink-0"
-                  >
-                    <ChevronLeft size={17} />
-                  </IconKey>
-                )}
+              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 pr-2.5 pl-4">
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{t("nav.me")}</span>
                 <IconKey
                   label={t("guide.title")}
@@ -681,6 +677,41 @@ export function SettingsWindow({
                 </IconKey>
               </div>
               <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-0.5">{list}</div>
+              {/* Never remove this bottom-left avatar/return bar (kumo #1420; restored twice after 3da031ee and 1642130c).
+                  It matches the main sidebar's bottom-left account button so clicking enters Settings and clicking again
+                  returns home. Keep browser mode free of a duplicate top profile row and keep no top-left back arrow. */}
+              {onClose && (
+                <div data-settings-footer="" className="flex h-14 shrink-0 items-center px-2 pointer-coarse:h-16">
+                  <div className="relative flex w-full min-w-0">
+                    <button
+                      type="button"
+                      {...(hasFooterMe
+                        ? { role: "treeitem", "data-flip": "settings:me", "aria-selected": lit === "me" }
+                        : { "aria-label": t("nav.home"), "data-settings-return": "" })}
+                      onClick={appState ? openHome : () => pick("me")}
+                      className={cn(
+                        "g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pr-11 pl-1.5 text-left pointer-coarse:h-12 pointer-coarse:pl-2",
+                        !appState && lit === "me" ? "g-picked" : "hover:g-picked",
+                      )}
+                    >
+                      <Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />
+                      <span className="min-w-0 flex-1 truncate text-md text-ink">{me?.name}</span>
+                    </button>
+                    {appState ? (
+                      <ChevronLeft size={17} aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-ink-3" />
+                    ) : (
+                      <IconKey
+                        label={t("nav.back")}
+                        onClick={onClose}
+                        data-settings-return=""
+                        className="absolute top-1/2 right-1.5 size-8 -translate-y-1/2 text-ink-3 hover:text-ink pointer-coarse:size-9"
+                      >
+                        <ChevronLeft size={17} />
+                      </IconKey>
+                    )}
+                  </div>
+                </div>
+              )}
             </aside>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
               {pane}

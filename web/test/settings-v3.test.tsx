@@ -360,21 +360,24 @@ describe("Settings v3 (S2)", () => {
     expect(el.querySelector('[data-flip="item:actor:home/script:cron:nightly"] .grayscale')).not.toBeNull();
   });
 
-  test("desktop full-page settings uses single-line flat sidebar across 4 balanced groups, single top profile entry, and top-left return button", async () => {
+  test("desktop full-page settings uses single-line flat sidebar across 4 balanced groups, bottom-left avatar/return bar, and no top-left back arrow", async () => {
     queryClient.setQueryData(["apps"], { ownName: "Kumo-2", apps: [HOST, MAC, PEER], logins: LOGINS, invites: [], links: [OUT_LINK] });
     vi.spyOn(api, "apps").mockResolvedValue({ ownName: "Kumo-2", apps: [HOST, MAC, PEER], logins: LOGINS, invites: [], links: [OUT_LINK] } as never);
     const onClose = vi.fn();
     const el = await draw(<SettingsWindow fullPage onClose={onClose} theme="auto" setTheme={() => {}} />);
     expect(el.querySelector("[data-settings-desktop]")).toBeTruthy();
 
-    // Zero expandable tree folders in left sidebar, single kumo profile row at top, and 节点 (Kumo-2) immediately below it.
+    // Zero expandable tree folders in left sidebar; single profile entry sits in the bottom-left bar (no duplicate top row).
     expect(el.querySelector('[data-flip^="settings:group:"]')).toBeNull();
     expect(el.querySelectorAll('[data-flip="settings:me"]')).toHaveLength(1);
+    const footer = el.querySelector("[data-settings-footer]");
+    expect(footer).toBeTruthy();
+    expect(footer?.querySelector('[data-flip="settings:me"]')).toBeTruthy();
+    expect(el.querySelector("[data-app-drag] [data-settings-return]")).toBeNull();
     const treeItems = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')];
-    expect(treeItems[0]?.getAttribute("data-flip")).toBe("settings:me");
-    expect(treeItems[1]?.getAttribute("data-flip")).toBe("settings:ir");
-    expect(treeItems[1]?.textContent).toContain(t("settings.nodeRow"));
-    expect(treeItems[1]?.textContent).toContain("Kumo-2");
+    expect(treeItems[0]?.getAttribute("data-flip")).toBe("settings:ir");
+    expect(treeItems[0]?.textContent).toContain(t("settings.nodeRow"));
+    expect(treeItems[0]?.textContent).toContain("Kumo-2");
     expect(el.textContent).toContain(t("settings.group.node"));
 
     // Roles opens node overview on the right -> drills into Local RoleBoard.
@@ -392,8 +395,8 @@ describe("Settings v3 (S2)", () => {
     expect(el.querySelector('[data-flip="settings:storage"]')).toBeTruthy();
     expect(el.querySelector('[data-flip="settings:cache"]')).toBeTruthy();
 
-    // Top-left return control closes full-page Settings.
-    const ret = el.querySelector<HTMLButtonElement>("[data-settings-return]");
+    // Bottom-left return control closes full-page Settings.
+    const ret = footer?.querySelector<HTMLButtonElement>("[data-settings-return]");
     expect(ret).toBeTruthy();
 
     const guideBtn = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("guide.title")}"]`);
@@ -402,7 +405,7 @@ describe("Settings v3 (S2)", () => {
     expect(el.querySelector(".guide-hero-wash")).toBeNull();
     expect(el.textContent).toContain(t("guide.secWhat"));
 
-    await click(ret);
+    await click(ret!);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
