@@ -31,6 +31,8 @@ type mayLease struct {
 	stop func()
 }
 
+const farSentDirty = "\x00"
+
 type farSentEntry struct {
 	enc string
 	seq uint64
@@ -153,11 +155,10 @@ func (s *Server) recordFarTurn(c caller) {
 	}
 }
 
-func (s *Server) noteFarSent(session, app string, holders []string, seq uint64) {
-	if s == nil || session == "" || app == "" || holders == nil {
+func (s *Server) noteFarSent(session, app string) {
+	if s == nil || session == "" || app == "" {
 		return
 	}
-	enc := strings.Join(holders, " ")
 	s.mayState.mu.Lock()
 	if s.mayState.farSent == nil {
 		s.mayState.farSent = map[string]map[string]farSentEntry{}
@@ -165,8 +166,8 @@ func (s *Server) noteFarSent(session, app string, holders []string, seq uint64) 
 	if s.mayState.farSent[session] == nil {
 		s.mayState.farSent[session] = map[string]farSentEntry{}
 	}
-	if cur := s.mayState.farSent[session][app]; seq >= cur.seq {
-		s.mayState.farSent[session][app] = farSentEntry{enc: enc, seq: seq}
+	if _, exists := s.mayState.farSent[session][app]; !exists {
+		s.mayState.farSent[session][app] = farSentEntry{enc: farSentDirty}
 	}
 	s.mayState.mu.Unlock()
 }
@@ -265,7 +266,6 @@ func (s *Server) pushFarHoldersWhere(sessionID, onlyApp string, force bool) {
 	if !allRev && (len(hs) == 0 || (hs[0].Login == "" && hs[0].App == "")) {
 		return
 	}
-	const dirty = "\x00"
 	for _, app := range apps {
 		var list []string
 		if allRev {
@@ -284,7 +284,7 @@ func (s *Server) pushFarHoldersWhere(sessionID, onlyApp string, force bool) {
 				s.mayState.farSent[sessionID] = map[string]farSentEntry{}
 			}
 			if cur := s.mayState.farSent[sessionID][app]; seq >= cur.seq {
-				s.mayState.farSent[sessionID][app] = farSentEntry{enc: dirty, seq: seq}
+				s.mayState.farSent[sessionID][app] = farSentEntry{enc: farSentDirty, seq: seq}
 			}
 			s.mayState.mu.Unlock()
 			continue
@@ -317,7 +317,7 @@ func (s *Server) pushFarHoldersWhere(sessionID, onlyApp string, force bool) {
 			s.mayState.farSent[sessionID] = map[string]farSentEntry{}
 		}
 		if cur := s.mayState.farSent[sessionID][app]; seq >= cur.seq {
-			val := dirty
+			val := farSentDirty
 			if delivered {
 				val = enc
 			}

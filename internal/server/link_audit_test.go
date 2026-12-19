@@ -260,6 +260,23 @@ func TestAuditStaleAbsentHoldersKeepsRevoke(t *testing.T) {
 	}
 }
 
+// Keita #1278: noteFarSent only records that session reached app (dirty if new)
+// and never marks unsent request payloads as delivered or overwrites a newer entry.
+func TestAuditNoteFarSentStaysDirty(t *testing.T) {
+	t.Parallel()
+	var s Server
+	s.noteFarSent("s1", "peer")
+	if got := s.mayState.farSent["s1"]["peer"]; got != (farSentEntry{enc: farSentDirty, seq: 0}) {
+		t.Fatalf("new farSent entry = %+v, want dirty with seq 0", got)
+	}
+	want := farSentEntry{enc: "peer/alice", seq: 42}
+	s.mayState.farSent["s1"]["peer"] = want
+	s.noteFarSent("s1", "peer")
+	if got := s.mayState.farSent["s1"]["peer"]; got != want {
+		t.Fatalf("existing farSent entry overwritten: got %+v, want %+v", got, want)
+	}
+}
+
 // Keita #1231 B: a user who is Restricted on B (no local host Bash) but Member
 // on C still gets a link callback token so nested ir can reach B for channel
 // work while remaining unable to use B's host.

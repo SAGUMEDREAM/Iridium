@@ -707,7 +707,7 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 			}
 		}
 		if as.Holders != nil {
-			s.noteFarSent(c.session, app, as.Holders, farSeq)
+			s.noteFarSent(c.session, app)
 			as.HoldersSeq = farSeq
 		} else if !linkedCommand {
 			as.HoldersSeq = farSeq
