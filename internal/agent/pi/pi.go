@@ -29,7 +29,7 @@ var approvalSource []byte
 //go:embed passthrough.ts
 var pluginSource string
 
-var passthroughSource = passthrough.Extension(pluginSource)
+var passthroughSource = passthrough.Extension(pluginSource, passthrough.ToolICU)
 
 // ExtensionFile is the approval extension's name, written beside the session's system prompt.
 const ExtensionFile = "iridium-approval.ts"

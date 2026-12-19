@@ -123,7 +123,6 @@ examples:
 `,
 	"see": `usage: ir see [--crop x,y,w,h] [--save path] [--max-width N] [--quality Q] <path...>
   Inspect or save 1..8 local or /@ir/ images (WebP-compressed locally).
-  Agents should call the see tool to receive images directly in tool results.
 `,
 }
 

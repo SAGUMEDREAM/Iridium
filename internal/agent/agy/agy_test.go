@@ -1237,7 +1237,8 @@ func TestQueuedPromptUsage(t *testing.T) {
 }
 
 // WaitAck holds mid-turn Send until agy answers the previous outstanding prompt, and stashes
-// injected images so the completed icu/see MCP tool records them as step thumbnails.
+// injected images so the completed icu/read MCP tool records them as step thumbnails without
+// letting a local read_file steal a pending remote read thumbnail.
 func TestSendWaitAckAndToolImages(t *testing.T) {
 	r := newRig(t)
 	r.open("")
@@ -1287,6 +1288,48 @@ func TestSendWaitAckAndToolImages(t *testing.T) {
 	}
 	if !strings.Contains(string(gotPic), `"mimeType":"image/webp"`) {
 		t.Fatalf("expected injected screenshot attached to icu tool result, got %s", string(gotPic))
+	}
+
+	// Remote MCP read image steering: a local read_file finishing first must not steal it.
+	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call","toolCallId":"tc-read-remote","name":"call_mcp_tool","title":"MCP Tool read","status":"in_progress","rawInput":{"ServerName":"ir","ToolName":"read","Arguments":{"file_path":"/@ir/host@mac/tmp/a.png"}}}}}`)
+	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call","toolCallId":"tc-read-local","name":"read_file","status":"in_progress","rawInput":{"Path":"/tmp/notes.txt"}}}}`)
+	done = make(chan error, 1)
+	go func() {
+		done <- r.d.Send(t.Context(), agent.Message{
+			ID:      "in-3",
+			Text:    assemble.Input("<iridium>\nread image attached\n</iridium>"),
+			WaitAck: true,
+			Images:  []agent.Image{{MediaType: "image/png", Data: []byte("PNG")}},
+		})
+	}()
+	r.next("session/prompt")
+	r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-2"}`)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Send(WaitAck read): %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Send(WaitAck read) did not unblock after in-2 end_turn")
+	}
+	r.take()
+	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-read-local","status":"completed","content":[{"type":"content","content":{"type":"text","text":"local notes"}}]}}}`)
+	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-read-remote","status":"completed","content":[{"type":"content","content":{"type":"text","text":"[1 image attached to this turn]"}}]}}}`)
+	evs = r.take()
+	var localPic, remotePic json.RawMessage
+	for _, e := range find[agent.Record](evs) {
+		if e.Entry.Kind == string(api.BlockKindResult) && e.Entry.ID == "tc-read-local" {
+			localPic = e.Entry.Content
+		}
+		if e.Entry.Kind == string(api.BlockKindResult) && e.Entry.ID == "tc-read-remote" {
+			remotePic = e.Entry.Content
+		}
+	}
+	if len(localPic) != 0 {
+		t.Fatalf("local read_file stole remote read thumbnail: %s", string(localPic))
+	}
+	if !strings.Contains(string(remotePic), `"mimeType":"image/png"`) {
+		t.Fatalf("expected injected image attached to remote read tool result, got %s", string(remotePic))
 	}
 }
 

@@ -49,7 +49,7 @@ export default function (pi: any) {
   for (const tool of irTools) {
     pi.registerTool({
       name: tool.name,
-      label: tool.name === "icu" ? "ICU" : "See",
+      label: tool.name === "icu" ? "ICU" : tool.name,
       description: tool.description,
       parameters: tool.inputSchema,
       async execute(_id: string, args: unknown, signal: AbortSignal, _update: unknown, ctx: any) {

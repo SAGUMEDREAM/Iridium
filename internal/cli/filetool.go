@@ -99,22 +99,20 @@ func runTool(parent context.Context, req passthrough.Request) (passthrough.Resul
 			return steerImagesForAgy(req.Op, res, e.exchangeInjectImages), nil
 		}
 		return res, nil
-	case passthrough.ToolSee:
-		res, err := runSeeTool(req, e.loadImage)
+	default:
+		engine := passthrough.Engine{Session: session, Exchange: e.exchangeFile}
+		res, err := engine.Run(req)
 		if err != nil {
 			return res, err
 		}
-		if os.Getenv("IRIDIUM_AGENT") == "agy" {
+		if req.Op == "read" && os.Getenv("IRIDIUM_AGENT") == "agy" {
 			return steerImagesForAgy(req.Op, res, e.exchangeInjectImages), nil
 		}
 		return res, nil
-	default:
-		engine := passthrough.Engine{Session: session, Exchange: e.exchangeFile}
-		return engine.Run(req)
 	}
 }
 
-// steerImagesForAgy delivers icu/see images directly into agy's active turn via session/prompt
+// steerImagesForAgy delivers icu/read images directly into agy's active turn via session/prompt
 // because antigravity-cli unconditionally offloads MCP type:"image" blocks to disk files.
 // On success, image blocks are omitted from the MCP response so agy does not offload or spend a
 // second read_file round; if injection fails or the turn is not running, the original MCP result

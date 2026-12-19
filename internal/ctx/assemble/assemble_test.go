@@ -95,7 +95,7 @@ func TestComputers(t *testing.T) {
 func TestUpdateAndTakePrompt(t *testing.T) {
 	t.Parallel()
 	upd := UpdateBlock(Update{Reason: "compacted", Agent: "agy", IR: true, Channel: "dev", ChannelID: "c1"})
-	if !strings.Contains(upd, `<update reason="compacted">`) || !strings.Contains(upd, "/@ir/ files: ir cp or ir sh") || !strings.Contains(upd, "<iridium:done/>") {
+	if !strings.Contains(upd, `<update reason="compacted">`) || !strings.Contains(upd, "/@ir/ files: use ir MCP read/edit/write") || !strings.Contains(upd, "<iridium:done/>") {
 		t.Fatalf("unexpected update block:\n%s", upd)
 	}
 	// Alone inside <iridium> before <channel>: empty <iridium> wrapper is stripped cleanly.
@@ -149,19 +149,26 @@ func TestAuthorPlatformRenderAndParse(t *testing.T) {
 func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 	t.Parallel()
 	claude := System(Self{Session: "s1", Name: "agent", Agent: "claude", IR: true}).String()
-	if !strings.Contains(claude, "/@ir/host@<node>/<path>") || !strings.Contains(claude, "/@ir/<name>@<node>/<path>") || !strings.Contains(claude, "single-file read/edit/write") {
+	if !strings.Contains(claude, "/@ir/host@<node>/<path>") || !strings.Contains(claude, "/@ir/<name>@<node>/<path>") || !strings.Contains(claude, "single-file Read/Edit/Write") || !strings.Contains(claude, "Images: Read") {
 		t.Errorf("claude prompt:\n%s", claude)
 	}
+	if strings.Contains(strings.ToLower(claude), "mcp") {
+		t.Errorf("claude prompt unexpectedly contains mcp:\n%s", claude)
+	}
+	dsh := System(Self{Session: "s1", Name: "agent", Agent: "dsh", IR: true}).String()
+	if !strings.Contains(dsh, "single-file read/edit/write/read_image") || !strings.Contains(dsh, "Images: read_image") {
+		t.Errorf("dsh prompt:\n%s", dsh)
+	}
 	agy := System(Self{Session: "s1", Name: "agent", Agent: "agy", IR: true}).String()
-	if !strings.Contains(agy, "read_file/edit_file/write_file are local-disk only") || !strings.Contains(agy, "/@ir/ files: ir cp or ir sh") {
+	if !strings.Contains(agy, "read_file/edit_file/write_file are local-disk only") || !strings.Contains(agy, "/@ir/ files: use ir MCP read/edit/write") || !strings.Contains(agy, "local images: read_file") {
 		t.Errorf("agy prompt:\n%s", agy)
 	}
 	codex := System(Self{Session: "s1", Name: "agent", Agent: "codex", IR: true}).String()
-	if !strings.Contains(codex, "apply_patch is local-disk only") || !strings.Contains(codex, "/@ir/ files: ir cp or ir sh") {
+	if !strings.Contains(codex, "apply_patch/view_image are local-disk only") || !strings.Contains(codex, "/@ir/ files: use ir MCP read/edit/write") || !strings.Contains(codex, "local images: view_image") {
 		t.Errorf("codex prompt:\n%s", codex)
 	}
-	for _, s := range []string{claude, agy, codex} {
-		for _, bad := range []string{"ir_read", "mcp", "<computer>@<node>:<path>"} {
+	for _, s := range []string{claude, dsh, agy, codex} {
+		for _, bad := range []string{"ir_read", "see tool", "<computer>@<node>:<path>"} {
 			if strings.Contains(strings.ToLower(s), bad) {
 				t.Errorf("prompt unexpectedly contains %q:\n%s", bad, s)
 			}

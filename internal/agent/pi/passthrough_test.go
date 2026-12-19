@@ -75,15 +75,12 @@ import ext from ` + strconv.Quote(extPath) + `;
 const handlers = {};
 const tools = new Map();
 ext({ on(ev, fn) { handlers[ev] = fn; }, registerTool(t) { tools.set(t.name, t); } });
-assert.deepEqual([...tools.keys()].sort(), ["icu", "see"]);
+assert.deepEqual([...tools.keys()].sort(), ["icu"]);
 
-// 0. Registered icu & see tools invoke ir _tool and return content blocks
+// 0. Registered icu tool invokes ir _tool and returns content blocks
 const icuRes = await tools.get("icu").execute("t1", { script: "shot" }, new AbortController().signal, null, { cwd: process.cwd() });
 assert.equal(icuRes.content[0].text, "ok:icu");
 assert.equal(icuRes.content[1].type, "image");
-const seeRes = await tools.get("see").execute("t2", { paths: ["a.png"] }, new AbortController().signal, null, { cwd: process.cwd() });
-assert.equal(seeRes.content[0].text, "ok:see");
-assert.equal(seeRes.content[1].type, "image");
 
 // 1. Read virtual path rewrites input.path and restores shadow in result
 const readEv = { toolCallId: "c1", toolName: "read", input: { path: "/@ir/host@Kumo-2/home/a.go" } };

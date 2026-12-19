@@ -1,4 +1,4 @@
-// Iridium: Cordis plugin for dsh that registers the icu and see tools, maps
+// Iridium: Cordis plugin for dsh that registers the icu tool, maps
 // /@ir/<place-without-colon> single-file tools (read, edit, write, read_image,
 // str_replace_editor) through `ir _file`, and rejects /@ir/... misuse in
 // bash/pwsh/grep/glob/apply_patch.

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
@@ -17,7 +16,6 @@ import (
 
 	cu "github.com/kumoSleeping/iridium/icu"
 	"github.com/kumoSleeping/iridium/internal/irhelp"
-	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
 func init() {
@@ -34,53 +32,6 @@ func init() {
 		}
 		return exitDone
 	}
-}
-
-func runSeeTool(req passthrough.Request, load func(string) ([]byte, error)) (passthrough.Result, error) {
-	if len(req.Paths) == 0 {
-		return passthrough.Result{}, errors.New("see: paths must contain 1..8 image paths")
-	}
-	if len(req.Paths) > 8 {
-		return passthrough.Result{}, errors.New("see: at most 8 images per call")
-	}
-	var cropRect *image.Rectangle
-	if strings.TrimSpace(req.Crop) != "" {
-		if len(req.Paths) != 1 {
-			return passthrough.Result{}, errors.New("see: crop is only valid when paths has 1 image")
-		}
-		r, err := cu.ParseCrop(req.Crop)
-		if err != nil {
-			return passthrough.Result{}, fmt.Errorf("see: %w", err)
-		}
-		cropRect = &r
-	}
-	blocks := make([]passthrough.Block, 0, len(req.Paths)+1)
-	notes := make([]string, 0, len(req.Paths))
-	imgBlocks := make([]passthrough.Block, 0, len(req.Paths))
-	for _, p := range req.Paths {
-		raw, err := load(p)
-		if err != nil {
-			return passthrough.Result{}, fmt.Errorf("see %s: %w", p, err)
-		}
-		comp, mime, w, h, origW, origH, err := cu.CropAndCompressForTurn(raw, cropRect, cu.DefaultMaxWidth, 82)
-		if err != nil {
-			return passthrough.Result{}, fmt.Errorf("see %s: %w", p, err)
-		}
-		ext := strings.TrimPrefix(mime, "image/")
-		if cropRect != nil {
-			notes = append(notes, fmt.Sprintf("%s (crop %s from %dx%d -> %dx%d %s, %d KB)", p, strings.TrimSpace(req.Crop), origW, origH, w, h, ext, (len(comp)+1023)/1024))
-		} else {
-			notes = append(notes, fmt.Sprintf("%s (%dx%d %s, %d KB)", p, w, h, ext, (len(comp)+1023)/1024))
-		}
-		imgBlocks = append(imgBlocks, passthrough.Block{
-			Type: "image",
-			MIME: mime,
-			Data: base64.StdEncoding.EncodeToString(comp),
-		})
-	}
-	blocks = append(blocks, passthrough.TextBlock(strings.Join(notes, "\n")))
-	blocks = append(blocks, imgBlocks...)
-	return passthrough.Result{Content: blocks}, nil
 }
 
 func runSeeCLI(parent context.Context, args []string, out io.Writer) error {

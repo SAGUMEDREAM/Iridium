@@ -10,8 +10,8 @@ var invokeSource string
 
 // Extension assembles the standalone remote-file and tool plugin module each driver writes at launch.
 // Keep tool schemas and the JS entry point identical across providers.
-func Extension(source string) []byte {
-	spec, _ := json.Marshal(tools())
+func Extension(source string, only ...string) []byte {
+	spec, _ := json.Marshal(toolsFor(only))
 	return []byte(invokeSource + "\nconst irTools = " + string(spec) + ";\n" + source)
 }
 

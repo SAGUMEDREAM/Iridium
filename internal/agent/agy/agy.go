@@ -167,7 +167,7 @@ type Driver struct {
 	waiting     []string
 	outstanding []string
 	acked       map[string]chan struct{}
-	// toolImages holds mid-turn injected images keyed by tool name ("icu"/"see") so the matching
+	// toolImages holds mid-turn injected images keyed by tool name ("icu"/"read") so the matching
 	// completed MCP tool call records them as its transcript thumbnails.
 	toolImages map[string][][]agent.Image
 	// echoes: the texts of prompts recorded as they went out whose echo is still to come; agy
@@ -1158,11 +1158,23 @@ func toolTagForInject(text string) string {
 	switch {
 	case strings.Contains(text, "icu image attached") || strings.Contains(text, "icu:"):
 		return passthrough.ToolICU
-	case strings.Contains(text, "see image attached") || strings.Contains(text, "see:"):
-		return passthrough.ToolSee
+	case strings.Contains(text, "read image attached") || strings.Contains(text, "read:"):
+		return "read"
 	default:
 		return ""
 	}
+}
+
+func isSteeredRemoteRead(t tool, text string) bool {
+	if t.name != "read" || strings.TrimSpace(text) != "[1 image attached to this turn]" {
+		return false
+	}
+	in, _ := t.input.(map[string]any)
+	p, _ := in["file_path"].(string)
+	if p == "" {
+		p, _ = in["path"].(string)
+	}
+	return passthrough.IsVirtual(p)
 }
 
 func (d *Driver) takeToolImagesLocked(name string) json.RawMessage {
@@ -1523,7 +1535,7 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			d.withdrawFor(u.ToolCallID)
 			text := resultOf(u)
 			pic := imagesOf(u)
-			if live && pic == nil && (t.name == passthrough.ToolICU || t.name == passthrough.ToolSee) {
+			if live && pic == nil && (t.name == passthrough.ToolICU || isSteeredRemoteRead(t, text)) {
 				pic = d.takeToolImagesLocked(t.name)
 			}
 			if live && pic == nil {

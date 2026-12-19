@@ -108,31 +108,25 @@ plugin.apply({
     return null;
   },
 });
-assert.deepEqual([...tools.keys()].sort(), ["icu", "see"]);
+assert.deepEqual([...tools.keys()].sort(), ["icu"]);
 
-// 0. Registered icu & see tools invoke ir _tool and persist returned images as dsh attachments.
+// 0. Registered icu tool invokes ir _tool and persists returned images as dsh attachments.
 const icuOut = await tools.get("icu").execute({ computer: "host@mac", script: "shot" }, { signal: new AbortController().signal, agent: { session: { header: { cwd: process.cwd() } } } });
 assert.equal(icuOut.length, 2);
 assert.equal(icuOut[0].text, "ok:icu");
 assert.equal(icuOut[1].type, "image");
 assert.equal(icuOut[1].attachment.id, "att-1");
 
-const seeOut = await tools.get("see").execute({ paths: ["a.png"], crop: "0,0,10,10" }, { signal: new AbortController().signal, agent: { session: { header: { cwd: process.cwd() } } } });
-assert.equal(seeOut[0].text, "ok:see");
-assert.equal(seeOut[1].attachment.id, "att-2");
-
-// 1. tools/pre-execute gates icu on sandbox/plan mode, leaves see read-only, blocks grep/glob/bash/apply_patch on /@ir/...
+// 1. tools/pre-execute gates icu on sandbox/plan mode, blocks grep/glob/bash/apply_patch on /@ir/...
 const pre = (name, args) => hooks["tools/pre-execute"]({ name, arguments: args, agent: { session: {} } }, () => Promise.resolve({ kind: "allow" }));
 assert.equal((await pre("icu", { script: "shot" })).kind, "allow");
 sandboxMode = "workspace-write";
 assert.equal((await pre("icu", { script: "shot" })).kind, "ask");
 sandboxMode = "read-only";
 assert.equal((await pre("icu", { script: "shot" })).kind, "deny");
-assert.equal((await pre("see", { paths: ["a.png"] })).kind, "allow");
 sandboxMode = "danger-full-access";
 planActive = true;
 assert.equal((await pre("icu", { script: "shot" })).kind, "deny");
-assert.equal((await pre("see", { paths: ["a.png"] })).kind, "allow");
 planActive = false;
 assert.equal((await pre("grep", { path: "/@ir/host@Kumo-2/src" })).kind, "deny");
 assert.equal((await pre("glob", { path: "/@ir/host@Kumo-2/src" })).kind, "deny");

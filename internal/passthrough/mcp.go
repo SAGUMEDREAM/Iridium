@@ -15,7 +15,7 @@ const Server = "ir"
 // ToolICU is the internal tool name for visual computer use backed by ir-cu.
 const ToolICU = "icu"
 
-// ToolSee is the internal tool name for returning local or /@ir/ images to the model.
+// ToolSee is the historical internal tool name retained for transcript display.
 const ToolSee = "see"
 
 // ToolsFingerprint identifies the MCP/plugin tool contract for driver ToolsHash checks.
@@ -56,17 +56,25 @@ func isFileOp(tool string) bool {
 }
 
 func isMCPTool(tool string) bool {
-	return tool == ToolICU || tool == ToolSee
+	return isFileOp(tool) || tool == ToolICU
 }
 
-// isKnownTool includes historical tools (read/edit/write/ir_code) so older transcripts keep rendering cleanly.
+// isKnownTool includes historical tools (see/ir_code) so older transcripts keep rendering cleanly.
 func isKnownTool(tool string) bool {
-	return isFileOp(tool) || isMCPTool(tool) || tool == ToolCode
+	return isMCPTool(tool) || tool == ToolSee || tool == ToolCode
 }
 
 type object = map[string]any
 
 func tools() []object {
+	const remotePath = "/@ir/host@<node>/<path> or /@ir/<name>@<node>/<path>"
+	field := func(kind string) object { return object{"type": kind} }
+	fileSpec := func(name, description string, props object, required ...string) object {
+		props["file_path"] = object{"type": "string", "description": remotePath}
+		return object{"name": name, "description": description, "inputSchema": object{
+			"type": "object", "additionalProperties": false, "properties": props, "required": append([]string{"file_path"}, required...),
+		}}
+	}
 	icuSpec := object{
 		"name":        ToolICU,
 		"description": "Visual computer use on macOS, Windows or Linux (X11/VNC/Wayland; Link hosts host@<node>, computer connections with Computer Use enabled <name>@<node>, or local host). Pass a cu command or multi-line script; returns text and a compressed screenshot by default. Use windows, shot --window ID and screenshot coordinates. Input goes to the target window alone, even a covered one, never to the person's mouse; never activate an app to work around occlusion. One script runs several steps in one go, e.g. click, then scroll, or down/move/up for a custom drag.",
@@ -84,26 +92,26 @@ func tools() []object {
 			"required": []string{"script"},
 		},
 	}
-	seeSpec := object{
-		"name":        ToolSee,
-		"description": "Return 1..8 local or /@ir/ images directly in the tool result (WebP-compressed). Pass crop (x,y,w,h) on a single image to inspect a region.",
-		"inputSchema": object{
-			"type":                 "object",
-			"additionalProperties": false,
-			"properties": object{
-				"paths": object{
-					"type":        "array",
-					"items":       object{"type": "string"},
-					"minItems":    1,
-					"maxItems":    8,
-					"description": "Local or /@ir/<place>/<path> image paths (1..8)",
-				},
-				"crop": object{"type": "string", "description": "Optional pixel rectangle x,y,w,h (only valid when paths has 1 image)"},
-			},
-			"required": []string{"paths"},
-		},
+	return []object{
+		fileSpec("read",
+			"Read a remote /@ir/ text or image file. Optional 1-based line offset and line limit.",
+			object{"offset": field("integer"), "limit": field("integer")}),
+		fileSpec("edit",
+			"Replace exact text in a remote /@ir/ file read earlier. old_string must be unique unless replace_all is true.",
+			object{"old_string": field("string"), "new_string": field("string"), "replace_all": field("boolean")}, "old_string", "new_string"),
+		fileSpec("write",
+			"Create or overwrite a remote /@ir/ file. Read existing files first. Creates parent directories.",
+			object{"content": field("string")}, "content"),
+		icuSpec,
 	}
-	return []object{icuSpec, seeSpec}
+}
+
+func toolsFor(only []string) []object {
+	catalog := tools()
+	if len(only) != 0 {
+		catalog = slices.DeleteFunc(catalog, func(t object) bool { return !slices.Contains(only, t["name"].(string)) })
+	}
+	return catalog
 }
 
 type rpcRequest struct {
@@ -120,13 +128,10 @@ type MCP struct {
 	Only []string
 }
 
-// Serve runs a stdio MCP server exposing icu and see.
+// Serve runs a stdio MCP server exposing remote read/edit/write and icu (filtered by Only when set).
 func (m MCP) Serve(in io.Reader, out io.Writer, run func(Request) (Result, error)) error {
 	only := m.Only
-	catalog := tools()
-	if len(only) != 0 {
-		catalog = slices.DeleteFunc(catalog, func(t object) bool { return !slices.Contains(only, t["name"].(string)) })
-	}
+	catalog := toolsFor(only)
 	sc := bufio.NewScanner(in)
 	sc.Buffer(nil, 8<<20)
 	send := json.NewEncoder(out)
@@ -185,17 +190,22 @@ func ToolResponse(res Result, err error) object {
 }
 
 type toolArgs struct {
-	Computer string   `json:"computer,omitempty"`
-	Script   string   `json:"script,omitempty"`
-	Image    *bool    `json:"image,omitempty"`
-	Session  string   `json:"session,omitempty"`
-	NoZones  bool     `json:"no_zones,omitempty"`
-	Force    bool     `json:"force,omitempty"`
-	Paths    []string `json:"paths,omitempty"`
-	Crop     string   `json:"crop,omitempty"`
+	FilePath   string  `json:"file_path,omitempty"`
+	Offset     int     `json:"offset,omitempty"`
+	Limit      int     `json:"limit,omitempty"`
+	OldString  string  `json:"old_string,omitempty"`
+	NewString  *string `json:"new_string,omitempty"`
+	ReplaceAll bool    `json:"replace_all,omitempty"`
+	Content    *string `json:"content,omitempty"`
+	Computer   string  `json:"computer,omitempty"`
+	Script     string  `json:"script,omitempty"`
+	Image      *bool   `json:"image,omitempty"`
+	Session    string  `json:"session,omitempty"`
+	NoZones    bool    `json:"no_zones,omitempty"`
+	Force      bool    `json:"force,omitempty"`
 }
 
-// CallTool validates and dispatches an icu or see tool invocation from MCP or a native plugin.
+// CallTool validates and dispatches a remote file (read/edit/write) or icu tool invocation from MCP or a native plugin.
 func CallTool(name string, rawArgs json.RawMessage, run func(Request) (Result, error), only []string) (Result, error) {
 	if !isMCPTool(name) || len(only) > 0 && !slices.Contains(only, name) {
 		return Result{}, errors.New("unknown tool")
@@ -206,6 +216,18 @@ func CallTool(name string, rawArgs json.RawMessage, run func(Request) (Result, e
 			return Result{}, err
 		}
 	}
+	if isFileOp(name) {
+		return run(Request{
+			Op:     name,
+			Path:   a.FilePath,
+			Offset: a.Offset,
+			Limit:  a.Limit,
+			Old:    a.OldString,
+			New:    a.NewString,
+			All:    a.ReplaceAll,
+			Text:   a.Content,
+		})
+	}
 	noImage := a.Image != nil && !*a.Image
 	return run(Request{
 		Op:       name,
@@ -215,7 +237,5 @@ func CallTool(name string, rawArgs json.RawMessage, run func(Request) (Result, e
 		Session:  a.Session,
 		NoZones:  a.NoZones,
 		Force:    a.Force,
-		Paths:    a.Paths,
-		Crop:     a.Crop,
 	})
 }

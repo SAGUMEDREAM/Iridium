@@ -75,41 +75,7 @@ func TestICUToolImageAndNoImage(t *testing.T) {
 	}
 }
 
-// see tool returns compressed images (and supports crop on a single image).
-func TestSeeToolAndCrop(t *testing.T) {
-	raw := testPNGBytes(t)
-	load := func(p string) ([]byte, error) { return raw, nil }
-
-	res, err := runSeeTool(passthrough.Request{Op: passthrough.ToolSee, Paths: []string{"a.png"}, Crop: "2,2,8,6"}, load)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Content) != 2 || res.Content[0].Type != "text" || res.Content[1].Type != "image" {
-		t.Fatalf("unexpected content: %+v", res.Content)
-	}
-	if !strings.Contains(*res.Content[0].Text, "crop 2,2,8,6 from 16x12 -> 8x6") {
-		t.Fatalf("unexpected summary: %q", *res.Content[0].Text)
-	}
-	if res.Content[1].MIME != "image/webp" && res.Content[1].MIME != "image/jpeg" {
-		t.Fatalf("unexpected mime: %q", res.Content[1].MIME)
-	}
-	decoded, err := base64.StdEncoding.DecodeString(res.Content[1].Data)
-	if err != nil || len(decoded) == 0 {
-		t.Fatalf("invalid base64 image: %v", err)
-	}
-
-	// crop with multiple paths must be rejected.
-	if _, err := runSeeTool(passthrough.Request{Op: passthrough.ToolSee, Paths: []string{"a.png", "b.png"}, Crop: "0,0,4,4"}, load); err == nil {
-		t.Fatal("expected error for crop with multiple paths")
-	}
-
-	// out-of-bounds crop must be rejected.
-	if _, err := runSeeTool(passthrough.Request{Op: passthrough.ToolSee, Paths: []string{"a.png"}, Crop: "100,100,4,4"}, load); err == nil {
-		t.Fatal("expected error for out-of-bounds crop")
-	}
-}
-
-// MCP server forwards session credentials cleanly for remote see and icu calls.
+// MCP server forwards session credentials cleanly for remote read and icu calls, and rejects local read paths.
 func TestMCPAtComputer(t *testing.T) {
 	toolWorkspace(t)
 	const credential = "irs_test"
@@ -144,18 +110,19 @@ func TestMCPAtComputer(t *testing.T) {
 	t.Setenv("IRIDIUM_AGENT", "")
 
 	in := strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"see","arguments":{"paths":["/@ir/host@mac/tmp/a.png"]}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read","arguments":{"file_path":"/@ir/host@mac/tmp/a.png"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"icu","arguments":{"computer":"host@mac","script":"shot"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read","arguments":{"file_path":"/tmp/local.png"}}}`,
 	}, "\n") + "\n"
 	var out bytes.Buffer
 	if err := runFile([]string{"mcp"}, strings.NewReader(in), &out); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("got %d lines, want 2:\n%s", len(lines), out.String())
+	if len(lines) != 3 {
+		t.Fatalf("got %d lines, want 3:\n%s", len(lines), out.String())
 	}
-	for i, line := range lines {
+	for i, line := range lines[:2] {
 		var resp struct {
 			Result struct {
 				IsError bool                `json:"isError"`
@@ -165,9 +132,21 @@ func TestMCPAtComputer(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &resp); err != nil {
 			t.Fatalf("line %d decode: %v", i, err)
 		}
-		if resp.Result.IsError || len(resp.Result.Content) < 2 || resp.Result.Content[1].Type != "image" {
+		imgIdx := 0
+		if i == 1 {
+			imgIdx = 1
+		}
+		if resp.Result.IsError || len(resp.Result.Content) <= imgIdx || resp.Result.Content[imgIdx].Type != "image" {
 			t.Fatalf("line %d unexpected result: %s", i, line)
 		}
+	}
+	var localResp struct {
+		Result struct {
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[2]), &localResp); err != nil || !localResp.Result.IsError {
+		t.Fatalf("expected local read path rejected: %s (err=%v)", lines[2], err)
 	}
 }
 
@@ -230,7 +209,7 @@ func TestSeeCLICropAndSave(t *testing.T) {
 	}
 }
 
-// Under IRIDIUM_AGENT=agy, icu/see MCP calls steer images into the active turn and omit image
+// Under IRIDIUM_AGENT=agy, icu/read MCP calls steer images into the active turn and omit image
 // blocks from the MCP response so agy sees pixels in 1 round without offloading.
 func TestSteerImagesForAgy(t *testing.T) {
 	rawB64 := base64.StdEncoding.EncodeToString(testPNGBytes(t))
@@ -250,21 +229,15 @@ func TestSteerImagesForAgy(t *testing.T) {
 		t.Fatalf("expected text-only icu result after steer: %+v", icuOut)
 	}
 
-	// see result: steers multi-image Content blocks and leaves only text blocks.
+	// remote read image result: steers image and leaves text-only note.
 	got = api.InjectImages{}
-	seeIn := passthrough.Result{Content: []passthrough.Block{
-		passthrough.TextBlock("a.png (16x12 webp, 1 KB)"),
-		{Type: "image", MIME: "image/webp", Data: rawB64},
-		{Type: "image", MIME: "image/png", Data: rawB64},
-	}}
-	seeOut := steerImagesForAgy(passthrough.ToolSee, seeIn, injectOK)
-	if got.Tag != passthrough.ToolSee || len(got.Images) != 2 {
-		t.Fatalf("unexpected see inject: %+v", got)
+	readIn := passthrough.Result{MIME: "image/png", Image: "data:image/png;base64," + rawB64}
+	readOut := steerImagesForAgy("read", readIn, injectOK)
+	if got.Tag != "read" || len(got.Images) != 1 || got.Images[0].MIME != "image/png" {
+		t.Fatalf("unexpected read inject: %+v", got)
 	}
-	for _, b := range seeOut.Content {
-		if b.Type == "image" {
-			t.Fatalf("expected image blocks stripped after steer: %+v", seeOut.Content)
-		}
+	if readOut.Image != "" || readOut.Text != "[1 image attached to this turn]" {
+		t.Fatalf("expected text-only read result after steer: %+v", readOut)
 	}
 
 	// Fallback: if session is not running (Injected: false), keep original MCP image result intact.

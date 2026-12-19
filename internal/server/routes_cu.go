@@ -51,7 +51,7 @@ var allowedInjectMIME = map[string]bool{
 }
 
 // injectImage steers compressed images into the calling hosted session's active turn
-// (used when agy calls icu/see MCP tools, because agy offloads MCP inline images to disk).
+// (used when agy calls icu/read MCP tools, because agy offloads MCP inline images to disk).
 func (s *Server) injectImage(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if c.session == "" {

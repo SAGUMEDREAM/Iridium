@@ -19,8 +19,7 @@ Remote shells & copy: ir sh host@<node> | <name>@<node> | <place> <<'EOF', liter
 </ir>
 {{- end}}
 {{define "ir-tools" -}}
-{{if eq .Agent "agy"}}/@ir/ files: ir cp or ir sh; read_file/edit_file/write_file are local-disk only.{{else if eq .Agent "codex"}}/@ir/ files: ir cp or ir sh; apply_patch is local-disk only.{{else}}Prefer single-file read/edit/write for /@ir/ files.{{end}}
-Images: use the see tool to view 1..8 local or /@ir/ images (optional crop="x,y,w,h" on a single image).
+{{if eq .Agent "agy"}}/@ir/ files: use ir MCP read/edit/write (text & images) or ir cp/ir sh; read_file/edit_file/write_file are local-disk only (local images: read_file).{{else if eq .Agent "codex"}}/@ir/ files: use ir MCP read/edit/write (text & images) or ir cp/ir sh; apply_patch/view_image are local-disk only (local images: view_image).{{else if eq .Agent "dsh"}}Prefer single-file read/edit/write/read_image for /@ir/ files. Images: read_image (local or /@ir/).{{else if eq .Agent "claude"}}Prefer single-file Read/Edit/Write for /@ir/ files. Images: Read (local or /@ir/).{{else}}Prefer single-file read/edit/write for /@ir/ files. Images: read (local or /@ir/).{{end}}
 In shell, pass JSON bodies with `ir api ... @- <<'EOF'` (never pipe into a heredoc).
 {{- end}}
 {{define "resource-access" -}}
