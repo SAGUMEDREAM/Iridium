@@ -703,7 +703,7 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 			}
 		}
 		if as.Holders != nil {
-			s.noteFarSent(c.session, app, as.Holders)
+			as.HoldersSeq = s.noteFarSent(c.session, app, as.Holders)
 		}
 		as.Name = s.linkAgentName(c.session)
 		if c.linkCommand != nil && as.Name == "" {

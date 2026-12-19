@@ -8,10 +8,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func TestAuditNestedAndRevoke(t *testing.T) {
@@ -127,6 +130,137 @@ func TestAuditSelfRevokeStopsRemoteTerminal(t *testing.T) {
 	if err := c.s.checkMachine(nested, ""); err == nil {
 		t.Fatalf("nested ir checkMachine still passed after initiator self-revoked")
 	}
+}
+
+type offlineLinkClient struct {
+	serverlink.Client
+}
+
+func (offlineLinkClient) Online(string) bool { return false }
+
+// Genta #1229: if the peer running a remote terminal is offline when the
+// initiator self-revokes, the revoke stays dirty and stops the terminal on reconnect.
+func TestAuditOfflineRevokeStopsOnReconnect(t *testing.T) {
+	t.Parallel()
+	b, c := start(t), start(t)
+	pairNamed(t, c, b, "caller", "target")
+	lc, _ := c.s.links.Of(b.s.self)
+	alice := b.addPanel("alice")
+	who := b.s.personID(alice)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, who), api.MachineGrant{Admin: true}, nil)
+	waitLinkGrant(t, b, alice, c.s.self)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
+	sid := b.agentOf(ch)
+	states := b.watchTurn(sid)
+	b.speakTo(alice, ch, sid, "alice BUSY")
+	wantRunningHolders(t, states, who)
+	target := place.At("host", b.s.nodeName(c.s.self))
+	var held api.TermScreen
+	b.want(200, "agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: target, Line: "read answer", Wait: 1}, &held)
+	_, tid, ok := strings.Cut(held.Term, "/")
+	if !ok || !held.Running {
+		t.Fatal("test requires a running remote terminal")
+	}
+	x := c.s.terms.Get(tid)
+	if x == nil || x.LinkCommand == nil {
+		t.Fatal("remote terminal was not registered")
+	}
+	defer x.Stop()
+
+	// Simulate C offline while Alice self-revokes on B.
+	orig := b.s.linkc
+	b.s.linkc = offlineLinkClient{Client: orig}
+	b.withdraw(alice, sid, true, true)
+	if c.s.terms.Get(tid) == nil {
+		t.Fatal("terminal unexpectedly dropped while peer was offline")
+	}
+	// Restore connectivity and fire the Link OnChange reconnect hook.
+	b.s.linkc = orig
+	b.s.links.OnChange()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(15 * time.Millisecond) {
+		if c.s.terms.Get(tid) == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("remote terminal %s still running after reconnect", tid)
+		}
+	}
+	nested := caller{Identity: c.s.identity(b.s.self, alice, "alice"), agent: true, session: sid, via: b.s.self, linkFor: who, linkCommand: x.LinkCommand}
+	if err := c.s.checkMachine(nested, ""); err == nil {
+		t.Fatalf("nested ir checkMachine still passed after reconnect")
+	}
+}
+
+// Keita #1231 A: a Link agent request without the Holders header clears any
+// previous farTurns entry instead of reusing an earlier turn's holder list.
+func TestAuditAbsentHoldersClearsFarTurn(t *testing.T) {
+	t.Parallel()
+	b, c := start(t), start(t)
+	pairNamed(t, c, b, "caller", "target")
+	lc, _ := c.s.links.Of(b.s.self)
+	alice, bob := b.addPanel("alice"), b.addPanel("bob")
+	aliceID, bobID := b.s.personID(alice), b.s.personID(bob)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, aliceID), api.MachineGrant{Admin: true}, nil)
+	agentID := "agent:s-absent-clear"
+	withAlice := caller{
+		Identity:       c.s.identity(b.s.self, agentID, "agent"),
+		linkFor:        aliceID,
+		linkHolders:    aliceID,
+		linkHoldersSet: true,
+	}
+	if err := c.s.checkMachine(withAlice, ""); err != nil {
+		t.Fatalf("initial alice request refused: %v", err)
+	}
+	// A subsequent request without Holders (e.g., all holders filtered or legacy peer)
+	// must drop Alice's cached entry and evaluate only [For] (Bob, who lacks host Bash).
+	withoutHolders := caller{
+		Identity: c.s.identity(b.s.self, agentID, "agent"),
+		linkFor:  bobID,
+	}
+	if err := c.s.checkMachine(withoutHolders, ""); err == nil {
+		t.Fatal("absent Holders reused previous turn's cached Alice grant")
+	}
+	if _, ok := c.s.farTurnOf(b.s.self, agentID); ok {
+		t.Fatal("farTurns entry was not cleared on absent Holders header")
+	}
+}
+
+// Keita #1231 B: a user who is Restricted on B (no local host Bash) but Member
+// on C still gets a link callback token so nested ir can reach B for channel
+// work while remaining unable to use B's host.
+func TestAuditRestrictedCallbackRoundTrip(t *testing.T) {
+	t.Parallel()
+	b, c := start(t), start(t)
+	pairNamed(t, c, b, "caller", "target")
+	lc, _ := c.s.links.Of(b.s.self)
+	group, err := b.s.st.AddWorkspace("shared", b.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := b.addGuest("guest")
+	if err := b.s.setHostAccess(guest, store.Access{Guilds: []int64{group}}); err != nil {
+		t.Fatal(err)
+	}
+	guestID := b.s.personID(guest)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, guestID), api.MachineGrant{Admin: true}, nil)
+	waitLinkGrant(t, b, guest, c.s.self)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
+	if err := b.s.st.Assign(ch, group, true); err != nil {
+		t.Fatal(err)
+	}
+	sid := b.agentOf(ch)
+	states := b.watchTurn(sid)
+	b.speakTo(guest, ch, sid, "guest BUSY")
+	wantRunningHolders(t, states, guestID)
+	target := place.At("host", b.s.nodeName(c.s.self))
+	line := fmt.Sprintf("unset IRIDIUM_URL DSH_IRIDIUM_URL IRIDIUM_TOKEN; HOME=%q %q -test.run='^TestNestedTurnCommand$' -- nested-ir api GET internal/me --json >/dev/null && echo nested-ok", c.work, os.Args[0])
+	var sc api.TermScreen
+	b.want(200, "agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: target, Line: line, Wait: 5}, &sc)
+	if sc.Exit == nil || *sc.Exit != 0 || !strings.Contains(sc.Text, "nested-ok") {
+		t.Fatalf("restricted initiator callback failed: %.180s", sc.Text)
+	}
+	// The same session still cannot use B's own host.
+	b.want(403, "agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: place.At("host", b.s.ownName()), Line: "echo no"}, nil)
 }
 
 func TestAuditForAttribution(t *testing.T) {

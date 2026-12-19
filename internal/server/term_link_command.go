@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -20,42 +19,26 @@ type linkCallback struct {
 	origin  gate.Identity
 	termID  string
 	created time.Time
-	release func()
 }
 
 func (s *Server) registerLinkCallback(peerApp, session string, origin gate.Identity) string {
 	tok := randHex(16)
 	now := time.Now()
-	release, err := s.admit(caller{Identity: origin}, store.Host, access.NeedBash, func() {
-		s.linkCbMu.Lock()
-		delete(s.linkCallbacks, tok)
-		s.linkCbMu.Unlock()
-	})
-	if err != nil {
-		return ""
-	}
 	s.linkCbMu.Lock()
 	if s.linkCallbacks == nil {
 		s.linkCallbacks = map[string]linkCallback{}
 	}
-	var expired []func()
 	for k, v := range s.linkCallbacks {
 		limit := 24 * time.Hour
 		if v.termID == "" {
 			limit = 2 * time.Minute
 		}
 		if now.Sub(v.created) > limit {
-			if v.release != nil {
-				expired = append(expired, v.release)
-			}
 			delete(s.linkCallbacks, k)
 		}
 	}
-	s.linkCallbacks[tok] = linkCallback{peerApp: peerApp, session: session, origin: origin, created: now, release: release}
+	s.linkCallbacks[tok] = linkCallback{peerApp: peerApp, session: session, origin: origin, created: now}
 	s.linkCbMu.Unlock()
-	for _, rel := range expired {
-		rel()
-	}
 	return tok
 }
 
@@ -63,49 +46,37 @@ func (s *Server) finishLinkRunCallback(tok, termID string, keep bool) {
 	if tok == "" {
 		return
 	}
-	var rel func()
 	s.linkCbMu.Lock()
+	defer s.linkCbMu.Unlock()
 	cb, ok := s.linkCallbacks[tok]
-	if ok {
-		if !keep || termID == "" {
-			rel = cb.release
-			delete(s.linkCallbacks, tok)
-		} else {
-			cb.termID = termID
-			s.linkCallbacks[tok] = cb
-		}
+	if !ok {
+		return
 	}
-	s.linkCbMu.Unlock()
-	if rel != nil {
-		rel()
+	if !keep || termID == "" {
+		delete(s.linkCallbacks, tok)
+		return
 	}
+	cb.termID = termID
+	s.linkCallbacks[tok] = cb
 }
 
 func (s *Server) dropLinkTermCallback(termID string) {
 	if termID == "" {
 		return
 	}
-	var rels []func()
 	s.linkCbMu.Lock()
 	for k, v := range s.linkCallbacks {
 		if v.termID == termID {
-			if v.release != nil {
-				rels = append(rels, v.release)
-			}
 			delete(s.linkCallbacks, k)
 		}
 	}
 	s.linkCbMu.Unlock()
-	for _, rel := range rels {
-		rel()
-	}
 }
 
 func (s *Server) lookupLinkCallback(peerApp, session, tok string) (gate.Identity, bool) {
 	if peerApp == "" || session == "" || tok == "" {
 		return gate.Identity{}, false
 	}
-	var rel func()
 	s.linkCbMu.Lock()
 	cb, ok := s.linkCallbacks[tok]
 	if ok {
@@ -114,15 +85,11 @@ func (s *Server) lookupLinkCallback(peerApp, session, tok string) (gate.Identity
 			limit = 2 * time.Minute
 		}
 		if time.Since(cb.created) > limit {
-			rel = cb.release
 			delete(s.linkCallbacks, tok)
 			ok = false
 		}
 	}
 	s.linkCbMu.Unlock()
-	if rel != nil {
-		rel()
-	}
 	if !ok || cb.peerApp != peerApp || cb.session != session || !s.isRealInitiator(cb.origin) {
 		return gate.Identity{}, false
 	}

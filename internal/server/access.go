@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,7 @@ type caller struct {
 	linkFor        string
 	linkHolders    string
 	linkHoldersSet bool
+	linkHoldersSeq uint64
 	linkCallback   string
 	hops           string
 
@@ -97,6 +99,12 @@ func callerOf(r *http.Request) caller {
 	// A session's own TOKEN: its agent's ir, at the machine (docs/exec.md "远端的 ir").
 	id.Limited = id.Limited || r.Header.Get(serverlink.LimitedHeader) != ""
 	linkHoldersVals, linkHoldersSet := r.Header[serverlink.HoldersHeader]
+	var linkHoldersSeq uint64
+	if raw := r.Header.Get(serverlink.HoldersSeqHeader); raw != "" {
+		if v, err := strconv.ParseUint(raw, 10, 64); err == nil {
+			linkHoldersSeq = v
+		}
+	}
 	c := caller{
 		Identity:       id,
 		agent:          id.Session != "",
@@ -104,6 +112,7 @@ func callerOf(r *http.Request) caller {
 		linkFor:        r.Header.Get(serverlink.ForHeader),
 		linkHolders:    strings.Join(linkHoldersVals, " "),
 		linkHoldersSet: linkHoldersSet,
+		linkHoldersSeq: linkHoldersSeq,
 		linkCallback:   r.Header.Get(serverlink.CallbackHeader),
 		hops:           r.Header.Get(serverlink.HopsHeader),
 	}

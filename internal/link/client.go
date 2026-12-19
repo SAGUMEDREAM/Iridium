@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -31,6 +32,7 @@ import (
 // whole ID), told B with each call (_data.for).
 const ForHeader = "Iridium-Link-For"
 const HoldersHeader = "Iridium-Link-Holders"
+const HoldersSeqHeader = "Iridium-Link-Holders-Seq"
 const LimitedHeader = "Iridium-Link-Limited"
 const HopsHeader = "Iridium-Link-Hops"
 
@@ -41,10 +43,11 @@ type Login struct {
 	Runs            string
 	FaceVersion     string
 	Face            func() []byte
-	For      string
-	ForName  string
-	Holders  []string // nil: omitted (legacy peer); non-nil empty: all revoked
-	Hops     []string
+	For        string
+	ForName    string
+	Holders    []string // nil: omitted (legacy peer); non-nil empty: all revoked
+	HoldersSeq uint64   // monotonic sender sequence so stale requests cannot overwrite newer revokes
+	Hops       []string
 }
 
 // Client is a link as the server's remote channels use it.
@@ -306,8 +309,12 @@ func (l Login) headers(r *http.Request) {
 		r.Header.Set(ForHeader, l.For)
 	}
 	r.Header.Del(HoldersHeader)
+	r.Header.Del(HoldersSeqHeader)
 	if l.Holders != nil {
 		r.Header.Set(HoldersHeader, strings.Join(l.Holders, " "))
+		if l.HoldersSeq > 0 {
+			r.Header.Set(HoldersSeqHeader, strconv.FormatUint(l.HoldersSeq, 10))
+		}
 	}
 	if l.Limited {
 		r.Header.Set(LimitedHeader, "1")

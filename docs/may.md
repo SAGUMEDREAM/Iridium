@@ -27,8 +27,8 @@ func (s *Server) may(c caller, at string, need access.Need) error
 // admit：现在判一次 may；之后每次变更再判，判不过就调 stop。release 是操作自己结束时调的。
 func (s *Server) admit(c caller, at string, need access.Need, stop func()) (release func(), err error)
 
-// recheck：把 admit 登记过的全部重判一遍。任何变更都只调它。
-func (s *Server) recheck()
+// recheckLeases：把 admit 登记过的全部重判一遍。任何变更都只调它。
+func (s *Server) recheckLeases()
 ```
 
 - `at` 沿用名单的键：`host`、电脑 ID、`link:<ID>`、`secret:<NAME>`。
