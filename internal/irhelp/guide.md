@@ -18,7 +18,7 @@ Read this before answering how Iridium works, how to configure/share/connect it,
   - **Groups**: all, or the ones picked (including when 管理成员 is on).
   - No row is the default: a login of this node every kind, no group, no host shell; another Iridium's person its Link's 全部账号 (what the Link offers and shares), which is also the most any of its rows gets.
 - **Lite Bash & Credential rosters (2 tiers)**: The account that requested the connection code or created the credential is its owner. Grants are **Use / 使用** (login or `<node>/*` all local members) or **Manage / 管理** (use + edit roster).
-- **Turn identity & 403**: A turn carries its active holders' union (initiator plus interjecting Members); revocation or demotion stops open terminals and transfers immediately, even across Links. On 403, name the missing right and grantor; never route around it.
+- **Turn identity & 403**: Agent turns carry the union of their active holders' permissions (initiator plus interjecting Members). In-person operations (public toggle, Master change, out-of-root approval) cannot be self-approved by agents; quote the 403 message's required right and who can grant it.
 
 ## 3. Iridium Node & Addressing
 - **Iridium Node**: The server hosting agent processes, model subscriptions/quota, transcripts, roles, rosters, and credentials (`Settings › Iridium`). Compute stays on the node; files can live on the node or on machines connected via Lite Bash.
