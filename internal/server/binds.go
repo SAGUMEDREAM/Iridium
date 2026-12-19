@@ -629,22 +629,20 @@ func (s *Server) placesChanged(id string) {
 // linkedComputers combines bound peer computers of the active holders without
 // a network request at the start of a turn.
 func (s *Server) linkedComputers(c caller) []assemble.Computer {
-	holders, revoked := s.turnCandidates(c)
-	if len(holders) == 0 && !revoked {
-		holders = []gate.Identity{c.Identity}
-	}
+	hs, _ := s.holders(c)
 	var out []assemble.Computer
-	for _, h := range holders {
-		if !h.Web() && !h.Limited {
-			if b, ok := s.boundOf(h.ID()); ok {
+	for _, h := range hs {
+		id := h.Identity
+		if !id.Web() && !id.Limited {
+			if b, ok := s.boundOf(id.ID()); ok {
 				_, login, _ := ident.Login(b.Here)
-				h = s.webWho(login, "")
+				id = s.webWho(login, "")
 			}
 		}
-		if !h.Web() {
+		if !id.Web() {
 			continue
 		}
-		out = append(out, s.pairComputers(h)...)
+		out = append(out, s.pairComputers(id)...)
 	}
 	slices.SortFunc(out, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
 	return slices.CompactFunc(out, func(a, b assemble.Computer) bool { return a.Name == b.Name })

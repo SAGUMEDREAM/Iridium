@@ -1179,85 +1179,39 @@ func (s *Server) holdsFarRole(id string, o gate.Identity) bool {
 	return known && (g.Admin || g.Bash)
 }
 
-// turnMay is the single place that evaluates a running turn's active non-revoked holders as a
-// union against a per-resource check (#253, #359, #361, #369). When governed is true, ONLY current
-// non-revoked holders are tried — never a stale request-start c.Identity. err is nil only when a
-// holder satisfied check; on failure without full revocation, picked is the first holder and err is
-// its error. When allRevoked is true, err is non-nil (errNonGuestOnly) and picked is zero.
-func (s *Server) turnMay(c caller, check func(caller) error) (picked caller, err error, governed, allRevoked bool) {
-	holders, revoked := s.turnCandidates(c)
-	return selectHolder(c, holders, revoked, check)
-}
-
-// A Link request must pick its login and carry the other computer holders
-// from the same live snapshot. A nested command stays with its opener.
-func (s *Server) turnCandidates(c caller) ([]gate.Identity, bool) {
-	if s == nil || !c.byAgent() || c.session == "" || c.linkCommand != nil {
-		return nil, false
-	}
-	return s.liveTurnHolders(c.session)
-}
-
-func selectHolder(c caller, holders []gate.Identity, allRev bool, check func(caller) error) (picked caller, err error, governed, allRevoked bool) {
-	if allRev {
-		return caller{}, errNonGuestOnly, true, true
-	}
-	if len(holders) == 0 {
-		return caller{}, nil, false, false
-	}
-	var first caller
-	var firstErr error
-	for i, h := range holders {
-		alt := c
-		if !(h.App == c.App && h.Login == c.Login && h.Limited == c.Limited) {
-			alt.Identity = h
-			alt.Identity.Session = c.session
-			alt.linkFor = ""
-		}
-		if i == 0 {
-			first = alt
-		}
-		e := check(alt)
-		if e == nil {
-			return alt, nil, true, false
-		}
-		if firstErr == nil {
-			firstErr = e
-		}
-	}
-	return first, firstErr, true, false
-}
-
 // turnHolderActive reports whether o still holds an unrevoked permission on session id's turn
-// (true when id has no governed turn record). Reuses turnMay so there is only one holder loop.
+// (true when id has no governed turn record). Reuses holders so there is only one holder source.
 func (s *Server) turnHolderActive(id string, o gate.Identity) bool {
+	hs, allRev := s.holders(caller{Identity: o, agent: true, session: id})
+	if allRev {
+		return false
+	}
 	want := s.holderKey(o)
-	_, err, governed, allRev := s.turnMay(caller{Identity: o, agent: true, session: id}, func(h caller) error {
+	for _, h := range hs {
 		if s.holderKey(h.Identity) == want {
-			return nil
+			return true
 		}
-		return errNonGuestOnly
-	})
-	return !governed || (!allRev && err == nil)
+	}
+	return false
 }
 
 // effectiveTurnHolder picks a single non-revoked holder for actsAs (used by host-level routes that
 // inspect caller.Identity directly): prefers the first Member/Master over a Restricted initiator
 // so host-level authorization sees an interjecting Member without altering originOf (#359, #388).
 func (s *Server) effectiveTurnHolder(id string) (who gate.Identity, ok, allRevoked bool) {
-	picked, _, governed, allRev := s.turnMay(caller{agent: true, session: id}, func(h caller) error {
-		if s.identityRole(h.Identity) != "restricted" {
-			return nil
-		}
-		return errNonGuestOnly
-	})
+	hs, allRev := s.holders(caller{agent: true, session: id})
 	if allRev {
 		return s.noOne(), false, true
 	}
-	if !governed {
+	if len(hs) == 0 || (hs[0].Login == "" && hs[0].App == "") {
 		return gate.Identity{}, false, false
 	}
-	return picked.Identity, true, false
+	for _, h := range hs {
+		if s.identityRole(h.Identity) != "restricted" {
+			return h.Identity, true, false
+		}
+	}
+	return hs[0].Identity, true, false
 }
 
 func (s *Server) turnRevoked(id string) bool {

@@ -67,29 +67,24 @@ func (s *Server) hostRow(id gate.Identity) (store.Access, bool) {
 // agentRights: c may use kind here, and offer it over a Link. An agent in a turn acts as its
 // turn's people may.
 func (s *Server) agentRights(c caller, kind api.Agent) (use, link bool) {
-	of := func(h caller) (bool, bool) {
+	hs, revoked := s.holders(c)
+	if revoked {
+		return false, false
+	}
+	for _, h := range hs {
 		a := s.harnessOf(h)
 		u := api.MachineGrant(a).Uses(kind)
-		return u, u && (a.Admin || a.ShareLink) && (h.Web() || h.Host())
-	}
-	if _, err, governed, allRev := s.turnMay(c, func(h caller) error {
-		if u, _ := of(h); u {
-			return nil
-		}
-		return errNonGuestOnly
-	}); governed {
-		if allRev {
-			return false, false
-		}
-		_, lerr, _, _ := s.turnMay(c, func(h caller) error {
-			if _, l := of(h); l {
-				return nil
+		if u {
+			use = true
+			if (a.Admin || a.ShareLink) && (h.Web() || h.Host()) {
+				link = true
 			}
-			return errNonGuestOnly
-		})
-		return err == nil, lerr == nil
+		}
+		if use && link {
+			return true, true
+		}
 	}
-	return of(c)
+	return use, link
 }
 
 // mayStart is nil when c may start a session of kind here.

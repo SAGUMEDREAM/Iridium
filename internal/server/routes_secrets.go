@@ -128,32 +128,31 @@ func (s *Server) terminalName(id string) string {
 // agent: Master and admin rows manage, any row uses, "<node>/*" for every person here.
 // An agent manages as its turn's person (inPerson).
 func (s *Server) secretRights(c caller, name string) (use, manage bool) {
-	if _, err, governed, allRev := s.turnMay(c, func(h caller) error {
-		if h.Host() || s.can(h.Identity, store.SecretMachine(name)).Bash {
-			return nil
-		}
-		return errSecretManage
-	}); governed {
-		if allRev {
-			return false, false
-		}
-		use = err == nil
-		if s.inPerson(c) {
-			_, merr, _, _ := s.turnMay(c, func(h caller) error {
-				if h.Host() || s.can(h.Identity, store.SecretMachine(name)).Admin {
-					return nil
-				}
-				return errSecretManage
-			})
-			manage = merr == nil
-		}
-		return use, manage
+	hs, revoked := s.holders(c)
+	if revoked {
+		return false, false
 	}
-	if c.Host() {
-		return true, s.inPerson(c)
+	inPerson := s.inPerson(c)
+	for _, h := range hs {
+		if h.Host() {
+			use = true
+			if inPerson {
+				manage = true
+			}
+		} else {
+			a := s.can(h.Identity, store.SecretMachine(name))
+			if a.Bash {
+				use = true
+			}
+			if a.Admin && inPerson {
+				manage = true
+			}
+		}
+		if use && (manage || !inPerson) {
+			break
+		}
 	}
-	a := s.can(c.Identity, store.SecretMachine(name))
-	return a.Bash, a.Admin && s.inPerson(c)
+	return use, manage
 }
 
 // secretMaster is who becomes the Master of a credential c stores first: c's login, any login of

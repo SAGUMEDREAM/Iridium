@@ -648,7 +648,7 @@ func newestOf(raw json.RawMessage) int64 {
 // forwarding to the Iridium app that runs that session, where it goes as the person its turn is
 // for; a person by its login, name and face; each with the person its turn is for (c's identity).
 func (s *Server) linkLogin(c caller, app string) serverlink.Login {
-	holders, allRev := s.turnCandidates(c)
+	hs, allRev := s.holders(c)
 	if allRev {
 		c.Identity = s.noOne()
 		c.Identity.Session = c.session
@@ -697,9 +697,9 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 		as.ID = ident.AgentPrefix + c.session
 		// Carry every active holder verbatim (plus the original remote ID when
 		// bound on this relay) so the destination decides live in one pass.
-		if !linkedCommand && !allRev && len(holders) > 0 {
-			list := make([]string, 0, len(holders)*2)
-			seen := make(map[string]bool, len(holders)*2)
+		if !linkedCommand && !allRev && len(hs) > 0 {
+			list := make([]string, 0, len(hs)*2)
+			seen := make(map[string]bool, len(hs)*2)
 			add := func(who string) {
 				node, login, ok := ident.Login(who)
 				if !ok || !ident.ValidNode(node) || node == app || !validLogin(login) || seen[who] {
@@ -708,8 +708,8 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 				seen[who] = true
 				list = append(list, who)
 			}
-			for _, h := range holders {
-				hFull, _ := s.linkPerson(h)
+			for _, h := range hs {
+				hFull, _ := s.linkPerson(h.Identity)
 				if h.Node && !h.Web() && h.App != app {
 					if hFull != "" && hFull != s.personID(gate.HostID) {
 						add(hFull)
