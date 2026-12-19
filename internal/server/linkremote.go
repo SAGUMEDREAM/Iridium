@@ -357,7 +357,7 @@ func (s *Server) readsShared(c caller, app string) error {
 	}
 	if c.Web() {
 		if a, known := s.receivedGrant(c, app); known {
-			if a.All || len(a.Guilds) > 0 || s.hasAll(c) && s.offersTo(app) {
+			if a.All || len(a.Guilds) > 0 || s.receivedHasShares(a, app) || s.hasAll(c) && s.offersTo(app) {
 				return nil
 			}
 			// Given there, on that Iridium's Link to this one: its Admin's to give.
@@ -376,7 +376,7 @@ func (s *Server) readsShared(c caller, app string) error {
 			if peer.Web() {
 				return s.readsShared(peer, app)
 			}
-			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0) {
+			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0 || s.receivedHasShares(a, app)) {
 				return nil
 			}
 		}
@@ -387,7 +387,7 @@ func (s *Server) readsShared(c caller, app string) error {
 			if peer.Web() {
 				return s.readsShared(peer, app)
 			}
-			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0) {
+			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0 || s.receivedHasShares(a, app)) {
 				return nil
 			}
 		}

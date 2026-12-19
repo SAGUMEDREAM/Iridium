@@ -1778,10 +1778,10 @@ export function ConsolePage({
                 const aOn = agOn && p.agent;
                 const any = sOn || cOn || aOn;
                 const statText = any
-                  ? typeof p.rtt === "number" && p.rtt > 0
-                    ? `${p.rtt} ms`
-                    : p.online === false
-                      ? w("已断开")
+                  ? p.online === false
+                    ? w("已断开")
+                    : typeof p.rtt === "number" && p.rtt > 0
+                      ? `${p.rtt} ms`
                       : w("已连接")
                   : w("仅浏览");
                 const detailOpen = detailUrl === p.url;
@@ -1825,7 +1825,7 @@ export function ConsolePage({
                         )}
                         <span className="truncate text-sm font-medium text-ink">{p.name || p.host || p.url}</span>
                         <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-3 max-[680px]:hidden">
-                          <Lamp tone={any ? "on" : "off"} />
+                          <Lamp tone={any && p.online !== false ? "on" : "off"} />
                           <span className="tabular-nums">{statText}</span>
                         </span>
                       </Popover.Trigger>

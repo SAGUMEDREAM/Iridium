@@ -13,7 +13,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardE
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
 import { quotaAccountKey } from "./quota";
-import { adminBash, useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
+import { adminBash, useApps, useHostAccess, useMachines, useMe, useUpdate, versionShown } from "./data";
 import { openGame } from "./game/open";
 import { useChangelog, useHomeSums } from "./home/data";
 import { VersionKey } from "./home/version";
@@ -28,7 +28,8 @@ import { usageAhead } from "./usage";
 export function useHomeDock() {
   const full = useHostAccess();
   const me = useMe().data;
-  const shut = !!me && !full;
+  const machines = useMachines();
+  const shut = !!me && !full && machines.length === 0;
   const host = useApps().data?.apps.find((a) => a.host);
   const shell = host ? mayShell(host, me) : !!me?.shell;
   const sums = useHomeSums();

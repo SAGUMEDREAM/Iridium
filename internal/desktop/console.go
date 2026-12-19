@@ -269,6 +269,10 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		}
 		link := rec.Links[s.URL]
 		online := link.Up || strings.HasPrefix(rec.Joins[s.URL], "已连接") || strings.HasPrefix(rec.Joins[s.URL], "可访问")
+		rtt := int(link.RTT)
+		if !online {
+			rtt = 0
+		}
 		peerRoots := s.Roots
 		if peerRoots == nil {
 			peerRoots = []string{}
@@ -281,7 +285,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 			Title:            s.Title,
 			Host:             hostOf(s.URL),
 			Face:             s.Face,
-			RTT:              int(link.RTT),
+			RTT:              rtt,
 			Online:           online,
 			LoggedIn:         s.LoggedIn,
 			UserName:         s.Name,

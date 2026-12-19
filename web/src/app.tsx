@@ -21,7 +21,7 @@ import { firstScreen, mayPrefetch} from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { adminBash, agentsQ, canUseHost, cuHostsQ, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { adminBash, agentsQ, canUseHost, cuHostsQ, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMachines, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
@@ -448,12 +448,13 @@ export function App() {
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesEver, setFilesEver] = useState(false);
   const lastFilesPayload = useRef<BrowseAt | undefined>(undefined);
-  // The file browser and what is made from it (在此新建) are a non-guest's (docs/api.md
-  // "身份"): a guest has neither key nor window.
-  const filesAllowed = full;
+  const machines = useMachines();
+  // The file browser and what is made from it (在此新建) are open to users with host access or
+  // at least one paired computer (docs/api.md "身份").
+  const filesAllowed = full || machines.length > 0;
   // A place no listed group holds, pressed (places.ts): the file browser there, 在此新建 in it.
   useEffect(() => onCreateAt((p) => filesAllowed && filesHandle.openWithPayload(p)), [filesAllowed, filesHandle]);
-  const filesMachine = session?.computer ?? "";
+  const filesMachine = session?.computer || (full ? "" : (machines.find((m) => m.online)?.id ?? machines[0]?.id ?? ""));
   const filesPath = session?.cwd ?? "";
   useEffect(() => {
     if (!filesAllowed || (!phone && open)) return;
@@ -710,7 +711,8 @@ export function App() {
       </FileWindow>
     </Dialog.Root>
   );
-  const newGroupWindow = phone && full && (
+  const canCreateGroup = full || (!!meNow?.login && machines.some((m) => m.owner?.id === meNow.login));
+  const newGroupWindow = phone && canCreateGroup && (
     <Dialog.Root open={newGroupOpen} onOpenChange={(o) => { if (!o && filesOpen) return; setNewGroupOpen(o); }}>
       <FileWindow className="@container">
         <Suspense fallback={<Waiting />}>

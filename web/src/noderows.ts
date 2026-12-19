@@ -49,7 +49,7 @@ let nodesWere: string | undefined;
 function useNodeAccess() {
   const me = useMe().data;
   const apps = useApps().data?.apps;
-  return canUseAll(me) || !!apps?.some((a) => !!(canUseAll(a.linkGrant) || a.linkGrant?.guilds?.length));
+  return canUseAll(me) || !!apps?.some((a) => !!(canUseAll(a.linkGrant) || a.linkGrant?.guilds?.length || a.shares?.length));
 }
 
 export function useNodeRows(): NodeRows {

@@ -161,6 +161,85 @@ func TestCreateGuild(t *testing.T) {
 		t.Errorf("groups: %+v", ws)
 	}
 
+	// Computer owner without host Bash can create a group on their own computer and immediately
+	// see it in GET /v1/internal/guilds without gaining host Bash, Admin, All, or Harness.
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "guestowner"}, &inv)
+	guestOwner := enter(l, inv.URL)
+	var goMe api.Me
+	if code := guestOwner.do("GET", "/v1/internal/me", nil, &goMe); code != 200 {
+		t.Fatalf("guestOwner me: %d", code)
+	}
+	if code, _, e := l.pairFrom("", api.PairRequest{Name: "win", OS: "windows", MachineID: "win-hash"}); code != 200 {
+		t.Fatalf("pair win: %d %+v", code, e)
+	}
+	ndWin := l.pending()
+	l.s.asks.take(ndWin.ID)
+	tokWin, err := l.s.pairAllowed(ndWin, goMe.Login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	homeWin := t.TempDir()
+	exeWin, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tokWin.Token, State: t.TempDir(),
+		Logf: t.Logf, MachineID: "win-hash", Home: homeWin, Shell: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctxWin, cancelWin := context.WithCancel(context.Background())
+	doneWin := make(chan struct{})
+	go func() { _ = exeWin.Run(ctxWin); close(doneWin) }()
+	t.Cleanup(func() { cancelWin(); <-doneWin; exeWin.Close() })
+	winID := tokWin.App.ID
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if mc := l.s.Remote.Find(winID); mc != nil {
+			if _, ok := mc.Hello(); ok {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("win never connected")
+		}
+	}
+	winProj := filepath.Join(homeWin, "guestproj")
+	if err := os.MkdirAll(winProj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var gGuest api.Workspace
+	if code := guestOwner.do("POST", route, api.NewGuild{Path: atComputer("win", filepath.ToSlash(winProj))}, &gGuest); code != 200 {
+		t.Fatalf("guestowner creating group on own computer: %d", code)
+	}
+	var hostAccess api.MachineAccess
+	if code := l.do("socket", "GET", "/v1/internal/machines/host/access", nil, &hostAccess); code != 200 {
+		t.Fatalf("host access: %d", code)
+	}
+	foundOwner := false
+	for _, u := range hostAccess.Users {
+		if u.Who == l.s.personID(goMe.Login) {
+			foundOwner = true
+			if u.Admin || u.Bash || u.All {
+				t.Fatalf("grantOwnGuild unexpectedly escalated guestowner: %+v", u)
+			}
+			has := false
+			for _, id := range u.Guilds {
+				if id == gGuest.ID {
+					has = true
+				}
+			}
+			if !has {
+				t.Fatalf("grantOwnGuild missing new group %d: %+v", gGuest.ID, u)
+			}
+		}
+	}
+	if !foundOwner {
+		t.Fatal("guestowner host row missing after creating computer group")
+	}
+	if !l.s.guildSeen(caller{Identity: l.s.webWho(goMe.Login, "")}, gGuest) {
+		t.Fatalf("guestowner cannot see newly created computer group %+v", gGuest)
+	}
+	// Still cannot create a group on the server itself.
+	if code := guestOwner.do("POST", route, api.NewGuild{Path: atHost(proj)}, nil); code != 403 {
+		t.Fatalf("guestowner creating group on host: %d, want 403", code)
+	}
+
 	stop()
 	for deadline := time.Now().Add(10 * time.Second); online(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {

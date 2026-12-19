@@ -19,7 +19,7 @@ import { size } from "./chat/files";
 import { previewKind } from "./chat/preview-lib";
 import { Choose, type ChooseOption } from "./choose";
 import { systems } from "./apps";
-import { useApps, useMachines, useMe } from "./data";
+import { canUseHost, useApps, useMachines, useMe } from "./data";
 import { t } from "./i18n";
 import { isRootFolder, MachineFace, NodePlace, pathAtMachine } from "./machines";
 import { NODE_TYPE, nodeIn } from "./node";
@@ -90,8 +90,11 @@ function pathTrail(dir: string) {
 export default function FileBrowser({ machine: initialMachine, path: initialPath, within, workspace, embedded, pick }: { machine: string; path: string; within?: string; workspace?: number; embedded?: boolean; pick?: BrowsePick }) {
   const Title = embedded ? "h2" : Dialog.Title;
   const Close = embedded ? "button" : Dialog.Close;
+  const me = useMe().data;
+  const full = canUseHost(me);
   const machines = useMachines(true);
-  const [machine, setMachine] = useState(initialMachine);
+  const fallbackMachine = full ? "" : (machines.find((m) => m.id && m.online)?.id ?? machines.find((m) => m.id)?.id ?? "");
+  const [machine, setMachine] = useState(initialMachine || fallbackMachine);
   const [path, setPath] = useState(initialPath);
   const [typed, setTyped] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -105,7 +108,6 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   if (selected && folders.data && !file) setSelected(null);
   const computer = machines.find((m) => m.id === machine);
   // Whether who looks may open a shell at the computer shown (its key beside 在此新建).
-  const me = useMe().data;
   const apps = useApps().data?.apps;
   const app = apps?.find((a) => (machine ? a.id === machine && !a.host : a.host));
   const shell = !!app && mayShell(app, me);
@@ -114,16 +116,18 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   const nodes = (apps ?? []).filter((a) => a.type === NODE_TYPE && (!a.linkGrant || a.linkGrant.bash)).map((a) => nodeIn(a.id, apps));
   const node = nodes.find((n) => n.id === machine);
   const computers: ChooseOption[] = [
-    {
-      value: "",
-      group: t("browse.thisServer"),
-      label: (
-        <span className="flex min-w-0 items-center gap-2">
-          <ServerFace size={20} badge={false} />
-          <span className="truncate font-medium">{t("browse.localServer")}</span>
-        </span>
-      ),
-    },
+    ...(full
+      ? [{
+          value: "",
+          group: t("browse.thisServer"),
+          label: (
+            <span className="flex min-w-0 items-center gap-2">
+              <ServerFace size={20} badge={false} />
+              <span className="truncate font-medium">{t("browse.localServer")}</span>
+            </span>
+          ),
+        }]
+      : []),
     ...machines.filter((m) => m.id).map((m) => ({
       value: m.id,
       group: t("browse.myComputers"),
@@ -200,13 +204,14 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
     setSelected(name);
   }, []);
   const copyChatLink = (path: string) => void copyText(placeMention({ machine, path }, machines));
-  // A folder made a group (guilds.ts makeGroup; kumo + Mio, 2026-12-08), here only (not at
-  // another computer or another Iridium): the window shut, its row named in the list.
+  // A folder made a group (guilds.ts makeGroup; kumo + Mio, 2026-12-08), on this server or a
+  // paired computer: the window shut, its row named in the list.
   const handle = useContext(FileBrowserHandle);
-  const group = (path: string) => void makeGroup({ path: nativeAt(computer, path) }).then((g) => g && handle?.close());
+  const group = (path: string) => void makeGroup({ ...(machine ? { machine } : {}), path: nativeAt(computer, path) }).then((g) => g && handle?.close());
   // A folder's chat link names its machine too; an absolute path is plain, as that machine writes it.
+  const ownsPlace = !machine || (!!me?.login && computer?.owner?.id === me.login);
   const copyActions = (path: string, directory: boolean): MenuItem[] => [
-    ...(directory && !node && !machine && !isRootFolder(path, computer) ? [{ icon: <Group size={15} />, label: t("group.make"), run: () => group(path) }] : []),
+    ...(directory && !node && ownsPlace && !isRootFolder(path, computer) ? [{ icon: <Group size={15} />, label: t("group.make"), run: () => group(path) }] : []),
     ...(directory ? [{ icon: <Link2 size={15} />, label: t("browse.copyChatLink"), run: () => copyChatLink(path) }] : []),
     { icon: <Copy size={15} />, label: t("browse.copyAbsolutePath"), run: () => void copyText(nativeAt(computer, path)) },
   ];

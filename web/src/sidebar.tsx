@@ -1245,7 +1245,8 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
   const [creating, setCreating] = useState(false);
   const [pickingChannel, setPickingChannel] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
-  const canCreate = canUseHost(me);
+  const machines = useMachines();
+  const canCreate = canUseHost(me) || (!!me?.login && machines.some((m) => m.owner?.id === me.login));
   const pickable = usePickableGroups(p.tree);
   useAhead(canCreate ? GroupEdit.ahead : undefined, [canCreate]);
   const warm = () => {
@@ -2793,7 +2794,8 @@ function Empty({ tree }: { tree: Tree }) {
   const listed = useList() !== undefined;
   const down = useLink().live === false;
   const me = useMe().data;
-  const canCreate = canUseHost(me);
+  const machines = useMachines();
+  const canCreate = canUseHost(me) || (!!me?.login && machines.some((m) => m.owner?.id === me.login));
   const pickable = usePickableGroups(tree);
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [pickingChannel, setPickingChannel] = useState(false);

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,7 +47,7 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	path, ok := s.guildPath(w, r, req.Path)
+	path, isComputer, ok := s.guildPath(w, r, req.Path)
 	if !ok {
 		return
 	}
@@ -55,72 +56,119 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 		s.discoverError(w, err)
 		return
 	}
+	if c := callerOf(r); isComputer && c.Web() && !s.hasAll(c) {
+		if err := s.grantOwnGuild(c.ID(), g.ID); err != nil {
+			s.error(w, r, err)
+			return
+		}
+	}
 	if path != "" {
 		s.adoptInto(r.Context(), g.ID)
 	}
 	reply(w, http.StatusOK, g)
 }
 
+func (s *Server) grantOwnGuild(who string, gid int64) error {
+	if who == "" || s.st == nil {
+		return nil
+	}
+	s.accessMu.Lock()
+	list, err := s.st.AccessList(store.Host)
+	if err != nil {
+		s.accessMu.Unlock()
+		return err
+	}
+	if list.Master == who {
+		s.accessMu.Unlock()
+		return nil
+	}
+	row, exists := list.Users[who]
+	if row.All || slices.Contains(row.Guilds, gid) {
+		s.accessMu.Unlock()
+		return nil
+	}
+	if !exists {
+		row.Harness = []string{}
+	} else {
+		// Preserve existing harness and bash without re-triggering store.ChangeAccess's Bash derivation.
+		row.Harness = nil
+	}
+	row.Guilds = append(slices.Clone(row.Guilds), gid)
+	err = s.st.ChangeAccess(store.Host, who, list.Master, &row)
+	s.accessMu.Unlock()
+	if err != nil {
+		return err
+	}
+	s.accessUpdated(store.Host, who)
+	return nil
+}
+
 // guildPath validates the same place on creation and rebinding. A group on this
 // Iridium may be unbound (""), or bound to a folder on this host, a connected
 // computer the caller may use, or a linked Iridium sharing that folder (kumo, 2026-12-14).
-func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) (string, bool) {
+func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) (string, bool, bool) {
 	c := callerOf(r)
 	if path == "" {
 		if err := s.needNonGuest(c); err != nil {
 			s.error(w, r, err)
-			return "", false
+			return "", false, false
 		}
-		return "", true
+		return "", false, true
 	}
 	if strings.TrimSpace(path) == "" {
 		fail(w, http.StatusBadRequest, "no folder path")
-		return "", false
+		return "", false, false
 	}
 	at, _, err := s.placeOf(c, path)
 	if err != nil {
 		s.error(w, r, err)
-		return "", false
-	}
-	if err := s.needNonGuest(c); err != nil {
-		s.error(w, r, err)
-		return "", false
+		return "", false, false
 	}
 	var targetApp string
+	var isComputer bool
 	switch at.Kind {
 	case placeHere:
+		if err := s.needNonGuest(c); err != nil {
+			s.error(w, r, err)
+			return "", false, false
+		}
 		at = localAt("")
 	case placeComputer:
 		computer, err := s.computerRef(at.ID)
 		if err != nil {
 			s.error(w, r, err)
-			return "", false
+			return "", false, false
 		}
 		if err := s.usesComputer(c, computer); err != nil {
 			s.error(w, r, err)
-			return "", false
+			return "", false, false
+		}
+		if !s.ownComputer(c, computer) {
+			s.forbid(w, r, errNotOwner)
+			return "", false, false
 		}
 		targetApp = computer
+		isComputer = true
 		at = localAt(computer)
 	case placeNode:
 		if err := s.readsShared(c, at.ID); err != nil {
 			s.forbid(w, r, err)
-			return "", false
+			return "", false, false
 		}
 		targetApp = at.ID
 	default:
 		refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped on that Iridium, not on "+s.ownName())
-		return "", false
+		return "", false, false
 	}
 	fold, err := s.folder(r.Context(), c, at)
 	if err != nil {
 		s.folderFault(w, r, err)
-		return "", false
+		return "", false, false
 	}
 	p, err := s.pathAt(c, fold, path)
 	if err != nil {
 		s.error(w, r, err)
-		return "", false
+		return "", false, false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
@@ -128,18 +176,18 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 	switch {
 	case err != nil && folder.IsComputer(err):
 		s.remoteError(w, err)
-		return "", false
+		return "", false, false
 	case errors.Is(err, fs.ErrNotExist):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
-		return "", false
+		return "", false, false
 	case err != nil:
 		s.folderError(w, r, err)
-		return "", false
+		return "", false, false
 	case st.Type != "dir":
 		fail(w, http.StatusBadRequest, "not a folder: "+p)
-		return "", false
+		return "", false, false
 	}
-	return place.Key(place.Place{App: targetApp, Path: p}), true
+	return place.Key(place.Place{App: targetApp, Path: p}), isComputer, true
 }
 
 // adoptInto puts in group ws the rows in none, not put there by hand, whose folder it is the
@@ -220,7 +268,7 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 			s.discoverError(w, e)
 			return
 		}
-		path, ok := s.guildPath(w, r, *req.Path)
+		path, _, ok := s.guildPath(w, r, *req.Path)
 		if !ok {
 			return
 		}

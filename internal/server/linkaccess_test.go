@@ -545,3 +545,57 @@ func TestLinkHarnessDecoupledFromGroups(t *testing.T) {
 		t.Fatalf("legacy b.ebb858b view: far=%t shares=%v", app.Far, app.Shares)
 	}
 }
+
+func TestReadsSharedAllowsHarnessOnly(t *testing.T) {
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	peer := a.s.self
+	hostAdmin := b.addPanel("boss")
+	restricted := b.addGuest("viewer")
+	empty := b.addGuest("empty")
+
+	// Set A's actual Link roster + offered scope for one-way Harness-only access (no groups).
+	linkID, ok := a.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("missing Link on A")
+	}
+	allFalse := false
+	offers := []api.ServerLinkOffer{{Login: "claude", Agent: api.AgentClaude}}
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+linkID, api.ServerLinkPatch{All: &allFalse, Groups: &[]int64{}, Offered: &offers}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkID, b.s.personID(hostAdmin)), map[string]any{"admin": true, "bash": true, "all": false, "guilds": []int64{}, "harness": []string{"claude"}}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkID, b.s.personID(restricted)), map[string]any{"all": false, "guilds": []int64{}, "harness": []string{"claude"}}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkID, b.s.personID(empty)), map[string]any{"all": false, "guilds": []int64{}, "harness": []string{}}, nil)
+	a.want(200, "socket", "DELETE", grantPath("link:"+linkID, b.s.self+"/*"), nil, nil)
+	var lastSnap api.LinkAccess
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if v, ok := b.s.receivedAccess.Load(peer); ok {
+			snap := v.(api.LinkAccess)
+			lastSnap = snap
+			if slices.ContainsFunc(snap.Users, func(u api.MachineMember) bool { return u.Who == b.s.personID(restricted) && !u.All && len(u.Guilds) == 0 && slices.Equal(u.Harness, []string{"claude"}) }) &&
+				slices.ContainsFunc(snap.Users, func(u api.MachineMember) bool { return u.Who == b.s.personID(empty) && !u.All && len(u.Guilds) == 0 && len(u.Harness) == 0 }) &&
+				!slices.ContainsFunc(snap.Users, func(u api.MachineMember) bool { return u.Who == b.s.self+"/*" }) {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("B never received updated LinkAccess snapshot: %+v", lastSnap)
+		}
+	}
+
+	if err := b.s.readsShared(caller{Identity: b.s.webWho(hostAdmin, "")}, peer); err != nil {
+		t.Fatalf("hostAdmin with Harness-only Link refused by readsShared: %v", err)
+	}
+	if err := b.s.readsShared(caller{Identity: b.s.webWho(restricted, "")}, peer); err != nil {
+		t.Fatalf("restricted login with Harness-only Link refused by readsShared: %v", err)
+	}
+	if err := b.s.readsShared(caller{Identity: b.s.webWho(empty, "")}, peer); err == nil {
+		t.Fatal("login with neither groups nor Harness should still be refused by readsShared")
+	}
+	// Verify readsAgentChoices allows ?node=<peer> for Harness-only callers and denies empty callers.
+	if code := b.asLogin(b.s.webToken, restricted, "GET", "/v1/internal/agents/claude/choices?node="+peer, nil, nil); code == 403 {
+		t.Fatalf("restricted Harness-only choices?node=%s returned 403", peer)
+	}
+	if code := b.asLogin(b.s.webToken, empty, "GET", "/v1/internal/agents/claude/choices?node="+peer, nil, nil); code != 403 {
+		t.Fatalf("empty caller choices?node=%s returned %d, want 403", peer, code)
+	}
+}
