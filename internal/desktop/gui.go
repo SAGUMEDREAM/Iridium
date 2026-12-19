@@ -681,9 +681,9 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		// this computer comes in as that login's own, nobody asked (kumo, 2026-12-04). The code is
 		// that Iridium's own to give and to take; whether this computer joins it at all stays the
 		// person's here: only while its join, turned on here, has nothing to come in by.
-		if s := c.server(server); s != nil && wantsCode(*s) && joinCodeLike(arg) {
+		if s := c.server(server); s != nil && c.wantsCode(*s) && joinCodeLike(arg) {
 			if c, err := updateConfig(func(c *Config) {
-				if e := c.server(server); e != nil {
+				if e := c.server(server); e != nil && c.wantsCode(*e) {
 					e.Code = arg
 				}
 			}); err == nil {
@@ -1254,7 +1254,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 			"said": rec.Joins[s.URL], "computer": s.computerName(), "nameNote": notes[s.URL],
 			"alwaysAllow": s.AlwaysAllow, "approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder,
 			// wants: its join is on with nothing to come in by; its page gets it a join code.
-			"wants": wantsCode(s),
+			"wants": c.wantsCode(s),
 		}
 		if l, ok := rec.Links[s.URL]; ok {
 			e["link"] = l

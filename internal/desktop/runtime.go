@@ -99,6 +99,8 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 	defer j.Stop()
 	j.Record.Exe = self
 	j.Record.save(nil)
+	linkChanges := make(chan struct{}, 1)
+	go watchPeerLinks(ctx, o.Config, linkChanges, logf)
 	var seen time.Time
 	exeTime := modTime(self)
 	held := false    // replaced by one macOS has not let open: said once
@@ -126,7 +128,10 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 					j.Record.Server, j.Record.ServerMode, j.Record.ServerPID = srv.state(), mode, srv.server()
 					j.Record.ICUState, j.Record.ICUTarget = icuState, icuTarget
 					j.Sync(joinsOf(c))
-					go syncPeerLinks(ctx, o.Config, c, logf)
+					select {
+					case linkChanges <- struct{}{}:
+					default:
+					}
 				}
 			}
 		}

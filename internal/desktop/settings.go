@@ -101,7 +101,13 @@ func (c Config) linkWanted() bool {
 	if c.ServerMode == "link" {
 		return true
 	}
-	return c.AgentOn && slices.ContainsFunc(c.Servers, func(s Server) bool { return !s.Local && s.Link })
+	return slices.ContainsFunc(c.Servers, c.offersAgents)
+}
+
+// Agent-only joins need the computer handshake too. effectiveJoinServer
+// keeps shell, files and screen off unless separately enabled.
+func (c Config) offersAgents(s Server) bool {
+	return c.AgentOn && !s.Local && s.Link && (c.PickedAgents == nil || len(c.PickedAgents) > 0)
 }
 
 func (c Config) effectiveServerMode() string {
@@ -118,7 +124,7 @@ func (c Config) joinWanted(s Server) bool {
 	if s.Local {
 		return false
 	}
-	return (!s.Off && !c.ShellModOff) || (c.icuEnabled() && s.CU)
+	return (!s.Off && !c.ShellModOff) || (c.icuEnabled() && s.CU) || c.offersAgents(s)
 }
 
 // ServerOn: is this computer's own Iridium on in the settings?

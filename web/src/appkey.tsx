@@ -162,24 +162,38 @@ export function AppName() {
   );
 }
 
-/** When the app was last given a join code: not again at once (the join takes a moment). */
-let gave = 0;
-
-/** In the app, logged in: this computer's join to this Iridium, on with nothing to come in by,
- *  is given a join code of this login's, and comes in as its computer with nobody asked (kumo,
- *  2026-12-04). The join is turned on in the app alone (irapp.ts AppServer.wants). */
+/** A code belongs to the current login and is single use. Retry a failed
+ *  request even when the desktop state does not change. A fresh hello stops
+ *  the timer once the runtime has a code or has paired. */
 function useGiveJoinCode() {
-  const app = useApp();
+  const peer = useApp()?.servers.find((s) => s.current);
   const me = useMe().data;
-  const wants = !!me && !!app?.servers.find((s) => s.current)?.wants;
+  const target = peer?.wants && me?.login ? peer.url : "";
   useEffect(() => {
-    if (!wants || Date.now() - gave < 30_000) return;
-    gave = Date.now();
-    api.joinCode().then(
-      (c) => ask("joincode", c.code),
-      () => {},
-    );
-  }, [wants, app]);
+    if (!target) return;
+    let stopped = false;
+    let timer: number | undefined;
+    let delay = 2_000;
+    const give = async () => {
+      try {
+        const { code } = await api.joinCode();
+        if (stopped) return;
+        ask("joincode", code);
+        delay = 30_000;
+      } catch {
+        // The first hello can arrive before the server is ready.
+      }
+      if (!stopped) {
+        timer = window.setTimeout(give, delay);
+        delay = Math.min(30_000, delay * 2);
+      }
+    };
+    void give();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [target, me?.login]);
 }
 
 /** In the app, who this page is (name, face) told to it, for its own page's list of Iridiums. */

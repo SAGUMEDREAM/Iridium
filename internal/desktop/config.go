@@ -112,7 +112,7 @@ type Config struct {
 	ShellModOff  bool     `json:"shellModOff,omitempty"`
 	ICUOn        *bool    `json:"icuOn,omitempty"`
 	AgentOn      bool     `json:"agentOn,omitempty"`
-	PickedAgents []string `json:"pickedAgents,omitempty"`
+	PickedAgents []string `json:"pickedAgents"`
 	DoNotDisturb    bool      `json:"doNotDisturb,omitempty"`
 	HideDock        bool      `json:"hideDock,omitempty"`
 	HideMenuBarIcon bool      `json:"hideMenuBarIcon,omitempty"`

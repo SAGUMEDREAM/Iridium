@@ -100,6 +100,23 @@ func TestLightweightCapCUAndSeamlessExecUpgrade(t *testing.T) {
 	// 2. Seamless in-place upgrade: client starts headless server and exchanges its existing
 	// computer Bearer token for a pre-approved bidirectional Link token owned by the same user.
 	headlessPeer := start(t)
+	// A computer cannot replace an existing app with a Link.
+	collision, _ := json.Marshal(ExecUpgradeRequest{Node: tok.App.ID, Offered: []string{"claude"}})
+	attempt, err := http.NewRequestWithContext(ctx, http.MethodPost, provider.base+"/v1/internal/exec/upgrade", bytes.NewReader(collision))
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt.Header.Set("Content-Type", "application/json")
+	attempt.Header.Set("Authorization", "Bearer "+tok.Token)
+	denied, err := http.DefaultClient.Do(attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	denied.Body.Close()
+	if denied.StatusCode != http.StatusForbidden {
+		t.Fatalf("upgrade collision: got %d", denied.StatusCode)
+	}
+
 	upBody, _ := json.Marshal(ExecUpgradeRequest{
 		Node:    headlessPeer.s.self,
 		Name:    "winsov",
@@ -124,16 +141,16 @@ func TestLightweightCapCUAndSeamlessExecUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	if upReply.Token == "" || upReply.App != headlessPeer.s.self || upReply.Owner != provider.s.personID(provider.s.meID()) {
-		t.Fatalf("unexpected upgrade reply: %+v", upReply)
+		t.Fatal("unexpected upgrade reply")
 	}
 
 	// Connect headlessPeer outbound using the issued Link token — zero manual pairing or join codes!
-	headlessPeer.want(200, "web", "POST", "/v1/internal/serverlinks", serverlink.NewLink{
-		URL:     provider.base,
-		Token:   upReply.Token,
-		All:     true,
+	headlessPeer.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{
+		URL:   provider.base,
+		Token: upReply.Token,
+
 		Offered: []api.ServerLinkOffer{{Agent: "claude"}},
-		Users:   []api.MachineMember{{Who: upReply.Owner, Admin: true, Bash: true, All: true}},
+		Users:   []api.MachineMember{{Who: upReply.Owner, Harness: []string{"claude"}}},
 	}, nil)
 
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(25 * time.Millisecond) {
@@ -142,6 +159,32 @@ func TestLightweightCapCUAndSeamlessExecUpgrade(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("upgraded Link node did not come online")
+		}
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var apps api.Apps
+		provider.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
+		var approved, available bool
+		for _, login := range apps.Logins {
+			if login.App == headlessPeer.s.self && login.ID == "claude" && login.ApprovedAt > 0 {
+				approved = true
+			}
+		}
+		for _, a := range apps.Apps {
+			if a.ID != headlessPeer.s.self || a.LinkGrant == nil {
+				continue
+			}
+			available = a.Far && len(a.Shares) == 1 && a.Shares[0] == "claude" && a.Computer == nil && a.Type == "iridium"
+			if approved && available {
+				if g := a.LinkGrant; g.Admin || g.Bash || g.All || len(g.Guilds) != 0 || !g.Uses("claude") || g.Uses("codex") {
+					t.Fatal("Agent-only Link granted unexpected access")
+				}
+				provider.want(200, "web", "GET", "/v1/internal/agents/claude/choices?node="+a.ID, nil, &api.AgentChoices{})
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("approved=%v available=%v", approved, available)
 		}
 	}
 }

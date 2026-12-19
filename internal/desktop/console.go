@@ -532,10 +532,10 @@ func (u *ui) consoleSetMod(p *mygo.Page, body string) {
 			}
 		}
 		c, _ = loadConfig()
-		u.redraw()
 	default:
 		return
 	}
+	u.redraw()
 	u.pushConsole(p, c)
 }
 
@@ -560,7 +560,6 @@ func (u *ui) consoleSetPeer(p *mygo.Page, body string) {
 			}
 		}); err == nil {
 			u.joins.Sync(c2)
-			u.redraw()
 			c = c2
 		}
 	case "icu":
@@ -590,5 +589,6 @@ func (u *ui) consoleSetPeer(p *mygo.Page, body string) {
 	default:
 		return
 	}
+	u.redraw()
 	u.pushConsole(p, c)
 }

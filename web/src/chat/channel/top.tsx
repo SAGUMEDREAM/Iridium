@@ -588,14 +588,14 @@ export function InviteBody({ id, done }: { id: string; done: () => void }) {
   // it; one added after, only its @. As the panel opens; a press changes it.
   const [picked, setWake] = useState<Wake | null>(null);
   const wake: Wake = picked ?? ((members?.members ?? []).some((m) => m.session || isAgent(m.member)) ? "at" : "self");
-  const peers = (d?.apps ?? []).filter((a) => !isComputer(a) && a.type === "iridium" && farShared(a, d?.logins ?? []).length > 0);
+  const peers = (d?.apps ?? []).filter((a) => (full || (!isFar(id) && a.linkGrant)) && !isComputer(a) && a.type === "iridium" && farShared(a, d?.logins ?? []).length > 0);
   return (
     <AddAgents
       id={id}
       wake={wake}
       setWake={setWake}
       done={done}
-      tabs={!full ? [] : peers.map((a) => ({ id: a.id, face: <PeerFace src={a.avatar} size={14} id={a.id} name={a.name} />, name: a.name, body: <FarRows id={id} app={a} logins={(d?.logins ?? []).filter((l) => l.app === a.id)} wake={wake} setWake={setWake} done={done} /> }))}
+      tabs={peers.map((a) => ({ id: a.id, face: <PeerFace src={a.avatar} size={14} id={a.id} name={a.name} />, name: a.name, body: <FarRows id={id} app={a} logins={(d?.logins ?? []).filter((l) => l.app === a.id)} wake={wake} setWake={setWake} done={done} /> }))}
     />
   );
 }

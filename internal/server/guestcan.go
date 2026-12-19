@@ -275,12 +275,23 @@ func (s *Server) joinsItself(c caller, ch string, req api.NewMember) (caller, bo
 // channel's): a new agent of this node in the channel's folder; with User here, an agent offered
 // by a linked node too (checked via readsShared).
 func (s *Server) guestMember(c caller, req api.NewMember) error {
-	// A custom directory at a linked host depends on the grant there.
-	// Only a new agent offered by that node can use that directory.
-	if req.Node != "" && req.Session == "" && c.Web() && s.hasAll(c) {
+	// memberNode converts a kind to a Link login before a channel invite.
+	// Accept only a new agent explicitly offered to this person. The provider
+	// checks the live grant again on Open. A custom directory also needs Bash.
+	if req.Node != "" && req.Session == "" && c.Web() && c.script == "" {
 		if node, err := s.nodeRef(req.Node); err == nil && node != "" {
-			if a, ok := s.receivedGrant(c, node); ok && a.Bash {
-				return nil
+			if a, ok := s.receivedGrant(c, node); ok {
+				if a.Bash && s.hasAll(c) {
+					return nil
+				}
+				kind := req.Agent
+				if kind == agents.Link && req.App == node {
+					kind = api.Agent(req.Login)
+				}
+				if kind.Known() && (req.Cwd == "" || a.Bash) && api.MachineGrant(a).Uses(kind) &&
+					slices.Contains(s.offeredLogins(node), string(kind)) && s.readsShared(c, node) == nil {
+					return nil
+				}
 			}
 		}
 	}

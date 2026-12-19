@@ -55,6 +55,12 @@ func (s *Server) execUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Back rotates a peer's token. A computer may only renew a Link it
+	// owns, never take over another login's Link or a different app.
+	if prior, exists := s.gate().Endpoint(nodeID); exists && (!isNode(prior) || prior.Owner != info.Owner) {
+		s.forbid(w, r, &access.Denied{What: "upgrading a computer connection", Rule: "the Link must belong to the computer owner"})
+		return
+	}
 	var logins []api.PairLogin
 	for _, kind := range req.Offered {
 		k := strings.TrimSpace(kind)
@@ -70,7 +76,8 @@ func (s *Server) execUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.gate().SetOwner(app, info.Owner); err != nil {
-		s.logf("server: exec upgrade %s -> %s: set owner: %v", info.ID, app, err)
+		s.error(w, r, err)
+		return
 	}
 	ownerPerson := s.personID(info.Owner)
 	s.logf("server: computer %s (%s) upgraded in-place to Link node %s for %s", info.Name, info.ID, app, ownerPerson)

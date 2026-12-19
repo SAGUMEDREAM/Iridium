@@ -571,8 +571,12 @@ func TestReadsSharedAllowsHarnessOnly(t *testing.T) {
 		if v, ok := b.s.receivedAccess.Load(peer); ok {
 			snap := v.(api.LinkAccess)
 			lastSnap = snap
-			if slices.ContainsFunc(snap.Users, func(u api.MachineMember) bool { return u.Who == b.s.personID(restricted) && !u.All && len(u.Guilds) == 0 && slices.Equal(u.Harness, []string{"claude"}) }) &&
-				slices.ContainsFunc(snap.Users, func(u api.MachineMember) bool { return u.Who == b.s.personID(empty) && !u.All && len(u.Guilds) == 0 && len(u.Harness) == 0 }) &&
+			if slices.ContainsFunc(snap.Users, func(u api.MachineMember) bool {
+				return u.Who == b.s.personID(restricted) && !u.All && len(u.Guilds) == 0 && slices.Equal(u.Harness, []string{"claude"})
+			}) &&
+				slices.ContainsFunc(snap.Users, func(u api.MachineMember) bool {
+					return u.Who == b.s.personID(empty) && !u.All && len(u.Guilds) == 0 && len(u.Harness) == 0
+				}) &&
 				!slices.ContainsFunc(snap.Users, func(u api.MachineMember) bool { return u.Who == b.s.self+"/*" }) {
 				break
 			}
@@ -590,6 +594,39 @@ func TestReadsSharedAllowsHarnessOnly(t *testing.T) {
 	}
 	if err := b.s.readsShared(caller{Identity: b.s.webWho(empty, "")}, peer); err == nil {
 		t.Fatal("login with neither groups nor Harness should still be refused by readsShared")
+	}
+	// The invitation panel needs the approved login even before any agent
+	// from that node has joined a channel the caller can see.
+	for login, want := range map[string]bool{restricted: true, empty: false} {
+		var apps api.Apps
+		if code := b.asLogin(b.s.webToken, login, "GET", "/v1/internal/apps", nil, &apps); code != 200 {
+			t.Fatalf("apps: %d", code)
+		}
+		visible := slices.ContainsFunc(apps.Logins, func(l api.Login) bool { return l.App == peer && l.ID == "claude" && l.ApprovedAt > 0 })
+		if visible != want {
+			t.Fatalf("shared Agent visible=%v, want %v", visible, want)
+		}
+	}
+	// The desktop changed its selection after pairing. A stale pairing
+	// record must neither deny the current offer nor revive the previous one.
+	if err := b.s.st.Keep(sharesKey(peer), `["codex"]`); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.memberNode(&api.NewMember{Node: peer, Agent: api.AgentCodex}); err == nil {
+		t.Fatal("stale offer accepted")
+	}
+	room := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
+	if err := b.s.ch.SetPeople(room, append(b.s.ch.People(room), b.s.personID(restricted), b.s.personID(empty))); err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/internal/channels/" + room + "/members"
+	if code := b.asLogin(b.s.webToken, restricted, "POST", path, api.NewMember{Node: peer, Agent: api.AgentClaude, Cwd: "/private"}, nil); code != 403 {
+		t.Fatalf("custom folder: %d, want 403", code)
+	}
+	for login, want := range map[string]int{empty: 403, restricted: 200} {
+		if code := b.asLogin(b.s.webToken, login, "POST", path, api.NewMember{Node: peer, Agent: api.AgentClaude, Nick: "helper"}, nil); code != want {
+			t.Fatalf("invite status %d, want %d", code, want)
+		}
 	}
 	// Verify readsAgentChoices allows ?node=<peer> for Harness-only callers and denies empty callers.
 	if code := b.asLogin(b.s.webToken, restricted, "GET", "/v1/internal/agents/claude/choices?node="+peer, nil, nil); code == 403 {

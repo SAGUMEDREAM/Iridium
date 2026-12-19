@@ -4,22 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/procmon"
-)
-
-var (
-	upgradeMu   sync.Mutex
-	upgradeBusy bool
 )
 
 func defaultPickedAgents() []string {
@@ -27,7 +27,7 @@ func defaultPickedAgents() []string {
 }
 
 func (c Config) pickedAgents() []string {
-	if len(c.PickedAgents) > 0 {
+	if c.PickedAgents != nil {
 		return slices.Clone(c.PickedAgents)
 	}
 	return defaultPickedAgents()
@@ -46,164 +46,243 @@ func readJoinToken(address string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// syncPeerLinks upgrades any legacy paired computer token (`tokens/<key>`) in-place into an
-// outbound bidirectional Link (`POST <peer>/v1/internal/exec/upgrade` -> local `POST /v1/internal/serverlinks`)
-// whenever Agent hosting (`AgentOn`) and a peer's `Link` pill are enabled.
-func syncPeerLinks(ctx context.Context, cfgPath string, c Config, logf func(string, ...any)) {
-	if !c.AgentOn || c.effectiveServerMode() == "off" {
-		return
-	}
-	var targets []Server
-	for _, s := range c.Servers {
-		if !s.Local && s.Link {
-			targets = append(targets, s)
+// Only the runtime writes this file. Remember the exact automatic Link so
+// turning a switch off cannot disable a separately administered Link.
+type desktopLink struct {
+	ID    string   `json:"id"`
+	Owner string   `json:"owner"`
+	Kinds []string `json:"kinds"`
+	On    bool     `json:"on"`
+}
+
+// Serialize changes, keeping one pending wake-up while pairing. The daemon
+// socket and the computer token can both arrive after the settings change.
+func watchPeerLinks(ctx context.Context, cfgPath string, changed <-chan struct{}, logf func(string, ...any)) {
+	var retry <-chan time.Time
+	delay := time.Second
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed:
+			delay = time.Second
+		case <-retry:
+		}
+		retry = nil
+		c, err := loadConfig()
+		if err == nil {
+			err = syncPeerLinks(ctx, cfgPath, c, logf)
+		}
+		if err != nil && ctx.Err() == nil {
+			if logf != nil && delay == time.Second {
+				logf("runtime: Agent Link: %v", err)
+			}
+			retry = time.After(delay)
+			delay = min(2*delay, 30*time.Second)
 		}
 	}
-	if len(targets) == 0 {
-		return
-	}
+}
 
-	upgradeMu.Lock()
-	if upgradeBusy {
-		upgradeMu.Unlock()
-		return
+// Never put a response body or credentials into the runtime log.
+func linkRequest(ctx context.Context, hc *http.Client, method, base, path, token string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
 	}
-	upgradeBusy = true
-	upgradeMu.Unlock()
-	defer func() {
-		upgradeMu.Lock()
-		upgradeBusy = false
-		upgradeMu.Unlock()
-	}()
+	req, err := http.NewRequestWithContext(ctx, method, base+"/v1/internal/"+path, body)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s %s: HTTP %d", method, path, resp.StatusCode)
+	}
+	if out != nil {
+		return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+	}
+	return nil
+}
 
+func syncPeerLinks(ctx context.Context, cfgPath string, c Config, logf func(string, ...any)) error {
+	if c.effectiveServerMode() == "off" {
+		return nil
+	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		return
+		return err
 	}
-	sockHC := socketClient(cfg.SocketPath(), 10*time.Second)
-	defer sockHC.CloseIdleConnections()
-
-	// 1. Fetch local node ID and existing outbound serverlinks from our local daemon socket.
-	var appsResp struct {
-		Node string `json:"node"`
-	}
-	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	req, _ := http.NewRequestWithContext(rctx, http.MethodGet, "http://ir/v1/internal/apps", nil)
-	resp, err := sockHC.Do(req)
-	cancel()
-	if err != nil {
-		return
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&appsResp)
-	resp.Body.Close()
-	if appsResp.Node == "" {
-		return
-	}
-
-	var existing []struct {
-		ID  string `json:"id"`
-		URL string `json:"url"`
-	}
-	lctx, lcancel := context.WithTimeout(ctx, 5*time.Second)
-	lreq, _ := http.NewRequestWithContext(lctx, http.MethodGet, "http://ir/v1/internal/serverlinks", nil)
-	lresp, err := sockHC.Do(lreq)
-	lcancel()
-	if err != nil {
-		return
-	}
-	_ = json.NewDecoder(lresp.Body).Decode(&existing)
-	lresp.Body.Close()
-
-	linkedURL := map[string]bool{}
-	for _, e := range existing {
-		if norm, nerr := normalize(e.URL); nerr == nil {
-			linkedURL[norm] = true
+	path := filepath.Join(cfg.StatePath(), "desktop-links.json")
+	managed := map[string]desktopLink{}
+	data, err := readAppFile(path)
+	if err == nil {
+		if err = json.Unmarshal(data, &managed); err != nil || managed == nil {
+			return errors.New("invalid desktop Link record")
 		}
-		linkedURL[e.URL] = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if len(managed) == 0 && !slices.ContainsFunc(c.Servers, c.offersAgents) {
+		return nil
 	}
 
-	offeredKinds := c.pickedAgents()
-	extHC := &http.Client{Timeout: 15 * time.Second}
-
-	for _, s := range targets {
-		if linkedURL[s.URL] {
-			continue
+	hc := socketClient(cfg.SocketPath(), 10*time.Second)
+	defer hc.CloseIdleConnections()
+	local := func(method, path string, in, out any) error {
+		return linkRequest(ctx, hc, method, "http://ir", path, "", in, out)
+	}
+	var me api.Me
+	if err := local("GET", "me", nil, &me); err != nil {
+		return err
+	}
+	if !ident.ValidNode(me.Node) {
+		return errors.New("local node ID unavailable")
+	}
+	var links []api.ServerLink
+	if err := local("GET", "serverlinks", nil, &links); err != nil {
+		return err
+	}
+	byURL := map[string]api.ServerLink{}
+	for _, l := range links {
+		if address, err := normalize(l.URL); err == nil {
+			byURL[address] = l
 		}
-		compTok := readJoinToken(s.URL)
-		if compTok == "" {
-			continue
-		}
-		upBody, _ := json.Marshal(map[string]any{
-			"node":    appsResp.Node,
-			"name":    s.computerName(),
-			"offered": offeredKinds,
-		})
-		uctx, ucancel := context.WithTimeout(ctx, 12*time.Second)
-		ureq, err := http.NewRequestWithContext(uctx, http.MethodPost, s.URL+"/v1/internal/exec/upgrade", bytes.NewReader(upBody))
+	}
+	save := func() error {
+		b, err := json.Marshal(managed)
 		if err != nil {
-			ucancel()
-			continue
+			return err
 		}
-		ureq.Header.Set("Content-Type", "application/json")
-		ureq.Header.Set("Authorization", "Bearer "+compTok)
-		uresp, err := extHC.Do(ureq)
-		ucancel()
-		if err != nil {
-			continue
-		}
-		var upReply struct {
-			Node  string `json:"node"`
-			Name  string `json:"name"`
-			Owner string `json:"owner"`
-			App   string `json:"app"`
-			Token string `json:"token"`
-		}
-		err = json.NewDecoder(uresp.Body).Decode(&upReply)
-		uresp.Body.Close()
-		if err != nil || uresp.StatusCode != http.StatusOK || upReply.Token == "" {
-			continue
-		}
+		return writeWhole(path, b)
+	}
+	kinds := c.pickedAgents()
+	offers := make([]api.ServerLinkOffer, 0, len(kinds))
+	for _, k := range kinds {
+		offers = append(offers, api.ServerLinkOffer{Agent: api.Agent(k)})
+	}
 
-		type offerItem struct {
-			Agent string `json:"agent"`
-		}
-		type userItem struct {
-			Who   string `json:"who"`
-			Admin bool   `json:"admin"`
-			Bash  bool   `json:"bash"`
-			All   bool   `json:"all"`
-		}
-		offers := make([]offerItem, 0, len(offeredKinds))
-		for _, k := range offeredKinds {
-			offers = append(offers, offerItem{Agent: k})
-		}
-		var users []userItem
-		if upReply.Owner != "" {
-			users = append(users, userItem{Who: upReply.Owner, Admin: true, Bash: true, All: true})
-		}
-		linkPayload := map[string]any{
-			"url":     s.URL,
-			"token":   upReply.Token,
-			"all":     true,
-			"offered": offers,
-			"users":   users,
-		}
-		if s.Title != "" {
-			linkPayload["name"] = s.Title
-		}
-		newLinkBody, _ := json.Marshal(linkPayload)
-		nctx, ncancel := context.WithTimeout(ctx, 10*time.Second)
-		nreq, _ := http.NewRequestWithContext(nctx, http.MethodPost, "http://ir/v1/internal/serverlinks", bytes.NewReader(newLinkBody))
-		nreq.Header.Set("Content-Type", "application/json")
-		nresp, nerr := sockHC.Do(nreq)
-		ncancel()
-		if nerr == nil {
-			nresp.Body.Close()
-			if nresp.StatusCode == http.StatusOK && logf != nil {
-				logf("runtime: upgraded %s in-place to outbound Agent Link", s.URL)
+	// Process revocations before making any network requests to new peers.
+	var pending error
+updates:
+	for address, old := range managed {
+		l, exists := byURL[address]
+		if !exists || l.ID != old.ID {
+			// A deleted Link stays deleted until the desktop switch is turned off.
+			if s := c.server(address); s == nil || !c.offersAgents(*s) {
+				delete(managed, address)
+				if err := save(); err != nil {
+					return err
+				}
 			}
+			continue
+		}
+		s := c.server(address)
+		on := s != nil && c.offersAgents(*s)
+		changed := on && !slices.Equal(old.Kinds, kinds)
+		if old.On == on && !changed {
+			continue
+		}
+		patch := api.ServerLinkPatch{}
+		if old.On != on {
+			patch.On = &on
+		}
+		if changed {
+			patch.Offered = &offers
+		}
+		if err := local("PATCH", "serverlinks/"+url.PathEscape(l.ID), patch, nil); err != nil {
+			pending = err
+			continue
+		}
+		if changed {
+			// The member row is independent of the offered kinds. Respect a
+			// manually changed or revoked row rather than restoring it.
+			accessPath := "machines/link:" + url.PathEscape(l.ID) + "/access"
+			var list api.MachineAccess
+			if err := local("GET", accessPath, nil, &list); err != nil {
+				pending = err
+				continue
+			}
+			for _, u := range list.Users {
+				if u.Who == old.Owner && !u.Admin && !u.Bash && !u.All && !u.ShareLink && len(u.Guilds) == 0 && slices.Equal(u.Harness, old.Kinds) {
+					if err := local("PUT", accessPath+"/"+url.PathEscape(old.Owner), api.MachineGrant{Harness: kinds}, nil); err != nil {
+						pending = err
+						continue updates
+					}
+				}
+			}
+			old.Kinds = kinds
+		}
+		old.On = on
+		managed[address] = old
+		if err := save(); err != nil {
+			return err
 		}
 	}
+
+	peer := &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, s := range c.Servers {
+		if !c.offersAgents(s) {
+			continue
+		}
+		if _, exists := byURL[s.URL]; exists {
+			continue
+		}
+		if _, removed := managed[s.URL]; removed {
+			continue
+		}
+		tok := readJoinToken(s.URL)
+		if tok == "" {
+			pending = errors.New("waiting for computer pairing")
+			continue
+		}
+		var reply struct{ Node, Owner, App, Token string }
+		req := map[string]any{"node": me.Node, "name": s.computerName(), "offered": kinds}
+		if err := linkRequest(ctx, peer, "POST", s.URL, "exec/upgrade", tok, req, &reply); err != nil {
+			pending = err
+			continue
+		}
+		node, _, ok := ident.Login(reply.Owner)
+		if !ok || !ident.ValidNode(node) || node != reply.Node || node == me.Node || reply.App != me.Node || reply.Token == "" {
+			pending = errors.New("invalid computer upgrade response")
+			continue
+		}
+		// A desktop switch shares just the selected kinds with the pairing
+		// login. No admin, command line, file or group access is implied.
+		payload := api.NewServerLink{URL: s.URL, Token: reply.Token, Offered: offers, Users: []api.MachineMember{{Who: reply.Owner, Harness: kinds}}}
+		var link api.ServerLink
+		if err := local("POST", "serverlinks", payload, &link); err != nil {
+			pending = err
+			continue
+		}
+		if link.ID == "" {
+			return errors.New("missing desktop Link ID")
+		}
+		managed[s.URL] = desktopLink{ID: link.ID, Owner: reply.Owner, Kinds: kinds, On: true}
+		byURL[s.URL] = link
+		if err := save(); err != nil {
+			// Do not leave a share enabled if the runtime cannot track it.
+			off := false
+			stop := local("PATCH", "serverlinks/"+url.PathEscape(link.ID), api.ServerLinkPatch{On: &off}, nil)
+			return errors.Join(err, stop)
+		}
+		if logf != nil {
+			logf("runtime: upgraded %s in-place to outbound Agent Link", s.URL)
+		}
+	}
+	return pending
 }
 
 func (u *ui) syncProcTargets(reg *procmon.Registry) {

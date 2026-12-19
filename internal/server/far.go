@@ -575,7 +575,7 @@ func (s *Server) linkMember(req api.NewMember) error {
 	if !ok || !isNode(info) {
 		return fmt.Errorf("%w: %q (GET internal/nodes lists them)", errNoNode, req.App)
 	}
-	if !slices.Contains(s.sharesOf(req.App), req.Login) {
+	if !slices.Contains(s.offeredLogins(req.App), req.Login) {
 		return fmt.Errorf("%w: %s does not share %q", session.ErrBadRequest, info.Name, req.Login)
 	}
 	if !s.far.Remote(req.App).Online() {
@@ -641,7 +641,7 @@ func (s *Server) memberNode(req *api.NewMember) error {
 		req.App, req.Login = node, ""
 		return nil
 	}
-	if shares := s.sharesOf(node); req.Agent == "" || !slices.Contains(shares, string(req.Agent)) {
+	if shares := s.offeredLogins(node); req.Agent == "" || !slices.Contains(shares, string(req.Agent)) {
 		offers := "none"
 		if len(shares) > 0 {
 			offers = strings.Join(shares, ", ")

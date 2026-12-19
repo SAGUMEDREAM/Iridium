@@ -366,7 +366,13 @@ func (s *Server) seesID(c caller, id string) bool {
 func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 	sees := s.userFilter(c)
 	out := api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}}
+	// receivedView already intersected the node's offers with this login's grant.
+	// An offered agent need not have joined one of the caller's channels yet.
+	shared := make(map[string][]string)
 	for _, a := range l.Apps {
+		if a.LinkGrant != nil && a.Received != nil {
+			shared[a.ID] = a.Shares
+		}
 		// Whom a computer is shared with (logins of this node): those c sees; its owner in person
 		// all (it puts the whole list back).
 		if !(webPerson(c) && a.Owner != nil && a.Owner.ID == c.Login) {
@@ -377,7 +383,7 @@ func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 		}
 	}
 	for _, lg := range l.Logins {
-		if sees(s.loginID(lg.App, lg.ID)) {
+		if sees(s.loginID(lg.App, lg.ID)) || lg.ApprovedAt > 0 && slices.Contains(shared[lg.App], lg.ID) {
 			out.Logins = append(out.Logins, lg)
 		}
 	}

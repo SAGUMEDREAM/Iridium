@@ -615,7 +615,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   const here = useApps().data;
   const { data: appsData, isLoading: appsLoading } = useAppsAt(channel);
   const ownName = via ? nodeIn(farNode(channel)!, here?.apps).name : here?.ownName || here?.apps?.find((a) => a.host)?.name || t("group.here");
-  const { kinds, farNodes } = availableAgents(info, full ? appsData : undefined);
+  const { kinds, farNodes } = availableAgents(info, full || !via ? appsData : undefined);
   kinds.sort((a, b) => (used.get(b) ?? 0) - (used.get(a) ?? 0));
   const farRoleResults = useQueries({
     queries: farNodes.map(({ app }) => ({ ...farRolesQ(app.id, via, rolesVer), placeholderData: keepPreviousData })),

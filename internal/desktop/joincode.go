@@ -14,8 +14,8 @@ import (
 
 // wantsCode: the join to s is on with nothing to come in by: no TOKEN kept here, no join code,
 // no card asked for.
-func wantsCode(s Server) bool {
-	if s.Off || s.Local || s.Code != "" || s.Card {
+func (c Config) wantsCode(s Server) bool {
+	if !c.joinWanted(s) || s.Code != "" || s.Card {
 		return false
 	}
 	base, err := join.BaseDir()
@@ -41,7 +41,7 @@ func (u *ui) codeWanted() {
 	}
 	c, _ := loadConfig()
 	for _, s := range c.Servers {
-		if !wantsCode(s) || !s.LoggedIn {
+		if !c.wantsCode(s) || !s.LoggedIn {
 			continue
 		}
 		if !u.toServerPages(s.URL, u.hello(c, s.URL)) {

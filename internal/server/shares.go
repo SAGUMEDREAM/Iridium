@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
@@ -26,7 +27,20 @@ func (s *Server) shared(app string, logins []string) {
 	}
 }
 
-// sharesOf are the logins app shares here.
+// offeredLogins is the current set for new invitations. The pairing record
+// predates any edits to the peer's scope. Use it only until the first snapshot.
+func (s *Server) offeredLogins(app string) []string {
+	if v, ok := s.receivedAccess.Load(app); ok {
+		a := v.(api.LinkAccess)
+		if a.On {
+			return a.Offered
+		}
+		return nil
+	}
+	return s.sharesOf(app)
+}
+
+// sharesOf are the logins recorded when app paired here.
 func (s *Server) sharesOf(app string) []string {
 	var out []string
 	if v := s.st.Kept(sharesKey(app)); v != "" {
