@@ -29,34 +29,31 @@ func (s *Server) enforce(change accessChange) {
 		node = s.self
 	}
 	computer := !link && target != store.Host
-	turnMatchesWho := func(sessionID, targetWho string, matchSame bool) bool {
-		hs, _ := s.holders(caller{agent: true, session: sessionID})
-		for _, h := range hs {
-			id, _ := s.turnIdentity(h)
-			hid := id.ID()
-			if ident.Matches(targetWho, hid) || (matchSame && s.samePerson(targetWho, hid)) {
-				return true
-			}
-		}
-		return false
-	}
 	affected := func(who, ch, machine string, requiresBash, limited bool, sessionID string) bool {
 		if change.channel != "" && change.channel != ch {
 			return false
 		}
 		machineCaller := caller{agent: true, session: sessionID}
-		matchedInitiator := change.who == "" || change.who == ident.People(node) || ident.Matches(change.who, who) || (computer && s.samePerson(change.who, who))
-		if !matchedInitiator {
-			if sessionID == "" || (!computer && !requiresBash) || !turnMatchesWho(sessionID, change.who, computer) {
-				return false
-			}
+		if sessionID != "" && (computer || requiresBash) {
 			if ch == "" && !computer && machine != "" && machine != gate.HostID {
 				return false
 			}
-			if computer {
-				return machine == target && !s.usesWhole(machineCaller, target)
+			if computer && machine != target {
+				return false
 			}
-			return !s.usesWhole(machineCaller, store.Host)
+			machineAt := store.Host
+			if computer {
+				machineAt = target
+			}
+			if !s.usesWhole(machineCaller, machineAt) {
+				return true
+			}
+			if computer {
+				return false
+			}
+		}
+		if change.who != "" && change.who != ident.People(node) && !ident.Matches(change.who, who) && !(computer && s.samePerson(change.who, who)) {
+			return false
 		}
 		n, login, ok := ident.Login(who)
 		app := n

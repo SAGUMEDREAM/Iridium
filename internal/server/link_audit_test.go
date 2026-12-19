@@ -16,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/term"
 )
 
 func TestAuditNestedAndRevoke(t *testing.T) {
@@ -278,7 +279,9 @@ func TestAuditNoteFarSentStaysDirty(t *testing.T) {
 	}
 }
 
-// Keita #1323: farTurns and farSent are cleared on turn end and session archive.
+// Keita #1323 & Genta #1344: farTurns and farSent stay across NoticeTurnEnd
+// (so background terminals opened via an interjector keep working) and are
+// cleared on NoticeEnded and session archive.
 func TestAuditForgetFarSession(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -287,15 +290,24 @@ func TestAuditForgetFarSession(t *testing.T) {
 	sid := l.agentOf(ch)
 	agentID := "agent:" + sid
 
-	// Turn end clears both farSent and farTurns.
+	// NoticeTurnEnd keeps both farSent and farTurns.
 	s.noteFarSent(sid, "peer")
-	s.setFarTurn("peer", agentID, "peer/alice", true, 10)
+	s.setFarTurn("peer", agentID, "peer/bob", true, 10)
 	s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: sid, Turn: "t1"})
+	if _, ok := s.mayState.farSent[sid]; !ok {
+		t.Fatal("farSent entry cleared prematurely on NoticeTurnEnd")
+	}
+	if _, ok := s.farTurnOf("peer", agentID); !ok {
+		t.Fatal("farTurns entry cleared prematurely on NoticeTurnEnd")
+	}
+
+	// NoticeEnded clears both farSent and farTurns.
+	s.originNotice(session.Notice{Kind: session.NoticeEnded, Session: sid, Turn: "t1"})
 	if _, ok := s.mayState.farSent[sid]; ok {
-		t.Fatal("farSent entry lingered after NoticeTurnEnd")
+		t.Fatal("farSent entry lingered after NoticeEnded")
 	}
 	if _, ok := s.farTurnOf("peer", agentID); ok {
-		t.Fatal("farTurns entry lingered after NoticeTurnEnd")
+		t.Fatal("farTurns entry lingered after NoticeEnded")
 	}
 
 	// Local archive clears both farSent and farTurns.
@@ -320,6 +332,48 @@ func TestAuditForgetFarSession(t *testing.T) {
 	}
 	if _, ok := s.farTurnOf("peer", "agent:far-1"); ok {
 		t.Fatal("farTurns entry lingered after archived farState")
+	}
+}
+
+// Genta #1344: a remote terminal opened under an interjector's grant keeps
+// working after NoticeTurnEnd instead of falling back to the ungranted initiator.
+func TestAuditInterjectorTerminalSurvivesTurnEnd(t *testing.T) {
+	t.Parallel()
+	b, c := start(t), start(t)
+	pairNamed(t, c, b, "caller", "target")
+	lc, _ := c.s.links.Of(b.s.self)
+	alice, bob := b.addPanel("alice"), b.addPanel("bob")
+	aliceID, bobID := b.s.personID(alice), b.s.personID(bob)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, bobID), api.MachineGrant{Admin: true}, nil)
+	sid := "s-interject-term"
+	agentID := "agent:" + sid
+	peerAgent := caller{
+		Identity:       c.s.identity(b.s.self, agentID, "agent"),
+		linkFor:        aliceID,
+		linkHolders:    bobID,
+		linkHoldersSet: true,
+		linkHoldersSeq: 10,
+	}
+	stopped := false
+	release, err := c.s.admit(peerAgent, store.Host, access.NeedBash, func() { stopped = true })
+	if err != nil {
+		t.Fatalf("admit via interjector failed: %v", err)
+	}
+	defer release()
+	c.s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: sid, Turn: "t1"})
+	if stopped {
+		t.Fatal("interjector terminal stopped on NoticeTurnEnd")
+	}
+	if _, ok := c.s.farTurnOf(b.s.self, agentID); !ok {
+		t.Fatal("farTurns entry cleared on NoticeTurnEnd")
+	}
+	nested := caller{
+		Identity:    peerAgent.Identity,
+		linkFor:     aliceID,
+		linkCommand: &term.LinkCommand{App: b.s.self, Agent: agentID, For: aliceID},
+	}
+	if err := c.s.checkMachine(nested, ""); err != nil {
+		t.Fatalf("interjector terminal lost access after NoticeTurnEnd: %v", err)
 	}
 }
 
