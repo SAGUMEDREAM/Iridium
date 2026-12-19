@@ -1,12 +1,10 @@
 // Top-of-pane live ICU preview and low-bandwidth interactive remote control (desktop + mobile RDP-style).
 // Renders binary dirty-tile JPEG frames onto one persistent <canvas> inside ChannelPage (never portaled
 // into the phone bottom dock and never covering the desktop left sidebar).
-import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowUp,
-  Clipboard,
   Gauge,
   Keyboard,
   Laptop,
@@ -30,7 +28,7 @@ import { MachineFace, type Machine } from "../../machines";
 import { farNode, NODE_TYPE } from "../../node";
 import { useAhead } from "../../prefetch";
 import { useCarried } from "../../store";
-import { cn, PeerFace, PHONE, PopSurface, ServerFace, Tip, useMedia } from "../../ui";
+import { cn, PeerFace, PHONE, ServerFace, Tip, useMedia } from "../../ui";
 import {
   clientToCanvasNorm,
   CUFrameDecoder,
@@ -398,8 +396,6 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const [touchMode, setTouchMode] = useState<PhoneTouchMode>("trackpad");
   const [zoom2x, setZoom2x] = useState(false);
   const [rightArmed, setRightArmed] = useState(false);
-  const [clipOpen, setClipOpen] = useState(false);
-  const [clipText, setClipText] = useState("");
   const [notice, setNotice] = useState("");
   const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
   const [pickedHost, setPickedHost] = useState<string>("");
@@ -414,7 +410,6 @@ export function CUScreenOverlay({ id }: { id: string }) {
     if (controlling) setControlling(false);
     if (zoom2x) setZoom2x(false);
     if (rightArmed) setRightArmed(false);
-    if (clipOpen) setClipOpen(false);
     if (pickedHost) setPickedHost("");
     if (notice) setNotice("");
   }
@@ -939,20 +934,25 @@ export function CUScreenOverlay({ id }: { id: string }) {
     });
   };
 
-  const handleSendPaste = async () => {
-    let txt = clipText;
-    if (!txt && typeof navigator !== "undefined" && navigator.clipboard?.readText) {
-      try {
-        txt = await navigator.clipboard.readText();
-      } catch {
-        // Browser denied clipboard read; user can paste into clipText input directly.
-      }
+  const handlePhonePaste = async () => {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+      flashNotice(t("cu.clipBlocked"));
+      return;
     }
-    if (!txt) return;
+    let txt = "";
+    try {
+      txt = await navigator.clipboard.readText();
+    } catch {
+      flashNotice(t("cu.clipBlocked"));
+      return;
+    }
+    if (!txt) {
+      flashNotice(t("cu.clipEmpty"));
+      return;
+    }
     const pt = cursorRef.current;
     const res = await sendInput({ kind: "paste", x: pt.x, y: pt.y, text: txt });
     if (res?.ok) {
-      setClipText("");
       flashNotice(t("cu.pasted"));
     }
   };
@@ -960,7 +960,6 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const handleCopyRemote = async () => {
     const res = await sendInput({ kind: "copy" });
     if (res?.ok) {
-      setClipText(res.text ?? "");
       if (res.text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
         void navigator.clipboard.writeText(res.text).catch(() => {});
       }
@@ -1009,9 +1008,9 @@ export function CUScreenOverlay({ id }: { id: string }) {
 
   const hostSelect =
     hostOptions.length > 0 ? (
-      <div className={expanded ? "flex min-w-0 max-w-44 shrink sm:max-w-52" : "flex min-w-0 flex-1"}>
+      <div className="flex min-w-0 max-w-44 shrink sm:max-w-52">
         <Choose
-          compact={!expanded}
+          compact
           align="start"
           label={t("cu.host")}
           value={effectiveHost}
@@ -1021,15 +1020,14 @@ export function CUScreenOverlay({ id }: { id: string }) {
             setZoom2x(false);
             setRightArmed(false);
           }}
-          prefix={<span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(stats.status, hasTarget))} />}
-          className="min-w-0 flex-1"
+          suffix={<span aria-hidden data-cu-dot="" className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(stats.status, hasTarget))} />}
           popupClassName="min-w-[max(var(--anchor-width),11rem)]"
         />
       </div>
     ) : (
-      <span className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-[11px] text-ink-3">
-        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(stats.status, false))} />
+      <span className="flex min-w-0 shrink items-center gap-1.5 px-1.5 text-[11px] text-ink-3">
         <span className="truncate">{t("cu.offline")}</span>
+        <span aria-hidden data-cu-dot="" className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(stats.status, false))} />
       </span>
     );
 
@@ -1039,18 +1037,20 @@ export function CUScreenOverlay({ id }: { id: string }) {
       className={cn(
         "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-lg select-none",
         !expanded
-          ? "top-13 right-2.5 z-20 w-46 sm:right-3 sm:w-56"
+          ? phone
+            ? "inset-x-2 top-12.5 z-20"
+            : "top-13 right-3 z-20 w-56"
           : phone
             ? "inset-x-2 top-12.5 z-45 max-h-[calc(100%-3.5rem)]"
             : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-5xl" : "max-w-3xl"),
         controlling && "overscroll-none",
       )}
     >
-      {/* Compact single-row header: machine dropdown with avatar by default, design-system controls, no close button. */}
+      {/* Compact single-row header: machine dropdown hugs content with avatar and trailing status dot. */}
       <div
         className={cn(
-          "flex shrink-0 items-center gap-0.5 border-b border-edge text-xs text-ink-2",
-          expanded ? "h-8 px-1.5 pointer-coarse:h-9" : "h-7 px-1 pointer-coarse:h-8",
+          "flex shrink-0 items-center gap-1 border-b border-edge text-xs text-ink-2",
+          expanded ? "h-8.5 px-1.5 pointer-coarse:h-9" : phone ? "h-8.5 px-1.5" : "h-7.5 px-1.5",
         )}
       >
         {hostSelect}
@@ -1106,59 +1106,6 @@ export function CUScreenOverlay({ id }: { id: string }) {
                 <MousePointerClick size={11} />
               </button>
             </Tip>
-          )}
-
-          {expanded && (
-            <Popover.Root open={clipOpen} onOpenChange={setClipOpen}>
-              <Tip label={t("cu.clipboard")} side="bottom">
-                <Popover.Trigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={t("cu.clipboard")}
-                      aria-pressed={clipOpen}
-                      disabled={!hasTarget}
-                      className={cn(KEY_BAR, clipOpen && "g-picked text-ink")}
-                    >
-                      <Clipboard size={12} />
-                    </button>
-                  }
-                />
-              </Tip>
-              <PopSurface side="bottom" align="end" sideOffset={6} className="w-64 p-2">
-                <div className="flex flex-col gap-1.5">
-                  <input
-                    type="text"
-                    value={clipText}
-                    onChange={(e) => setClipText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        void handleSendPaste();
-                      }
-                    }}
-                    placeholder={t("cu.clipboardPlaceholder")}
-                    className="h-7 w-full min-w-0 rounded-md border border-edge bg-paper px-2 text-xs text-ink outline-none select-text"
-                  />
-                  <div className="flex items-center justify-end gap-1">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyRemote()}
-                      className="g-press h-7 rounded-md border border-edge px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
-                    >
-                      {t("cu.copyRemote")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSendPaste()}
-                      className="g-press h-7 rounded-md border border-edge px-2 text-xs font-medium text-ink hover:g-picked"
-                    >
-                      {t("cu.sendPaste")}
-                    </button>
-                  </div>
-                </div>
-              </PopSurface>
-            </Popover.Root>
           )}
 
           {expanded && (
@@ -1363,6 +1310,25 @@ export function CUScreenOverlay({ id }: { id: string }) {
             <Keyboard size={12} />
             <span>{t("cu.keyboard")}</span>
           </button>
+
+          <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-edge" />
+
+          <button
+            type="button"
+            onClick={() => void handlePhonePaste()}
+            className={cn(KEY_TOUCH_BASE, "px-2 text-xs font-medium text-ink")}
+          >
+            {t("cu.sendPaste")}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyRemote()}
+            className={cn(KEY_TOUCH_BASE, "px-2 text-xs font-medium text-ink")}
+          >
+            {t("cu.copy")}
+          </button>
+
+          <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-edge" />
 
           {(["esc", "tab", "backspace", "enter"] as const).map((k) => (
             <button

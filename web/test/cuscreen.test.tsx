@@ -23,7 +23,7 @@ function makeClient() {
   return qc;
 }
 
-describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", () => {
+describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     setCarried("cu:ch-1", null);
@@ -31,7 +31,7 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
     resetCUScreenMemoryForTest();
   });
 
-  test("expands in-place with Choose dropdown, no native select/close/middot/dead colors, and PopSurface clipboard", async () => {
+  test("uses compact Choose trigger hugging content with trailing status dot, no clipboard key, and auto Ctrl/Cmd passthrough", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -44,6 +44,11 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
 
     const streamURLs: string[] = [];
     const inputs: CUInput[] = [];
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText, readText: vi.fn().mockResolvedValue("phone-paste-text") },
+    });
 
     vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -55,7 +60,9 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
       if (url.includes("/v1/internal/cu/input")) {
         const body = JSON.parse(String(init?.body ?? "{}")) as CUInput;
         inputs.push(body);
-        if (body.kind === "copy") return Response.json({ ok: true, text: "remote-clip-value" });
+        if (body.kind === "key" && body.key?.endsWith("+c")) {
+          return Response.json({ ok: true, text: "remote-copied-via-key" });
+        }
         return Response.json({ ok: true });
       }
       return Response.json({});
@@ -77,58 +84,61 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
       const aside = host.querySelector("aside");
       expect(aside).not.toBeNull();
       expect(streamURLs.some((u) => u.includes("tier=mini"))).toBe(true);
-      // No native <select>, no × close button, no middot separator, no dead Tailwind palette classes.
+      expect(aside!.className).toContain("w-56");
+      // No native <select>, no × close button, no middot, no title, no dead Tailwind palette classes.
       expect(aside!.querySelector("select")).toBeNull();
       expect(aside!.querySelector(`button[aria-label="${t("cu.close")}"]`)).toBeNull();
+      expect(aside!.querySelector(`button[aria-label="${t("cu.clipboard")}"]`)).toBeNull();
       expect(aside!.textContent).not.toContain("·");
       expect(aside!.innerHTML).not.toMatch(/\b(emerald|rose|amber)-/);
       expect(aside!.querySelector("[title]")).toBeNull();
 
-      // Host selector trigger uses Base UI Select (Choose) with machine avatar.
-      const picker = aside!.querySelector<HTMLButtonElement>(`button[aria-label="${t("cu.host")}"]`);
-      expect(picker).not.toBeNull();
-      expect(picker!.textContent).toContain("otae");
+      // Host selector hugs content (no flex-1), avatar precedes name, and status dot follows name.
+      const picker = aside!.querySelector<HTMLButtonElement>(`button[aria-label="${t("cu.host")}"]`)!;
+      expect(picker.className).not.toContain("flex-1");
+      expect(picker.parentElement!.className).not.toContain("flex-1");
+      const dot = picker.querySelector("[data-cu-dot]")!;
+      expect(dot).not.toBeNull();
+      const nameNode = [...picker.querySelectorAll("span")].find((s) => s.textContent === "otae")!;
+      expect(nameNode.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-      // Double-click stage expands in-place (no FileWindow).
-      const stage = aside!.querySelector<HTMLDivElement>("[data-cu-stage]");
-      expect(stage).not.toBeNull();
+      // Double-click expands in-place (no FileWindow).
+      const stage = aside!.querySelector<HTMLDivElement>("[data-cu-stage]")!;
       await act(async () => {
-        stage!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+        stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       });
       expect(document.querySelector("[data-win]")).toBeNull();
       expect(streamURLs.some((u) => u.includes("tier=large"))).toBe(true);
 
       // Double-click again collapses to mini.
       await act(async () => {
-        stage!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+        stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       });
-      expect(aside!.className).toContain("right-2.5");
+      expect(aside!.className).toContain("right-3");
 
-      // Re-expand and enter Control mode -> tier=high.
+      // Re-expand and enter Control mode -> tier=high; top bar still has no clipboard button.
       await act(async () => {
-        stage!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+        stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       });
-      const ctrlBtn = [...aside!.querySelectorAll("button")].find((b) => b.textContent?.includes(t("cu.control")));
-      expect(ctrlBtn).toBeDefined();
-      await act(async () => ctrlBtn!.click());
+      const ctrlBtn = [...aside!.querySelectorAll("button")].find((b) => b.textContent?.includes(t("cu.control")))!;
+      await act(async () => ctrlBtn.click());
       expect(streamURLs.some((u) => u.includes("tier=high"))).toBe(true);
+      expect(aside!.querySelector(`button[aria-label="${t("cu.clipboard")}"]`)).toBeNull();
 
-      // Clipboard opens in PopSurface portal, reads remote clipboard, and pastes back.
-      const clipBtn = aside!.querySelector<HTMLButtonElement>(`button[aria-label="${t("cu.clipboard")}"]`);
-      expect(clipBtn).not.toBeNull();
-      await act(async () => clipBtn!.click());
+      // Desktop auto-passthrough: Ctrl+C writes returned remote text to local clipboard.
+      await act(async () => {
+        stage.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true, cancelable: true }));
+      });
+      expect(inputs.some((x) => x.kind === "key" && x.key === "ctrl+c")).toBe(true);
+      expect(writeText).toHaveBeenCalledWith("remote-copied-via-key");
 
-      const readBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === t("cu.copyRemote"));
-      expect(readBtn).toBeDefined();
-      await act(async () => readBtn!.click());
-      expect(inputs.some((x) => x.kind === "copy")).toBe(true);
-      const clipInput = document.body.querySelector<HTMLInputElement>(`input[placeholder="${t("cu.clipboardPlaceholder")}"]`);
-      expect(clipInput?.value).toBe("remote-clip-value");
-
-      const pasteBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === t("cu.sendPaste"));
-      expect(pasteBtn).toBeDefined();
-      await act(async () => pasteBtn!.click());
-      expect(inputs.some((x) => x.kind === "paste" && x.text === "remote-clip-value")).toBe(true);
+      // Desktop auto-passthrough: paste event sends kind="paste".
+      await act(async () => {
+        const pe = new Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(pe, "clipboardData", { value: { getData: (fmt: string) => (fmt === "text" ? "hello-remote" : "") } });
+        stage.dispatchEvent(pe);
+      });
+      expect(inputs.some((x) => x.kind === "paste" && x.text === "hello-remote")).toBe(true);
     } finally {
       await act(async () => root.unmount());
       host.remove();
@@ -169,12 +179,8 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
         );
       });
 
-      const key = host.querySelector<HTMLButtonElement>(`button[aria-label="${t("cu.screen")}"]`);
-      expect(key).not.toBeNull();
-      await act(async () => key!.click());
-
-      const aside = host.querySelector("aside");
-      expect(aside).not.toBeNull();
+      const key = host.querySelector<HTMLButtonElement>(`button[aria-label="${t("cu.screen")}"]`)!;
+      await act(async () => key.click());
       expect(streamURLs.some((u) => u.includes("computer=host%40otae"))).toBe(true);
     } finally {
       await act(async () => root.unmount());
@@ -182,7 +188,7 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
     }
   });
 
-  test("phone control mode sits above composer dock, tracks cursor via ref, scrolls by midpoint, and handles IME", async () => {
+  test("phone mini spans full width; control mode sits above composer dock with direct paste/copy, midpoint scroll, and IME", async () => {
     const prevMatchMedia = window.matchMedia;
     window.matchMedia = vi.fn().mockImplementation((q: string) => ({
       matches: q.includes("519px") || q.includes("767px"),
@@ -194,6 +200,10 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
       onchange: null,
       dispatchEvent: () => false,
     }));
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const readText = vi.fn().mockResolvedValue("from-phone-clip");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText, readText } });
 
     const host = document.createElement("div");
     document.body.append(host);
@@ -208,7 +218,9 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
       if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
       if (url.includes("/v1/internal/cu/stream")) return new Response(new ReadableStream({ start() {} }), { status: 200 });
       if (url.includes("/v1/internal/cu/input")) {
-        inputs.push(JSON.parse(String(init?.body ?? "{}")) as CUInput);
+        const body = JSON.parse(String(init?.body ?? "{}")) as CUInput;
+        inputs.push(body);
+        if (body.kind === "copy") return Response.json({ ok: true, text: "from-remote-clip" });
         return Response.json({ ok: true });
       }
       return Response.json({});
@@ -235,28 +247,35 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
       });
 
       const aside = host.querySelector("aside")!;
+      // Phone mini spans full width with narrow margins (not right-aligned w-46).
+      expect(aside.className).toContain("inset-x-2");
+      expect(aside.className).not.toContain("w-46");
+
       const ctrlBtn = aside.querySelector<HTMLButtonElement>(`button[aria-label="${t("cu.control")}"]`)!;
       await act(async () => ctrlBtn.click());
 
-      // Expanded phone panel must sit above composer dock (z-41) and show single-row touch toolbar.
+      // Expanded phone panel sits above composer dock (z-41) and shows single-row touch toolbar.
       expect(aside.className).toContain("z-45");
-      expect(aside.querySelector("[data-cu-touchbar]")).not.toBeNull();
-      expect(aside.querySelector("[data-cu-touchbar]")!.className).toContain("flex-nowrap");
+      const touchbar = aside.querySelector("[data-cu-touchbar]")!;
+      expect(touchbar.className).toContain("flex-nowrap");
+
+      // Direct Paste and Copy buttons on phone touchbar work without opening a popover.
+      const pasteBtn = [...touchbar.querySelectorAll("button")].find((b) => b.textContent === t("cu.sendPaste"))!;
+      const copyBtn = [...touchbar.querySelectorAll("button")].find((b) => b.textContent === t("cu.copy"))!;
+      await act(async () => pasteBtn.click());
+      expect(readText).toHaveBeenCalledTimes(1);
+      expect(inputs.some((x) => x.kind === "paste" && x.text === "from-phone-clip")).toBe(true);
+      await act(async () => copyBtn.click());
+      expect(inputs.some((x) => x.kind === "copy")).toBe(true);
+      expect(writeText).toHaveBeenCalledWith("from-remote-clip");
 
       const stage = aside.querySelector<HTMLDivElement>("[data-cu-stage]")!;
       vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
-        left: 0,
-        top: 0,
-        width: 300,
-        height: 200,
-        right: 300,
-        bottom: 200,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
+        left: 0, top: 0, width: 300, height: 200, right: 300, bottom: 200, x: 0, y: 0, toJSON: () => ({}),
       });
 
-      // Trackpad drag moves cursorRef synchronously and subsequent tap uses fresh coords (not 0.5, 0.5).
+      // Trackpad drag updates cursorRef synchronously before tap.
+      inputs.length = 0;
       await act(async () => {
         firePtr(stage, "pointerdown", { pointerId: 1, pointerType: "touch", clientX: 50, clientY: 50 });
         firePtr(stage, "pointermove", { pointerId: 1, pointerType: "touch", clientX: 110, clientY: 90 });
@@ -271,7 +290,7 @@ describe("CUScreenOverlay redesigned preview, cross-Link, and phone control", ()
       expect(tap!.x!).toBeGreaterThan(0.6);
       expect(tap!.y!).toBeGreaterThan(0.6);
 
-      // Two-finger pan scrolls by midpoint delta (one tick per 20px midpoint move, not doubled).
+      // Two-finger pan scrolls by midpoint delta (not doubled).
       inputs.length = 0;
       await act(async () => {
         firePtr(stage, "pointerdown", { pointerId: 3, pointerType: "touch", clientX: 50, clientY: 50 });
