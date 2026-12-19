@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
@@ -18,7 +19,7 @@ const namePoolLowWater = 5
 
 func (s *Server) namePoolRoutes(mux *http.ServeMux) {
 	poolPath := func(*http.Request) string { return "/v1/internal/utils/names" }
-	canRead := func(c caller) bool { return s.hasAll(c) || s.linkRights(c).All }
+	canRead := func(c caller) bool { return s.may(c, store.Host, access.NeedUser) == nil }
 	mux.HandleFunc("GET /v1/internal/utils/names", s.nodeGuard(poolPath, nil, canRead, s.getNamePool))
 	mux.HandleFunc("POST /v1/internal/utils/names", s.nodeGuard(poolPath, nil, s.canAdmin, s.addNamePool))
 	mux.HandleFunc("DELETE /v1/internal/utils/names", s.nodeGuard(poolPath, nil, s.canAdmin, s.removeNamePool))

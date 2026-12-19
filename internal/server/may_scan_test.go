@@ -19,7 +19,8 @@ import (
 func TestMayScan(t *testing.T) {
 	t.Parallel()
 	wantCalls := map[string]int{
-		"s.can":           28,
+		"s.can":           27,
+		"linkRights":      12,
 		"linkGrant":       4,
 		"liveTurnHolders": 6,
 		".linkHolders":    1,
@@ -85,6 +86,8 @@ func TestMayScan(t *testing.T) {
 							switch callee.Sel.Name {
 							case "can":
 								gotCalls["s.can"]++
+							case "linkRights":
+								gotCalls["linkRights"]++
 							case "linkGrant":
 								gotCalls["linkGrant"]++
 							case "liveTurnHolders":

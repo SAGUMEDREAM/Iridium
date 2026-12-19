@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -340,7 +341,7 @@ func (s *Server) scriptJobCaller(x store.Script, j scriptJob) caller {
 // mayRunHostScript guards host /bin/sh script execution so a pure chat visitor without host shell
 // access cannot escalate privileges by triggering a channel script (#1007).
 func (s *Server) mayRunHostScript(c caller) bool {
-	return c.Host() || s.can(c.Identity, store.Host).Bash || s.linkRights(c).Bash
+	return s.may(c, store.Host, access.NeedBash) == nil
 }
 
 func (s *Server) activeScriptCaller(x store.Script) caller {

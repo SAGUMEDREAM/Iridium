@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Approvals (kumo, 2026-12-01; api.Approval): what waits on a person's yes or no, of the turns
@@ -359,10 +360,11 @@ func (s *Server) eligibleApprover(entry string) bool {
 	if !ok {
 		return false
 	}
-	if o.Web() || o.Host() {
-		return s.nonGuestID(o)
+	if _, _, linked := s.turnLink(caller{Identity: o}); !o.Web() && !o.Host() && !linked {
+		return false
 	}
-	return s.linkRights(caller{Identity: o}).Bash
+	a, _ := s.rights(caller{Identity: o}, store.Host)
+	return a.Bash
 }
 
 // validateApprovers checks a proposed approvers list for agent member in channel ch: valid full

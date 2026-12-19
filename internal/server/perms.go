@@ -282,7 +282,7 @@ func (s *Server) inPerson(c caller) bool {
 
 // actsInPerson is caller.person widened to inPerson's agents.
 func (s *Server) actsInPerson(c caller) bool { return s.inPerson(c) && (c.Web() || c.Host()) }
-func (s *Server) canAdmin(c caller) bool     { return s.manager(c) || s.linkRights(c).Admin }
+func (s *Server) canAdmin(c caller) bool     { return s.may(c, store.Host, access.NeedAdmin) == nil }
 func (s *Server) guestLogin(id string) bool  { return !s.hasAllID(s.webWho(id, "")) }
 
 var errNonGuestOnly = &access.Denied{Need: access.NeedBash}

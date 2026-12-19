@@ -12,6 +12,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // shellRoutes: command lines run at a session's machine and folder, without its agent (docs/api.md
@@ -86,7 +87,8 @@ func (s *Server) shellers(h http.HandlerFunc) http.HandlerFunc {
 			h(w, r)
 			return
 		}
-		if !s.linkRights(c).Bash && (!c.Host() && !c.Web() && !c.agent && c.session == "" || !s.nonGuest(c)) {
+		_, _, linked := s.turnLink(c)
+		if !linked && !c.Host() && !c.Web() && !c.agent && c.session == "" || s.may(c, store.Host, access.NeedBash) != nil {
 			s.forbid(w, r, &access.Denied{What: "running a command line", Need: access.NeedBash})
 			return
 		}

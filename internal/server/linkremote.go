@@ -29,6 +29,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Channels across a Link (docs/link.md "重新设计"): each Iridium is an app at the other, its
@@ -136,7 +137,7 @@ func (s *Server) linkRecordEntry(w http.ResponseWriter, r *http.Request, method 
 		ChannelID string `json:"channel_id"`
 	}
 	_ = json.Unmarshal(body, &req)
-	if !s.linkRights(callerOf(r)).Bash || !s.linkRecord(l, req.ChannelID) {
+	if s.may(callerOf(r), store.Host, access.NeedBash) != nil || !s.linkRecord(l, req.ChannelID) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_session", "no such session")
 		return r, false
 	}
