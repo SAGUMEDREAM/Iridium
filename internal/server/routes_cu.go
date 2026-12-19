@@ -182,7 +182,7 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(w, io.TeeReader(resp.Body, &capBuf))
 			var parsed api.CUResult
 			if json.Unmarshal(capBuf.Bytes(), &parsed) == nil {
-				s.recordCUActivity(c, origReq, targetHost, parsed, nil, 0, 0)
+				s.recordCUActivity(c, origReq, targetHost, parsed)
 			}
 		} else {
 			_, _ = io.Copy(w, resp.Body)
@@ -243,7 +243,7 @@ func (s *Server) cuRemoteComputer(w http.ResponseWriter, r *http.Request, c call
 	result.Text = s.MaskText(result.Text)
 	result.Error = s.MaskText(result.Error)
 	if c.session != "" {
-		s.recordCUActivity(c, req, place.At(s.placeName(compID), s.ownName()), result, nil, 0, 0)
+		s.recordCUActivity(c, req, place.At(s.placeName(compID), s.ownName()), result)
 	}
 	reply(w, http.StatusOK, result)
 }
@@ -344,7 +344,7 @@ func (s *Server) cuLocal(w http.ResponseWriter, r *http.Request, c caller, req a
 	result.Text = s.MaskText(result.Text)
 	result.Error = s.MaskText(result.Error)
 	if c.session != "" {
-		s.recordCUActivity(c, req, place.At(place.Host, s.ownName()), result, nil, 0, 0)
+		s.recordCUActivity(c, req, place.At(place.Host, s.ownName()), result)
 	} else {
 		s.cu.host.NotifyProducers()
 	}

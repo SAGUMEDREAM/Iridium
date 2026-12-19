@@ -180,7 +180,7 @@ function useCUStream(
             }
             const canvas = canvasRef.current;
             if (canvas) {
-              const painted = await paintCUPacket(canvas, pkt);
+              const painted = await paintCUPacket(canvas, pkt, () => cancelled);
               if (painted && !cancelled) {
                 resetIdle();
                 setStats((prev) => ({
@@ -971,8 +971,6 @@ export function CUScreenOverlay({ id }: { id: string }) {
 
   const actions: CUAction[] = live?.actions ?? [];
   const lastAction = actions.length > 0 ? actions[actions.length - 1] : undefined;
-  const recentPt =
-    !controlling && lastAction?.hasPt && Date.now() - lastAction.at < 8000 ? { x: lastAction.x ?? 0, y: lastAction.y ?? 0 } : null;
 
   const avatarSize = expanded ? 15 : 14;
   const hostOptions: ChooseOption[] = allHosts.map((h) => ({
@@ -1143,7 +1141,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
         </div>
       </div>
 
-      {/* Main screen stage: exact fitted inner box keeps canvas, virtual pointer, and model dot aligned. */}
+      {/* Main screen stage: exact fitted inner box keeps canvas and virtual pointer aligned. */}
       <div
         ref={stageRef}
         data-cu-stage=""
@@ -1184,22 +1182,6 @@ export function CUScreenOverlay({ id }: { id: string }) {
           className="relative shrink-0"
         >
           <canvas ref={canvasRef} className="block size-full" />
-
-          {/* Recent model click indicator in preview mode. */}
-          {recentPt && stats.hasFrame && (
-            <span
-              aria-hidden
-              className={cn(
-                "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2",
-                expanded ? "size-4" : "size-2.5",
-              )}
-              style={{
-                borderColor: "var(--run)",
-                left: `${Math.max(2, Math.min(98, recentPt.x * 100))}%`,
-                top: `${Math.max(2, Math.min(98, recentPt.y * 100))}%`,
-              }}
-            />
-          )}
 
           {/* Virtual RDP trackpad pointer on phone control mode. */}
           {controlling && phone && touchMode === "trackpad" && (

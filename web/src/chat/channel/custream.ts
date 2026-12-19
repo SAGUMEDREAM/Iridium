@@ -71,52 +71,61 @@ export class CUFrameDecoder {
   }
 }
 
-export async function paintCUPacket(canvas: HTMLCanvasElement, pkt: CUPacket): Promise<boolean> {
+export async function paintCUPacket(
+  canvas: HTMLCanvasElement,
+  pkt: CUPacket,
+  isCancelled?: () => boolean,
+): Promise<boolean> {
   const { header, slices } = pkt;
   const patches = header.patches ?? [];
   if (patches.length === 0 || slices.length === 0) return false;
-  const w = header.w ?? 0;
-  const h = header.h ?? 0;
-  if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return false;
   const mime = header.mime || "image/jpeg";
+  const count = Math.min(patches.length, slices.length);
 
-  const drawOne = async (slice: Uint8Array, x: number, y: number, pw: number, ph: number) => {
-    const blob = new Blob([slice as unknown as BlobPart], { type: mime });
-    if (typeof createImageBitmap === "function") {
-      const bmp = await createImageBitmap(blob);
-      try {
-        ctx.drawImage(bmp, x, y, pw, ph);
-      } finally {
-        bmp.close();
+  // Decode all patches before mutating canvas dimensions so resizing between
+  // tiers (mini 480px <-> large/high 1280px) never flashes a blank frame and an
+  // aborted stream never paints over a newer tier stream.
+  const decoded: Array<{ img: ImageBitmap | HTMLImageElement; x: number; y: number; w: number; h: number; close?: () => void }> = [];
+  try {
+    for (let i = 0; i < count; i++) {
+      const p = patches[i]!;
+      const blob = new Blob([slices[i]! as unknown as BlobPart], { type: mime });
+      if (typeof createImageBitmap === "function") {
+        const bmp = await createImageBitmap(blob);
+        decoded.push({ img: bmp, x: p.x, y: p.y, w: p.w, h: p.h, close: () => bmp.close() });
+      } else {
+        const url = URL.createObjectURL(blob);
+        try {
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error("decode patch failed"));
+            el.src = url;
+          });
+          decoded.push({ img, x: p.x, y: p.y, w: p.w, h: p.h });
+        } finally {
+          URL.revokeObjectURL(url);
+        }
       }
-      return;
+      if (isCancelled?.()) return false;
     }
-    const url = URL.createObjectURL(blob);
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          ctx.drawImage(img, x, y, pw, ph);
-          resolve();
-        };
-        img.onerror = () => reject(new Error("decode patch failed"));
-        img.src = url;
-      });
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  };
 
-  for (let i = 0; i < patches.length && i < slices.length; i++) {
-    const p = patches[i]!;
-    await drawOne(slices[i]!, p.x, p.y, p.w, p.h);
+    if (isCancelled?.()) return false;
+    const w = header.w ?? 0;
+    const h = header.h ?? 0;
+    if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+    for (const d of decoded) {
+      ctx.drawImage(d.img, d.x, d.y, d.w, d.h);
+    }
+    return true;
+  } finally {
+    for (const d of decoded) d.close?.();
   }
-  return true;
 }
 
 /** Per-channel visibility state shared between TopRight's toggle key and ChannelPage's mini-screen. */

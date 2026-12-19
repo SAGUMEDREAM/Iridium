@@ -1,11 +1,16 @@
 package cuhost
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
+	"image/jpeg"
 	"sync"
 	"testing"
 	"time"
@@ -186,5 +191,102 @@ func TestDirectInputAndHighTier(t *testing.T) {
 	mb.mu.Unlock()
 	if lastKey != "enter" {
 		t.Fatalf("expected enter key, got %q", lastKey)
+	}
+}
+
+type mutableMockBackend struct {
+	mockBackend
+	img *image.RGBA
+}
+
+func (m *mutableMockBackend) Capture(_ context.Context, _ cu.Display) (image.Image, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := image.NewRGBA(m.img.Bounds())
+	copy(cp.Pix, m.img.Pix)
+	return cp, nil
+}
+
+func decodeWirePacket(t *testing.T, wire []byte) (api.CUStreamHeader, [][]byte) {
+	t.Helper()
+	if len(wire) < 4 {
+		t.Fatalf("wire too short: %d", len(wire))
+	}
+	hdrLen := int(binary.BigEndian.Uint32(wire[:4]))
+	var hdr api.CUStreamHeader
+	if err := json.Unmarshal(wire[4:4+hdrLen], &hdr); err != nil {
+		t.Fatalf("unmarshal header: %v", err)
+	}
+	off := 4 + hdrLen
+	patches := make([][]byte, 0, len(hdr.Patches))
+	for _, p := range hdr.Patches {
+		patches = append(patches, wire[off:off+p.Len])
+		off += p.Len
+	}
+	return hdr, patches
+}
+
+func TestStreamLateSubscriberGetsCurrentFrameAfterPatches(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 480, 300))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{20, 100, 230, 255}}, image.Point{}, draw.Src)
+	mb := &mutableMockBackend{img: img}
+	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
+
+	spec := Tier("high")
+	sub1, unsub1 := h.Subscribe("host@test", 0, spec)
+	defer unsub1()
+
+	// Sub 1 gets initial full blue frame.
+	select {
+	case <-sub1.Notify():
+		pkt := sub1.Take()
+		if pkt == nil || !pkt.Full {
+			t.Fatalf("sub1 initial packet: %+v", pkt)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for sub1 initial frame")
+	}
+
+	// Mutate a small rectangle to green so the producer emits a delta patch (not a full keyframe).
+	mb.mu.Lock()
+	draw.Draw(mb.img, image.Rect(64, 64, 160, 128), &image.Uniform{C: color.RGBA{20, 220, 80, 255}}, image.Point{}, draw.Src)
+	mb.mu.Unlock()
+	h.NotifyProducers()
+
+	select {
+	case <-sub1.Notify():
+		pkt := sub1.Take()
+		if pkt == nil || pkt.Full {
+			t.Fatalf("expected delta patch for sub1, got %+v", pkt)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for sub1 delta patch")
+	}
+
+	// Sub 2 joins after the patch; it must receive an up-to-date full frame
+	// containing the green patch, never the stale pre-patch blue frame.
+	sub2, unsub2 := h.Subscribe("host@test", 0, spec)
+	defer unsub2()
+
+	select {
+	case <-sub2.Notify():
+		pkt := sub2.Take()
+		if pkt == nil || !pkt.Full {
+			t.Fatalf("expected full frame for late-joining sub2, got %+v", pkt)
+		}
+		hdr, patches := decodeWirePacket(t, pkt.Wire)
+		if hdr.Kind != "full" || len(patches) != 1 {
+			t.Fatalf("unexpected sub2 packet header: %+v", hdr)
+		}
+		decoded, err := jpeg.Decode(bytes.NewReader(patches[0]))
+		if err != nil {
+			t.Fatalf("decode sub2 jpeg: %v", err)
+		}
+		r, g, b, _ := decoded.At(96, 96).RGBA()
+		if uint8(g>>8) < 160 || uint8(b>>8) > 130 || uint8(r>>8) > 100 {
+			t.Fatalf("late subscriber got stale frame at patched pixel: r=%d g=%d b=%d", r>>8, g>>8, b>>8)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for sub2 full frame")
 	}
 }

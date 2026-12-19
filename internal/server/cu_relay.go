@@ -159,12 +159,6 @@ func (r *cuRelay) markReadyErr(status int, contentType string, body []byte, code
 	})
 }
 
-func (r *cuRelay) hasBaseFull() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.baseFull) > 0
-}
-
 func (r *cuRelay) requestResyncLocked() {
 	if r.stopped {
 		return
@@ -546,10 +540,6 @@ func (s *Server) serveLinkedCUStream(
 	c caller,
 	appID string,
 	query url.Values,
-	cachedState api.CULiveState,
-	cachedJPEG []byte,
-	cachedW, cachedH int,
-	canSeed bool,
 ) {
 	if s.linkc == nil {
 		placeError(w, errNoNode)
@@ -586,10 +576,6 @@ func (s *Server) serveLinkedCUStream(
 	}
 
 	if relay.errStatus != 0 {
-		if relay.errStatus == http.StatusNotImplemented && canSeed {
-			s.serveCachedOnlyStream(w, cachedState, cachedJPEG, cachedW, cachedH, "live preview unavailable on target host")
-			return
-		}
 		if relay.errCode != "" {
 			refuse(w, relay.errStatus, relay.errCode, relay.errMsg)
 			return
@@ -602,9 +588,6 @@ func (s *Server) serveLinkedCUStream(
 	}
 
 	s.beginCUStreamHeaders(w)
-	if canSeed && !relay.hasBaseFull() {
-		s.writeCachedSeedFrame(w, cachedState, cachedJPEG, cachedW, cachedH)
-	}
 
 	fl, _ := w.(http.Flusher)
 	keepalive := time.NewTicker(cuhost.StreamKeepalive)

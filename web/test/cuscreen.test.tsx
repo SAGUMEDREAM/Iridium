@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CUHostInfo, CUInput } from "../src/api/types.gen";
 import { CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
-import { resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
+import { paintCUPacket, resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
 
@@ -321,6 +321,78 @@ describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
       expect(inputs[0]!.text).toBe("你好");
     } finally {
       window.matchMedia = prevMatchMedia;
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  test("renders no annotation overlays in preview mode and ignores cancelled paintCUPacket", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const qc = makeClient();
+    const hosts: CUHostInfo[] = [{ host: "host@otae", name: "otae", os: "linux", supported: true }];
+    qc.setQueryData(["cuHosts"], hosts);
+
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+      if (url.includes("/v1/internal/cu/stream")) return new Response(new ReadableStream({ start() {} }), { status: 200 });
+      return Response.json({});
+    });
+
+    try {
+      setCarried("cu:ch-1", {
+        active: true,
+        host: "host@otae",
+        liveCap: true,
+        seq: 2,
+        actions: [{ seq: 2, at: Date.now(), op: "click", summary: "click A7", ok: true, hasPt: true, x: 0.4, y: 0.3 }],
+      });
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={qc}>
+            <div className="relative h-[800px] w-[1000px]">
+              <CUScreenOverlay id="ch-1" />
+            </div>
+          </QueryClientProvider>,
+        );
+      });
+
+      const frame = host.querySelector<HTMLDivElement>("[data-cu-frame]")!;
+      expect(frame).not.toBeNull();
+      // Only the bare <canvas> sits inside the preview frame: no click dot or annotation badges.
+      expect(frame.children).toHaveLength(1);
+      expect(frame.children[0]!.tagName).toBe("CANVAS");
+
+      // paintCUPacket must not resize or draw onto the canvas if cancelled during decode.
+      const canvas = frame.querySelector("canvas")!;
+      canvas.width = 480;
+      canvas.height = 300;
+      const drawImage = vi.fn();
+      vi.spyOn(canvas, "getContext").mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+      const close = vi.fn();
+      let cancelled = false;
+      vi.stubGlobal("createImageBitmap", vi.fn(async () => {
+        cancelled = true;
+        return { close } as unknown as ImageBitmap;
+      }));
+
+      const painted = await paintCUPacket(
+        canvas,
+        {
+          header: { seq: 1, kind: "full", w: 1280, h: 800, patches: [{ x: 0, y: 0, w: 1280, h: 800, len: 3 }] },
+          slices: [new Uint8Array([1, 2, 3])],
+          wireBytes: 20,
+        },
+        () => cancelled,
+      );
+      expect(painted).toBe(false);
+      expect(canvas.width).toBe(480);
+      expect(canvas.height).toBe(300);
+      expect(drawImage).not.toHaveBeenCalled();
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
       await act(async () => root.unmount());
       host.remove();
     }

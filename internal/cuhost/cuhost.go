@@ -576,6 +576,7 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 
 	var (
 		prevRGBA  *image.RGBA
+		prevWinID uint32
 		seq       int64
 		idleTicks int
 		lastEmit  time.Time
@@ -642,7 +643,8 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 
 		currRGBA := cu.EncodePreviewRGBA(rawImg, prod.spec.MaxWidth)
 		anyNeedFull := prod.anySubscriberNeedsFull()
-		delta, err := cu.EncodeDeltaFrame(prevRGBA, currRGBA, prod.spec.Quality, prevRGBA == nil)
+		forceFull := prevRGBA == nil || actualWinID != prevWinID
+		delta, err := cu.EncodeDeltaFrame(prevRGBA, currRGBA, prod.spec.Quality, forceFull)
 		if err != nil {
 			timer.Reset(interval)
 			continue
@@ -696,6 +698,7 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 
 		prod.broadcast(deltaPkt, fullPkt)
 		prevRGBA = currRGBA
+		prevWinID = actualWinID
 		timer.Reset(interval)
 	}
 }
@@ -755,6 +758,11 @@ func (p *streamProducer) broadcast(deltaPkt, fullPkt *EncodedPacket) {
 	p.mu.Lock()
 	if fullPkt != nil {
 		p.last = fullPkt
+	} else {
+		// Invalidate the cached full frame once a delta patch advances the screen
+		// past it; late-joining subscribers keep needFull=true and receive an
+		// up-to-date full frame on the woken next tick.
+		p.last = nil
 	}
 	for sub := range p.subs {
 		sub.mu.Lock()
@@ -762,7 +770,7 @@ func (p *streamProducer) broadcast(deltaPkt, fullPkt *EncodedPacket) {
 		sub.mu.Unlock()
 		if need && fullPkt != nil {
 			sub.deliver(fullPkt)
-		} else {
+		} else if !need {
 			sub.deliver(deltaPkt)
 		}
 	}

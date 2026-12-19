@@ -558,25 +558,16 @@ func TestCULiveStreamLinkFanoutSeedAndFarChannel(t *testing.T) {
 	_, node := pairBoth(t, provider, client)
 	hostRef := place.At(place.Host, client.s.nodeName(node))
 
-	// Store a red seed frame for a local channel bound to client's own host.
-	red := image.NewRGBA(image.Rect(0, 0, 120, 80))
-	draw.Draw(red, red.Bounds(), &image.Uniform{C: color.RGBA{240, 20, 20, 255}}, image.Point{}, draw.Src)
-	var redBuf bytes.Buffer
-	if err := jpeg.Encode(&redBuf, red, &jpeg.Options{Quality: 85}); err != nil {
-		t.Fatal(err)
-	}
+	// Record a local channel bound to client's own host and a specific window ID.
 	client.s.cu.live.mu.Lock()
 	client.s.cu.live.ensureInitLocked()
 	client.s.cu.live.channels["local-ch"] = &cuChannelRecord{
-		state:      api.CULiveState{Channel: "local-ch", Active: true, Host: place.At(place.Host, client.s.ownName()), WindowID: 77},
-		cachedJPEG: redBuf.Bytes(),
-		cachedW:    120,
-		cachedH:    80,
+		state: api.CULiveState{Channel: "local-ch", Active: true, Host: place.At(place.Host, client.s.ownName()), WindowID: 77},
 	}
 	client.s.cu.live.mu.Unlock()
 
 	// Viewer 1 requests local-ch while explicitly overriding computer=host@<provider>.
-	// It must NOT receive client's red cached seed frame or inherit windowID 77.
+	// It must stream directly from provider without inheriting local-ch's windowID 77.
 	ctx1, cancel1 := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel1()
 	req1, _ := http.NewRequestWithContext(ctx1, "GET", client.base+"/v1/internal/cu/stream?channel=local-ch&computer="+hostRef+"&tier=mini", nil)
@@ -719,4 +710,77 @@ func TestCUPacketParserAndRelayOverflowResync(t *testing.T) {
 	default:
 		t.Fatal("expected resync signal when late viewer attaches after delta overflow")
 	}
+}
+
+func TestCULiveStreamNeverSeedsMarkedSnapshotAcrossTiers(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{20, 100, 230, 255}}, image.Point{}, draw.Src)
+	scr := &liveTestScreen{img: img}
+	l := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
+	})
+
+	// Record channel activity via a real channel member session with a distinct red
+	// marked screenshot (simulating an annotated agent shot). Preview streams must
+	// record the channel state yet never emit the marked image.
+	if err := l.s.ch.Create(store.Channel{ID: "ch-cu"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.s.ch.Join("ch-cu", "sess-cu", nil, "Agent", false); err != nil {
+		t.Fatal(err)
+	}
+	red := image.NewRGBA(image.Rect(0, 0, 320, 200))
+	draw.Draw(red, red.Bounds(), &image.Uniform{C: color.RGBA{240, 20, 20, 255}}, image.Point{}, draw.Src)
+	var redBuf bytes.Buffer
+	if err := jpeg.Encode(&redBuf, red, &jpeg.Options{Quality: 85}); err != nil {
+		t.Fatal(err)
+	}
+	l.s.recordCUActivity(caller{session: "sess-cu"}, api.CURun{Script: "shot"}, place.At(place.Host, l.s.ownName()), api.CUResult{
+		OK:           true,
+		MarkedBase64: base64.StdEncoding.EncodeToString(redBuf.Bytes()),
+	})
+	st, ok := l.s.cu.live.channelSnapshot("ch-cu")
+	if !ok || !st.Active || st.Seq != 1 || len(st.Actions) != 1 {
+		t.Fatalf("expected recorded channel activity metadata, got ok=%v st=%+v", ok, st)
+	}
+
+	checkAllTiers := func(wantColor string, check func(color.RGBA) bool) {
+		t.Helper()
+		for _, tc := range []struct {
+			tier  string
+			wantW int
+		}{
+			{"mini", 480},
+			{"large", 640},
+			{"high", 640},
+		} {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			req, _ := http.NewRequestWithContext(ctx, "GET", l.base+"/v1/internal/cu/stream?channel=ch-cu&tier="+tc.tier, nil)
+			req.Header.Set("Cookie", pageCookie(l.s))
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil || resp.StatusCode != 200 {
+				cancel()
+				t.Fatalf("tier=%s: err=%v resp=%v", tc.tier, err, resp)
+			}
+			hdr, patches := readOneCUPacket(t, resp.Body)
+			cancel()
+			_ = resp.Body.Close()
+			if hdr.Kind != "full" || len(patches) != 1 || hdr.W != tc.wantW {
+				t.Fatalf("tier=%s: unexpected first packet: %+v", tc.tier, hdr)
+			}
+			rgb := decodePatchRGB(t, patches[0])
+			if !check(rgb) {
+				t.Fatalf("tier=%s: expected %s live frame, got %+v", tc.tier, wantColor, rgb)
+			}
+		}
+	}
+
+	// All tiers (mini, large, high) must stream the same clean live blue screen.
+	checkAllTiers("blue", func(c color.RGBA) bool { return c.B > 180 && c.R < 80 })
+
+	// After the real screen changes to green, all tiers must reflect the same live green screen.
+	scr.setPatch(image.Rect(0, 0, 640, 400), color.RGBA{20, 210, 80, 255})
+	l.s.cu.host.NotifyProducers()
+	checkAllTiers("green", func(c color.RGBA) bool { return c.G > 160 && c.R < 80 })
 }
