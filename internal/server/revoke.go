@@ -29,31 +29,39 @@ func (s *Server) enforce(change accessChange) {
 		node = s.self
 	}
 	computer := !link && target != store.Host
+	turnMatchesWho := func(sessionID, targetWho string) bool {
+		hs, _ := s.holders(caller{agent: true, session: sessionID})
+		for _, h := range hs {
+			id, _ := s.turnIdentity(h)
+			hid := id.ID()
+			if ident.Matches(targetWho, hid) || (computer && s.samePerson(targetWho, hid)) {
+				return true
+			}
+		}
+		return false
+	}
+	machineDenied := func(c caller, machine, sessionID string) bool {
+		if sessionID != "" {
+			c = caller{agent: true, session: sessionID}
+		}
+		if computer {
+			return machine == target && !s.usesWhole(c, target)
+		}
+		return !s.usesWhole(c, store.Host)
+	}
 	affected := func(who, ch, machine string, requiresBash, limited bool, sessionID string) bool {
 		if change.channel != "" && change.channel != ch {
 			return false
 		}
-		machineCaller := caller{agent: true, session: sessionID}
-		if sessionID != "" && (computer || requiresBash) {
+		matchedInitiator := change.who == "" || change.who == ident.People(node) || ident.Matches(change.who, who) || (computer && s.samePerson(change.who, who))
+		if !matchedInitiator {
+			if sessionID == "" || (!computer && !requiresBash) || !turnMatchesWho(sessionID, change.who) {
+				return false
+			}
 			if ch == "" && !computer && machine != "" && machine != gate.HostID {
 				return false
 			}
-			if computer && machine != target {
-				return false
-			}
-			machineAt := store.Host
-			if computer {
-				machineAt = target
-			}
-			if !s.usesWhole(machineCaller, machineAt) {
-				return true
-			}
-			if computer {
-				return false
-			}
-		}
-		if change.who != "" && change.who != ident.People(node) && !ident.Matches(change.who, who) && !(computer && s.samePerson(change.who, who)) {
-			return false
+			return machineDenied(caller{}, machine, sessionID)
 		}
 		n, login, ok := ident.Login(who)
 		app := n
@@ -76,17 +84,11 @@ func (s *Server) enforce(change accessChange) {
 		}
 		c := caller{Identity: s.identity(app, login, "")}
 		c.Limited = limited
-		if sessionID == "" {
-			machineCaller = c
-		}
 		if ch == "" && !computer && machine != "" && machine != gate.HostID {
 			return false
 		}
 		if computer {
-			if machine != target {
-				return false
-			}
-			return !s.usesWhole(machineCaller, target)
+			return machineDenied(c, machine, sessionID)
 		}
 		if link {
 			l, ok := s.linkOf(c)
@@ -100,7 +102,7 @@ func (s *Server) enforce(change accessChange) {
 				}
 			}
 			if requiresBash {
-				return !s.usesWhole(machineCaller, store.Host)
+				return machineDenied(c, machine, sessionID)
 			}
 			return ch == "" && !s.linkRights(c).All
 		}
@@ -118,7 +120,7 @@ func (s *Server) enforce(change accessChange) {
 			}
 		}
 		if requiresBash {
-			return !s.usesWhole(machineCaller, store.Host)
+			return machineDenied(c, machine, sessionID)
 		}
 		return !s.hasAll(c)
 	}

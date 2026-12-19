@@ -195,6 +195,7 @@ func TestRevokeTurnKeepsInterjector(t *testing.T) {
 	l := box.l
 	s := l.s
 	l.mine(box.id)
+	box.computer()
 	on := true
 	l.want(200, "socket", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Shell: &on}, nil)
 	alice, bob := l.addPanel("alice"), l.addPanel("bob")
@@ -231,4 +232,43 @@ func TestRevokeTurnKeepsInterjector(t *testing.T) {
 	// Revoking Bob removes the last holder with box access and interrupts the turn.
 	l.want(200, "socket", "DELETE", grantPath(box.id, bobID), nil, nil)
 	l.idle(sid)
+}
+
+// Keita #1355: granting or revoking box for an unrelated third person must not
+// interrupt a running turn started by a member who lacks box access.
+func TestRevokeUnrelatedGrantKeepsTurn(t *testing.T) {
+	box := startBox(t)
+	l := box.l
+	s := l.s
+	l.mine(box.id)
+	box.computer()
+	on := true
+	l.want(200, "socket", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Shell: &on}, nil)
+	alice, charlie := l.addPanel("alice"), l.addPanel("charlie")
+	aliceID, charlieID := s.personID(alice), s.personID(charlie)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	room, ok := s.ch.Channel(ch)
+	if !ok {
+		t.Fatal("missing channel")
+	}
+	room.Machine, room.Cwd = box.id, box.root
+	if err := s.st.PutChannel(room); err != nil {
+		t.Fatal(err)
+	}
+	s.ch.Reread()
+	sid := l.agentOf(ch)
+	states := l.watchTurn(sid)
+	l.speakTo(alice, ch, sid, "alice BUSY")
+	wantRunningHolders(t, states, aliceID)
+	l.want(200, "socket", "PUT", grantPath(box.id, charlieID), api.MachineGrant{Admin: true}, nil)
+	l.want(200, "socket", "DELETE", grantPath(box.id, charlieID), nil, nil)
+	s.turns.mu.Lock()
+	stillLive := s.turns.turn[sid] != nil
+	s.turns.mu.Unlock()
+	if !stillLive {
+		t.Fatal("turn interrupted by unrelated third-party computer grant change")
+	}
+	if st, err := s.ss.State(sid); err != nil || st.Status != api.StatusRunning {
+		t.Fatalf("turn did not stay running: err=%v status=%v", err, st.Status)
+	}
 }
