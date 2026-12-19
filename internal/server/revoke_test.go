@@ -186,3 +186,49 @@ func TestRevokeLimitedLink(t *testing.T) {
 	}
 	a.idle(sid)
 }
+
+// Genta #1326 / Keita #1327: when the initiator loses computer access while an
+// interjecting Member still holds it, the running turn continues; revoking the
+// last holder interrupts it.
+func TestRevokeTurnKeepsInterjector(t *testing.T) {
+	box := startBox(t)
+	l := box.l
+	s := l.s
+	l.mine(box.id)
+	on := true
+	l.want(200, "socket", "POST", "/v1/internal/computers/box/grant", api.ComputerGrant{Shell: &on}, nil)
+	alice, bob := l.addPanel("alice"), l.addPanel("bob")
+	aliceID, bobID := s.personID(alice), s.personID(bob)
+	l.want(200, "socket", "PUT", grantPath(box.id, aliceID), api.MachineGrant{Admin: true}, nil)
+	l.want(200, "socket", "PUT", grantPath(box.id, bobID), api.MachineGrant{Admin: true}, nil)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	room, ok := s.ch.Channel(ch)
+	if !ok {
+		t.Fatal("missing channel")
+	}
+	room.Machine, room.Cwd = box.id, box.root
+	if err := s.st.PutChannel(room); err != nil {
+		t.Fatal(err)
+	}
+	s.ch.Reread()
+	sid := l.agentOf(ch)
+	states := l.watchTurn(sid)
+	l.speakTo(alice, ch, sid, "alice BUSY")
+	wantRunningHolders(t, states, aliceID)
+	l.speakTo(bob, ch, sid, "bob BUSY")
+	wantRunningHolders(t, states, aliceID, bobID)
+	// Revoking Alice alone must keep the turn running because Bob still holds box.
+	l.want(200, "socket", "DELETE", grantPath(box.id, aliceID), nil, nil)
+	s.turns.mu.Lock()
+	stillLive := s.turns.turn[sid] != nil
+	s.turns.mu.Unlock()
+	if !stillLive {
+		t.Fatal("turn interrupted while interjecting Member still had computer access")
+	}
+	if st, err := s.ss.State(sid); err != nil || st.Status != api.StatusRunning {
+		t.Fatalf("turn did not stay running after initiator revoke: err=%v status=%v", err, st.Status)
+	}
+	// Revoking Bob removes the last holder with box access and interrupts the turn.
+	l.want(200, "socket", "DELETE", grantPath(box.id, bobID), nil, nil)
+	l.idle(sid)
+}

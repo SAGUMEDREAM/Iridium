@@ -106,6 +106,9 @@ func (s *Server) farState(st api.SessionState) {
 	if s.relay != nil && s.far.Far(st.ID) == st.Node {
 		s.relay.ObserveState(st)
 	}
+	if st.Archived {
+		s.forgetFarSession(st.ID)
+	}
 	s.keepFarState(st)
 	// What the list shows of it (channelOf): built again as that changes, not at each state it
 	// says in a turn.
@@ -596,6 +599,7 @@ func (p linkPeer) Close(ctx context.Context, id string) error {
 			if err := p.s.m.ArchiveTree(ctx, id, true); err != nil && !errors.Is(err, session.ErrNotFound) {
 				return err
 			}
+			p.s.forgetFarSession(id)
 		} else if err := p.s.ss.Stop(ctx, id); err != nil && !errors.Is(err, session.ErrNotLive) {
 			return err
 		}

@@ -172,6 +172,28 @@ func (s *Server) noteFarSent(session, app string) {
 	s.mayState.mu.Unlock()
 }
 
+// forgetFarSession drops cached outbound peer tracking and remote turn holders
+// for sessionID, rechecking admitted leases if any farTurns entry was removed.
+func (s *Server) forgetFarSession(sessionID string) {
+	if s == nil || sessionID == "" {
+		return
+	}
+	agentID := ident.AgentPrefix + sessionID
+	s.mayState.mu.Lock()
+	delete(s.mayState.farSent, sessionID)
+	dropped := false
+	for k := range s.mayState.farTurns {
+		if k.agent == agentID {
+			delete(s.mayState.farTurns, k)
+			dropped = true
+		}
+	}
+	s.mayState.mu.Unlock()
+	if dropped {
+		s.recheckLeases()
+	}
+}
+
 // formatLinkHolders builds the outbound Holders list for app (excluding app's
 // own logins and relay local IDs, while keeping both bound and original IDs).
 func (s *Server) formatLinkHolders(hs []caller, app string) []string {
@@ -280,11 +302,10 @@ func (s *Server) pushFarHoldersWhere(sessionID, onlyApp string, force bool) {
 		linkID, linked := s.linkc.Of(app)
 		if !linked || !s.linkc.Online(linkID) {
 			s.mayState.mu.Lock()
-			if s.mayState.farSent[sessionID] == nil {
-				s.mayState.farSent[sessionID] = map[string]farSentEntry{}
-			}
-			if cur := s.mayState.farSent[sessionID][app]; seq >= cur.seq {
-				s.mayState.farSent[sessionID][app] = farSentEntry{enc: farSentDirty, seq: seq}
+			if peers := s.mayState.farSent[sessionID]; peers != nil {
+				if cur := peers[app]; seq >= cur.seq {
+					peers[app] = farSentEntry{enc: farSentDirty, seq: seq}
+				}
 			}
 			s.mayState.mu.Unlock()
 			continue
@@ -313,15 +334,14 @@ func (s *Server) pushFarHoldersWhere(sessionID, onlyApp string, force bool) {
 		cancel()
 
 		s.mayState.mu.Lock()
-		if s.mayState.farSent[sessionID] == nil {
-			s.mayState.farSent[sessionID] = map[string]farSentEntry{}
-		}
-		if cur := s.mayState.farSent[sessionID][app]; seq >= cur.seq {
-			val := farSentDirty
-			if delivered {
-				val = enc
+		if peers := s.mayState.farSent[sessionID]; peers != nil {
+			if cur := peers[app]; seq >= cur.seq {
+				val := farSentDirty
+				if delivered {
+					val = enc
+				}
+				peers[app] = farSentEntry{enc: val, seq: seq}
 			}
-			s.mayState.farSent[sessionID][app] = farSentEntry{enc: val, seq: seq}
 		}
 		s.mayState.mu.Unlock()
 	}

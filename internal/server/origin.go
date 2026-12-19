@@ -531,6 +531,7 @@ func (s *Server) originNotice(n session.Notice) {
 				}
 			}
 		}
+		s.forgetFarSession(id)
 		s.refreshTurnHolders(id)
 	case session.NoticeAsk:
 		if n.Ask == nil {

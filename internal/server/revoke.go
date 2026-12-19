@@ -29,12 +29,34 @@ func (s *Server) enforce(change accessChange) {
 		node = s.self
 	}
 	computer := !link && target != store.Host
-	affected := func(who, ch, machine string, requiresBash, limited bool) bool {
+	turnMatchesWho := func(sessionID, targetWho string, matchSame bool) bool {
+		hs, _ := s.holders(caller{agent: true, session: sessionID})
+		for _, h := range hs {
+			id, _ := s.turnIdentity(h)
+			hid := id.ID()
+			if ident.Matches(targetWho, hid) || (matchSame && s.samePerson(targetWho, hid)) {
+				return true
+			}
+		}
+		return false
+	}
+	affected := func(who, ch, machine string, requiresBash, limited bool, sessionID string) bool {
 		if change.channel != "" && change.channel != ch {
 			return false
 		}
-		if change.who != "" && change.who != ident.People(node) && !ident.Matches(change.who, who) && !(computer && s.samePerson(change.who, who)) {
-			return false
+		machineCaller := caller{agent: true, session: sessionID}
+		matchedInitiator := change.who == "" || change.who == ident.People(node) || ident.Matches(change.who, who) || (computer && s.samePerson(change.who, who))
+		if !matchedInitiator {
+			if sessionID == "" || (!computer && !requiresBash) || !turnMatchesWho(sessionID, change.who, computer) {
+				return false
+			}
+			if ch == "" && !computer && machine != "" && machine != gate.HostID {
+				return false
+			}
+			if computer {
+				return machine == target && !s.usesWhole(machineCaller, target)
+			}
+			return !s.usesWhole(machineCaller, store.Host)
 		}
 		n, login, ok := ident.Login(who)
 		app := n
@@ -57,6 +79,9 @@ func (s *Server) enforce(change accessChange) {
 		}
 		c := caller{Identity: s.identity(app, login, "")}
 		c.Limited = limited
+		if sessionID == "" {
+			machineCaller = c
+		}
 		if ch == "" && !computer && machine != "" && machine != gate.HostID {
 			return false
 		}
@@ -64,7 +89,7 @@ func (s *Server) enforce(change accessChange) {
 			if machine != target {
 				return false
 			}
-			return !s.usesWhole(c, target)
+			return !s.usesWhole(machineCaller, target)
 		}
 		if link {
 			l, ok := s.linkOf(c)
@@ -78,7 +103,7 @@ func (s *Server) enforce(change accessChange) {
 				}
 			}
 			if requiresBash {
-				return !s.usesWhole(c, store.Host)
+				return !s.usesWhole(machineCaller, store.Host)
 			}
 			return ch == "" && !s.linkRights(c).All
 		}
@@ -96,7 +121,7 @@ func (s *Server) enforce(change accessChange) {
 			}
 		}
 		if requiresBash {
-			return !s.usesWhole(c, store.Host)
+			return !s.usesWhole(machineCaller, store.Host)
 		}
 		return !s.hasAll(c)
 	}
@@ -136,7 +161,7 @@ func (s *Server) enforce(change accessChange) {
 				st.Computer = target
 			}
 		}
-		if !affected(o.ID(), ch, st.Computer, remoteCall, o.Limited) {
+		if !affected(o.ID(), ch, st.Computer, remoteCall, o.Limited, id) {
 			continue
 		}
 		s.turns.mu.Lock()
@@ -160,7 +185,7 @@ func (s *Server) enforce(change accessChange) {
 		on := m.On()
 		room, _ := s.ch.Channel(m.Channel)
 		keep := slices.DeleteFunc(on, func(t api.Trigger) bool {
-			return t.Cron != "" && affected(t.By, m.Channel, room.Machine, false, t.Limited)
+			return t.Cron != "" && affected(t.By, m.Channel, room.Machine, false, t.Limited, "")
 		})
 		if len(keep) == len(on) {
 			continue
@@ -182,7 +207,7 @@ func (s *Server) enforce(change accessChange) {
 			who = by.Member
 		}
 		room, _ := s.ch.Channel(x.Channel)
-		if !affected(who, x.Channel, room.Machine, true, by.Limited) {
+		if !affected(who, x.Channel, room.Machine, true, by.Limited, "") {
 			continue
 		}
 		if err := s.removeScript(x.Channel, x.Name); err != nil {

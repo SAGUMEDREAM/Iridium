@@ -1,80 +1,75 @@
-# 判权引擎（设计，2026-12-19）
+# 判权引擎
 
-`docs/access.md` 定的是规则（谁有什么权限）。这里定的是代码怎么走：一次请求代表谁、在哪里判、长时间的操作怎么撤。全部放在 `internal/server/may.go`，别处不再自己判。
+`docs/access.md` 定的是规则（谁有什么权限）。这里定的是代码怎么走。全部在 `internal/server/may.go`。
 
-起因：#1193 那批修的 5 处都是同一类问题，每处各自拿一份名单、各自写一遍规则（kumo #1200：一条线贯穿，以后加新链路照规范写）。
+## 两条线
 
-## 现状里的三处分叉
+1. **进门**：能不能用一台机器（终端、文件、shell、远端桌面），只由 `may` 判。
+2. **撤权**：开着不关的操作只由 `admit` 进门。之后名单一变，重判的就是进门那一次 `may`，判不过就停。
 
-| 分叉 | 现在的代码 | 后果 |
-|---|---|---|
-| 这次请求带着谁的权限 | `turnMay`（本机回合）、`linkTurnHolders`（请求头）、`checkMachine` 里的旧版分支（只有 `For`）、`term.LinkCommand.Holders`（终端里存的快照） | 快照不跟着变。回合里本人自撤（`revokeTurnPerm`）不触发任何复查，远端终端和里面的嵌套 `ir` 一直带旧名单（Genta #1199） |
-| 进门的规则和撤权的规则 | 进门：`checkMachine`。撤权：`revoke.go` 的 `affected()`，80 行，另写了一遍规则 | 两边对不上就漏。#1193 的两个漏网（Bob 的终端、未绑定设备的 socket）都出在 `affected()` |
-| 判权函数 | `s.can(` 32 处、`linkRights(` 19 处、`nonGuest(` 50 处、`usesWhole(` 23 处，有的看持有人并集，有的只看单个身份 | 同一个人在两条路上结果不同 |
-
-## 引擎：四个函数
+## 函数
 
 ```go
 // holders：c 这次请求带着谁的权限（现在的，不是请求开始时的），以及是否全部撤光。
 func (s *Server) holders(c caller) (hs []caller, revoked bool)
 
-// rights：一个持有人在 at 上有什么。全仓库只有这里调 can 和 linkGrant。
+// rights：一个持有人在 at 上有什么。只有这里为机器判权调 can 和 linkGrant。
 func (s *Server) rights(h caller, at string) (store.Access, *access.Denied)
 
 // may：持有人里有一个满足 need 就过。返回 nil，或第一位持有人的拒绝。
 func (s *Server) may(c caller, at string, need access.Need) error
 
-// admit：现在判一次 may；之后每次变更再判，判不过就调 stop。release 是操作自己结束时调的。
+// admit：现在判一次 may 并登记；之后每次 recheckLeases 再判，判不过就调 stop。
+// release 在操作自己结束时调。
 func (s *Server) admit(c caller, at string, need access.Need, stop func()) (release func(), err error)
 
-// recheckLeases：把 admit 登记过的全部重判一遍。任何变更都只调它。
+// recheckLeases：把 admit 登记过的全部重判一遍。
 func (s *Server) recheckLeases()
 ```
 
-- `at` 沿用名单的键：`host`、电脑 ID、`link:<ID>`、`secret:<NAME>`。
-- `need` 沿用 `access.Need`：`NeedBash`（用）、`NeedAdmin`（管名单）、`NeedUser`（全部群组）。
-- 例：`s.may(c, store.Host, access.NeedBash)` 就是今天的 `checkMachine(c, "host")`。
+- `at`：`host` 或电脑 ID。
+- `need`：`access.NeedBash`（用）、`NeedAdmin`（管）、`NeedUser`（全部群组）。
+- 例：`s.may(c, store.Host, access.NeedBash)`。`checkMachine`、`usesWhole` 是它的一行转发。
 
-### holders 的四个来源
+## 名单从哪来
 
 | 调用者 | 名单 |
 |---|---|
 | Link 终端里的嵌套 `ir`（`c.linkCommand`） | 远端回合表里 `(App, Agent)` 那一项 |
-| Link 来的 Agent（登录是 `agent:<会话>`） | 请求头 `Iridium-Link-Holders`，同时写进远端回合表；没有这个头（旧版节点）就是 `[For]` |
+| Link 来的 Agent（登录是 `agent:<会话>`） | 远端回合表；请求头 `Iridium-Link-Holders` 每次写表。不带这个头就删掉表项，按 `[For]` 判（旧版节点一直如此） |
 | 本机回合里的 Agent（`c.session`） | `liveTurnHolders(会话)` |
 | 其余（人、Bot、脚本、电脑 TOKEN、本机入口） | `[c]` |
 
-**远端回合表**：`map[{app, agent string}][]string`，在内存里。两处写入：这个 Agent 每次带头来的请求；发起节点在名单变化时推来的 `POST internal/link/holders {agent, holders}`（发起节点在 `linkLogin` 里记下这个会话把名单发给过哪些节点，变化时推给它们；对面是旧版回 404 就忽略）。表里的名单一变就调 `recheck()`。
+`For`、`originOf` 只记这一轮是谁的（归属、用量、显示），不参与判权。
 
-这样终端和 socket 不再存名单快照：它们存的是调用者，名单每次现取。`term.LinkCommand` 的 `Holders`、`HoldersSet` 只留作重启后恢复表用。
+登记的操作存的是调用者，不存名单，所以名单每次现取。
 
-`For`、`originOf` 只记这一轮是谁的（归属、用量、显示），不进 `holders`，不参与判权。
+## 跨节点
 
-### admit 为什么把"判"和"登记"合成一次调用
+- **远端回合表**（`farTurns`）在内存里，键是 `(对面节点, agent:<会话>)`。两处写入：这个 Agent 的每次请求；发起节点推来的 `POST internal/link/holders {agent, holders, seq}`。表项一变就调 `recheckLeases()`。
+- **推送**：发起节点记下每个会话把名单发给过哪些节点（`farSent`）。名单变化时推给它们；对面离线或没送到就记为未送达，Link 重连时补推。对面是旧版（404、405）算送达。
+- **序号**（`Iridium-Link-Holders-Seq`）：发送方先取序号，再读名单。接收方丢掉序号比表里旧的写入和删除。这样晚到的旧请求不会把撤销盖回去。
 
-登记时不传规则，传的是和进门同样的三个参数。撤权时重跑的就是进门那一次 `may`，没有第二份规则可写，`affected()` 可以整段删掉。`recheck()` 不带"谁变了"的参数：全部重判，没受影响的照样通过（登记的操作是几十个的量级）。
+## 什么时候重判
 
-调 `recheck()` 的地方：名单改动、Link 开关、登录删除（现在调 `enforce` 的 6 处）、回合持有人加入或撤销（`revokeTurnPerm`、`revokePeerTurn`、`refreshTurnHolders`，现在不调）、远端回合表变化。
+`recheckLeases()` 在这些时候调：名单改动、Link 开关、登录删除（`enforce`）；回合持有人加入、撤销、降权（`refreshTurnHolders`）；远端回合表变化。
 
-文件流这类自己轮询的（`folder.Checked`、`CheckStream`），回调里直接调 `may`，不用登记。
+自己轮询的操作（`folder.Checked`、`CheckStream`）在回调里直接调 `may`，不登记。
 
-## 规范（以后加新链路照这个写）
+## 规范
 
-1. 判权只调 `may`。`may.go` 之外不出现 `s.can(`、`linkGrant(`、`liveTurnHolders(`、`.linkHolders`、`checkMachineOne(`。
-2. 不自己拼名单，只调 `holders`。
-3. 开着不关的东西（终端、socket、回调、远端桌面、Bot 的活）用 `admit` 进门，不用 `may`。
-4. 对面告诉本机的名单缓存（`receivedGrant`、`mayDirectPeer`、`receivedNodeAdmin`）只用来显示和写提示词，不拦操作；真正的判断在对面。
+1. 用机器的判断只调 `may`，不自己拼名单。
+2. 开着不关的东西（终端、socket、远端桌面、Bot 的活）用 `admit` 进门。
+3. 对面告诉本机的名单缓存（`receivedGrant`、`mayDirectPeer`、`receivedNodeAdmin`）只用来显示和写提示词，不拦操作；真正的判断在对面。
+4. Link 回调（`registerLinkCallback`）是一张"会话加身份"的票，登记时不判权；回来的每次请求按当前持有人现判。
 
-**守住规范的测试**（`may_scan_test.go`，扫 `internal/server/*.go`）：
-- 第 1、2 条里的每个名字，在 `may.go` 之外的出现次数记在测试里，只许减：多了失败，少了也失败（要求把数字改小）。迁移一处减一处，减到 0 为止。
-- `websocket.Accept(`、`.Hijack()` 所在的函数里必须有 `s.admit(`，例外逐条写明原因（现有 4 处，Link 节点之间自己的连接是例外）。
-- `receivedGrant(` 只许出现在列出的显示文件里。
+`TestMayScan` 守这几条：
 
-## 步骤
+- `may.go` 之外 `s.can(`、`linkGrant(`、`linkRights(`、`liveTurnHolders(`、`.linkHolders` 的出现次数记在测试里，只许减。
+- `websocket.Accept(`、`.Hijack()` 所在的函数里必须有 `s.admit(`，例外逐条写明原因。
+- `receivedGrant(` 只许出现在列出的文件里。
 
-每步一个提交，`go test ./...`、`go vet ./...` 通过，`access_table_test` 的表一行不改（行为不变）。
+## 不在引擎里的
 
-0. 先把 #1193 那批提交（Genta #1199 已复核）。
-1. **`may.go`：`holders`、`rights`、`may`。** `checkMachineOne` 改成 `rights`；`turnMay`、`turnCandidates`、`selectHolder`、`linkTurnHolders` 和 `checkMachine` 里的请求头分支并进 `holders`；`checkMachine`、`usesWhole` 留名字，函数体只剩一行 `may`，搬进 `may.go`；`effectiveTurnHolder`、`turnHolderActive`、`linkLogin` 改调 `holders`。加扫描测试，记下当时的数字。
-2. **`admit`、`recheck`、远端回合表。** 终端（`terms.go`）、`termSocks`、`linkCallbacks`、Bot 的活（`enforceBotWork`）、远端桌面改用 `admit`；删掉 `enforce` 里对应的分支和 `termSocks` 类型；三处回合撤销调 `recheck()`；加 `internal/link/holders` 推送。新测试：开远端终端，发起人自撤，终端被停，嵌套 `ir` 回 403（Genta #1199 的用例）。
-3. **其余判权迁进来（另议，不在这一批）。** `nonGuest`、`hasAll`、`manager`、`canAdmin`、`linkRights` 的各处；`enforce` 里剩下的回合、定时唤醒、脚本；频道。这一步有一件事要先定：`nonGuest` 这类只认本机名单，`may(c, "host", …)` 对 Link 来的人认的是 Link 名单，哪些接口对 Link 的 Member 开放要逐条对 `access_table_test` 定，不能整体替换。
+- **只认本机名单的判断**（`nonGuest`、`hasAll`、`manager`、`panel`：成员管理、通行密钥、跨频道可见性等）。它们问的是"是不是本机成员"，Link 来的人不算。换成 `may` 会让 Link 的管理员多出权限，所以不换。
+- **`revoke.go` 的 `affected()`**：撤权时中断回合、删定时唤醒和脚本。回合的发起者有人、Agent、定时唤醒、脚本、Bot 多种，进门不是同一个判断，重判对不上会在无关的名单改动时打断正在跑的回合。其中用机器的部分按回合当前持有人判。

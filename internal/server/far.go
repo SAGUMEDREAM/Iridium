@@ -558,7 +558,11 @@ func (s *Server) farArchived(id string, on bool) error {
 		return fmt.Errorf("%w: %s: none said of it yet", session.ErrNotLive, id)
 	}
 	if on {
-		return s.st.Hide(string(st.Agent), id, 0, 0)
+		if err := s.st.Hide(string(st.Agent), id, 0, 0); err != nil {
+			return err
+		}
+		s.forgetFarSession(id)
+		return nil
 	}
 	_, err := s.st.Show(string(st.Agent), id)
 	return err

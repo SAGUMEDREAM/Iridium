@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -274,6 +275,51 @@ func TestAuditNoteFarSentStaysDirty(t *testing.T) {
 	s.noteFarSent("s1", "peer")
 	if got := s.mayState.farSent["s1"]["peer"]; got != want {
 		t.Fatalf("existing farSent entry overwritten: got %+v, want %+v", got, want)
+	}
+}
+
+// Keita #1323: farTurns and farSent are cleared on turn end and session archive.
+func TestAuditForgetFarSession(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	s := l.s
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	sid := l.agentOf(ch)
+	agentID := "agent:" + sid
+
+	// Turn end clears both farSent and farTurns.
+	s.noteFarSent(sid, "peer")
+	s.setFarTurn("peer", agentID, "peer/alice", true, 10)
+	s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: sid, Turn: "t1"})
+	if _, ok := s.mayState.farSent[sid]; ok {
+		t.Fatal("farSent entry lingered after NoticeTurnEnd")
+	}
+	if _, ok := s.farTurnOf("peer", agentID); ok {
+		t.Fatal("farTurns entry lingered after NoticeTurnEnd")
+	}
+
+	// Local archive clears both farSent and farTurns.
+	s.noteFarSent(sid, "peer")
+	s.setFarTurn("peer", agentID, "peer/alice", true, 20)
+	if err := s.ss.Archive(t.Context(), sid, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.mayState.farSent[sid]; ok {
+		t.Fatal("farSent entry lingered after Archive")
+	}
+	if _, ok := s.farTurnOf("peer", agentID); ok {
+		t.Fatal("farTurns entry lingered after Archive")
+	}
+
+	// Remote archived state clears both farSent and farTurns.
+	s.noteFarSent("far-1", "peer")
+	s.setFarTurn("peer", "agent:far-1", "peer/alice", true, 30)
+	s.farState(api.SessionState{Session: api.Session{ID: "far-1", Archived: true}})
+	if _, ok := s.mayState.farSent["far-1"]; ok {
+		t.Fatal("farSent entry lingered after archived farState")
+	}
+	if _, ok := s.farTurnOf("peer", "agent:far-1"); ok {
+		t.Fatal("farTurns entry lingered after archived farState")
 	}
 }
 

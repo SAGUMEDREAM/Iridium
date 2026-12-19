@@ -440,5 +440,9 @@ func (l localSessions) Face(_ context.Context, id string) ([]byte, string, error
 
 // Archive: the manager's (ArchiveTree: those hung under it with it).
 func (l localSessions) Archive(ctx context.Context, id string, on bool) error {
-	return l.Manager.ArchiveTree(ctx, id, on)
+	err := l.Manager.ArchiveTree(ctx, id, on)
+	if err == nil && on && l.s != nil {
+		l.s.forgetFarSession(id)
+	}
+	return err
 }
