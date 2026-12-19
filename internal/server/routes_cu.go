@@ -438,6 +438,10 @@ func (s *Server) cuInput(w http.ResponseWriter, r *http.Request) {
 			s.forbid(w, r, err)
 			return
 		}
+		if strings.TrimSpace(req.Kind) == "" {
+			fail(w, http.StatusBadRequest, "missing cu input kind")
+			return
+		}
 		if !s.cu.usable() {
 			msg := "native cu requires macOS, Windows, or Linux with DISPLAY set to an X11/VNC session (this host runs " + runtime.GOOS + "). " + s.cuHostsHint(c)
 			refuse(w, http.StatusNotImplemented, "cu_not_supported", msg)

@@ -418,3 +418,12 @@ func TestCUInputLocalAndLink(t *testing.T) {
 		t.Fatalf("linked cu/input failed: %+v clicks=%d pt=%v", linkRes, scr.clicks.Load(), pt)
 	}
 }
+
+func TestCUInputValidatesKindBeforeUsable(t *testing.T) {
+	t.Parallel()
+	l := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(nil, func() bool { return false })
+	})
+	l.want(http.StatusBadRequest, "web", "POST", "/v1/internal/cu/input", api.CUInput{}, nil)
+	l.want(http.StatusNotImplemented, "web", "POST", "/v1/internal/cu/input", api.CUInput{Kind: "click"}, nil)
+}
