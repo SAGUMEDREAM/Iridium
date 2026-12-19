@@ -278,6 +278,9 @@ func (s *Server) cuAvailableHosts(c caller) []string {
 		if err := s.receivedNodeAdmin(c, e.ID); err != nil {
 			continue
 		}
+		if supported, known := s.cu.live.cachedLinkCUSupported(e.ID); known && !supported {
+			continue
+		}
 		links = append(links, place.At(place.Host, e.Name))
 	}
 	slices.Sort(links)

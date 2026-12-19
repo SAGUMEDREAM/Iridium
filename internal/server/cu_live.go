@@ -5,12 +5,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
 	"io"
 	"net/http"
+	"net/url"
 	"runtime"
 	"slices"
 	"strconv"
@@ -28,7 +30,17 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-const cuMaxActionsPerChannel = 24
+const (
+	cuMaxActionsPerChannel = 24
+	cuCapProbeTimeout      = 2 * time.Second
+	cuCapCacheTTL          = 15 * time.Second
+	cuCapResponseLimit     = 4096
+)
+
+type cuCapCacheEntry struct {
+	cap api.CUCap
+	at  time.Time
+}
 
 // cuChannelRecord retains lightweight ICU action history and a compact JPEG
 // preview snapshot for one channel so opening the mini-screen draws frame 0
@@ -40,17 +52,59 @@ type cuChannelRecord struct {
 	cachedH    int
 }
 
-// cuLive manages per-channel ICU activity state. Live preview capture producers
-// live on cuhost.Host so Server and Executor share identical dirty-tile streaming.
+// cuLive manages per-channel ICU activity state, cached Link capability probes,
+// and shared relay streams for linked hosts. Live preview capture producers live
+// on cuhost.Host so Server and Executor share identical dirty-tile streaming.
 type cuLive struct {
 	mu       sync.Mutex
 	channels map[string]*cuChannelRecord
+	capCache map[string]cuCapCacheEntry
+	relays   map[cuRelayKey]*cuRelay
 }
 
 func (l *cuLive) ensureInitLocked() {
 	if l.channels == nil {
 		l.channels = map[string]*cuChannelRecord{}
 	}
+	if l.capCache == nil {
+		l.capCache = map[string]cuCapCacheEntry{}
+	}
+	if l.relays == nil {
+		l.relays = map[cuRelayKey]*cuRelay{}
+	}
+}
+
+func (l *cuLive) cachedLinkCUSupported(nodeID string) (supported bool, known bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ent, ok := l.capCache[nodeID]
+	if !ok || time.Since(ent.at) > cuCapCacheTTL {
+		return false, false
+	}
+	return ent.cap.Supported, true
+}
+
+func (l *cuLive) setLinkCUCap(nodeID string, cap api.CUCap) {
+	l.mu.Lock()
+	l.ensureInitLocked()
+	l.capCache[nodeID] = cuCapCacheEntry{cap: cap, at: time.Now()}
+	l.mu.Unlock()
+}
+
+func (l *cuLive) getLinkCUCap(nodeID string) (api.CUCap, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ent, ok := l.capCache[nodeID]
+	if !ok || time.Since(ent.at) > cuCapCacheTTL {
+		return api.CUCap{}, false
+	}
+	return ent.cap, true
+}
+
+func (l *cuLive) dropLinkCUCap(nodeID string) {
+	l.mu.Lock()
+	delete(l.capCache, nodeID)
+	l.mu.Unlock()
 }
 
 func (l *cuLive) channelSnapshot(ch string) (api.CULiveState, []byte, int, int, bool) {
@@ -237,15 +291,62 @@ func decodePreviewThumbnail(b64 string, maxW, quality int) ([]byte, int, int) {
 	return buf.Bytes(), b.Dx(), b.Dy()
 }
 
+func (s *Server) probeLinkCUCap(ctx context.Context, c caller, nodeID string) (api.CUCap, bool) {
+	if !s.nodeOnline(nodeID) {
+		s.cu.live.dropLinkCUCap(nodeID)
+		return api.CUCap{}, false
+	}
+	if cached, ok := s.cu.live.getLinkCUCap(nodeID); ok {
+		return cached, cached.Supported
+	}
+	if s.linkc == nil {
+		return api.CUCap{}, false
+	}
+	linkID, linked := s.linkc.Of(nodeID)
+	if !linked {
+		return api.CUCap{}, false
+	}
+	pctx, cancel := context.WithTimeout(ctx, cuCapProbeTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(pctx, http.MethodGet, "/v1/internal/cu/cap", http.NoBody)
+	if err != nil {
+		return api.CUCap{}, false
+	}
+	as := s.linkLogin(c, nodeID)
+	resp, err := s.linkc.Send(pctx, linkID, &as, req)
+	if err != nil {
+		return api.CUCap{}, false
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var got api.CUCap
+		if err := json.NewDecoder(io.LimitReader(resp.Body, cuCapResponseLimit)).Decode(&got); err != nil {
+			return api.CUCap{}, false
+		}
+		s.cu.live.setLinkCUCap(nodeID, got)
+		return got, got.Supported
+	case http.StatusNotFound, http.StatusNotImplemented:
+		var none api.CUCap
+		s.cu.live.setLinkCUCap(nodeID, none)
+		return none, false
+	default:
+		// Do not cache transient failures or caller-specific auth denials.
+		return api.CUCap{}, false
+	}
+}
+
 func (s *Server) cuHosts(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	var out []api.CUHostInfo
-	if s.usesWhole(c, store.Host) {
+	out := []api.CUHostInfo{}
+	if s.usesWhole(c, store.Host) && s.cu.usable() {
 		out = append(out, api.CUHostInfo{
 			Host:      place.At(place.Host, s.ownName()),
 			Name:      s.ownName(),
 			OS:        runtime.GOOS,
-			Supported: s.cu.usable(),
+			Supported: true,
 			Local:     true,
 		})
 	}
@@ -275,7 +376,11 @@ func (s *Server) cuHosts(w http.ResponseWriter, r *http.Request) {
 		slices.SortFunc(comps, func(a, b api.CUHostInfo) int { return strings.Compare(a.Name, b.Name) })
 		out = append(out, comps...)
 	}
-	var links []api.CUHostInfo
+	type linkCand struct {
+		id   string
+		name string
+	}
+	var cands []linkCand
 	for _, e := range s.gate().Access().Endpoints {
 		if !isNode(e) || !s.nodeOnline(e.ID) {
 			continue
@@ -283,15 +388,51 @@ func (s *Server) cuHosts(w http.ResponseWriter, r *http.Request) {
 		if err := s.receivedNodeAdmin(c, e.ID); err != nil {
 			continue
 		}
-		links = append(links, api.CUHostInfo{
-			Host:      place.At(place.Host, e.Name),
-			Name:      e.Name,
-			Supported: true,
-		})
+		cands = append(cands, linkCand{id: e.ID, name: e.Name})
 	}
-	slices.SortFunc(links, func(a, b api.CUHostInfo) int { return strings.Compare(a.Name, b.Name) })
-	out = append(out, links...)
+	if len(cands) > 0 {
+		results := make([]api.CUHostInfo, len(cands))
+		keep := make([]bool, len(cands))
+		var wg sync.WaitGroup
+		for i, cand := range cands {
+			wg.Add(1)
+			go func(i int, cand linkCand) {
+				defer wg.Done()
+				cap, ok := s.probeLinkCUCap(r.Context(), c, cand.id)
+				if !ok {
+					return
+				}
+				results[i] = api.CUHostInfo{
+					Host:      place.At(place.Host, cand.name),
+					Name:      cand.name,
+					OS:        cap.OS,
+					Supported: true,
+				}
+				keep[i] = true
+			}(i, cand)
+		}
+		wg.Wait()
+		var links []api.CUHostInfo
+		for i, ok := range keep {
+			if ok {
+				links = append(links, results[i])
+			}
+		}
+		slices.SortFunc(links, func(a, b api.CUHostInfo) int { return strings.Compare(a.Name, b.Name) })
+		out = append(out, links...)
+	}
 	reply(w, http.StatusOK, out)
+}
+
+func (s *Server) cuSeedMatchesTarget(c caller, cachedHost string, at placeAt) bool {
+	if cachedHost == "" {
+		return false
+	}
+	cat, err := s.placeID(c, cachedHost)
+	if err != nil {
+		return false
+	}
+	return cat.Kind == at.Kind && cat.ID == at.ID && cat.Computer == at.Computer
 }
 
 func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
@@ -299,6 +440,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	channelID := strings.TrimSpace(q.Get("channel"))
 	ref := strings.TrimSpace(q.Get("computer"))
+	explicitRef := ref != ""
 	tier := cuhost.Tier(q.Get("tier"))
 	var windowID uint32
 	if rawWin := strings.TrimSpace(q.Get("window")); rawWin != "" {
@@ -306,6 +448,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			windowID = uint32(n)
 		}
 	}
+	explicitWin := windowID != 0
 
 	var (
 		cachedState api.CULiveState
@@ -313,22 +456,35 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		cachedW     int
 		cachedH     int
 		hasCached   bool
+		farApp      string
+		farCh       string
+		isFarCh     bool
 	)
 	if channelID != "" {
-		if !s.nonGuest(c) && !s.seesID(c, channelID) {
-			s.forbid(w, r, nil)
+		canReadChannel := s.nonGuest(c) || s.seesID(c, channelID)
+		if !canReadChannel && !(s.isLinkCaller(c) && s.usesWhole(c, store.Host)) {
+			s.forbid(w, r, &access.Denied{What: "live screen of " + channelID, Rule: "access to the channel is required"})
 			return
 		}
-		cachedState, cachedJPEG, cachedW, cachedH, hasCached = s.cu.live.channelSnapshot(channelID)
-		if ref == "" && hasCached && cachedState.Host != "" {
-			ref = cachedState.Host
-		}
-		if windowID == 0 && hasCached && cachedState.WindowID != 0 {
-			windowID = cachedState.WindowID
+		if app, rest, ok := strings.Cut(channelID, "/"); ok && s.isNodeApp(app) {
+			isFarCh = true
+			farApp = app
+			farCh = rest
+		} else if canReadChannel {
+			cachedState, cachedJPEG, cachedW, cachedH, hasCached = s.cu.live.channelSnapshot(channelID)
+			if !explicitRef && hasCached && cachedState.Host != "" {
+				ref = cachedState.Host
+			}
 		}
 	}
 
-	at, err := s.placeID(c, ref)
+	var at placeAt
+	var err error
+	if isFarCh && !explicitRef {
+		at = placeAt{Kind: placeNode, ID: farApp}
+	} else {
+		at, err = s.placeID(c, ref)
+	}
 	if errors.Is(err, errNoComputer) {
 		s.cuUnsupportedComputer(w, c)
 		return
@@ -341,51 +497,34 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	hostMatchesSeed := hasCached && s.cuSeedMatchesTarget(c, cachedState.Host, at)
+	if !explicitWin && hasCached && cachedState.WindowID != 0 && (!explicitRef || hostMatchesSeed) {
+		windowID = cachedState.WindowID
+	}
+	canSeed := hostMatchesSeed && len(cachedJPEG) > 0 && (!explicitWin || windowID == cachedState.WindowID)
+
 	switch at.Kind {
 	case placeNode:
 		if err := s.mayReachNode(c, at.ID); err != nil {
 			s.forbid(w, r, err)
 			return
 		}
-		fwd := r.Clone(r.Context())
-		fq := fwd.URL.Query()
-		if at.Computer == "" {
-			fq.Del("computer")
-		} else if p, ok := s.pairPlace(c, at.ID, at.Computer); ok {
-			fq.Set("computer", p)
-		} else {
-			fq.Set("computer", place.At(at.Computer, at.ID))
+		fq := make(url.Values)
+		if at.Computer != "" {
+			if p, ok := s.pairPlace(c, at.ID, at.Computer); ok {
+				fq.Set("computer", p)
+			} else {
+				fq.Set("computer", place.At(at.Computer, at.ID))
+			}
 		}
-		fq.Del("channel")
+		if isFarCh && !explicitRef && farApp == at.ID && at.Computer == "" && farCh != "" {
+			fq.Set("channel", farCh)
+		}
 		fq.Set("tier", tier.Name)
 		if windowID != 0 {
 			fq.Set("window", strconv.FormatUint(uint64(windowID), 10))
-		} else {
-			fq.Del("window")
 		}
-		fwd.URL.RawQuery = fq.Encode()
-
-		resp := s.nodeResponse(w, fwd, at.ID, "/v1/internal/cu/stream", nil)
-		if resp == nil {
-			return
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			if resp.StatusCode == http.StatusNotImplemented && hasCached && len(cachedJPEG) > 0 {
-				s.serveCachedOnlyStream(w, cachedState, cachedJPEG, cachedW, cachedH, "live preview unavailable on target host")
-				return
-			}
-			w.Header().Set("Content-Type", cmp.Or(resp.Header.Get("Content-Type"), "application/json"))
-			w.Header().Set("Cache-Control", "no-store")
-			w.WriteHeader(resp.StatusCode)
-			_, _ = io.Copy(w, resp.Body)
-			return
-		}
-		s.beginCUStreamHeaders(w)
-		if hasCached && len(cachedJPEG) > 0 {
-			s.writeCachedSeedFrame(w, cachedState, cachedJPEG, cachedW, cachedH)
-		}
-		copyFlush(w, resp.Body)
+		s.serveLinkedCUStream(w, r, c, at.ID, fq, cachedState, cachedJPEG, cachedW, cachedH, canSeed)
 
 	case placeComputer:
 		ctx, cancel := context.WithCancel(r.Context())
@@ -402,7 +541,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			mc = s.Remote.Find(at.ID)
 		}
 		if mc == nil || !mc.Has(wire.CapCU) {
-			if hasCached && len(cachedJPEG) > 0 {
+			if canSeed {
 				s.serveCachedOnlyStream(w, cachedState, cachedJPEG, cachedW, cachedH, "live preview unavailable on computer")
 				return
 			}
@@ -410,7 +549,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.beginCUStreamHeaders(w)
-		if hasCached && len(cachedJPEG) > 0 {
+		if canSeed {
 			s.writeCachedSeedFrame(w, cachedState, cachedJPEG, cachedW, cachedH)
 		}
 		s.serveRemoteCUStream(w, r, mc, windowID, tier.Name)
@@ -426,7 +565,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		defer release()
 		r = r.WithContext(ctx)
 		if !s.cu.usable() {
-			if hasCached && len(cachedJPEG) > 0 {
+			if canSeed {
 				s.serveCachedOnlyStream(w, cachedState, cachedJPEG, cachedW, cachedH, "live preview unavailable on "+runtime.GOOS)
 				return
 			}
@@ -435,7 +574,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.beginCUStreamHeaders(w)
-		if hasCached && len(cachedJPEG) > 0 {
+		if canSeed {
 			s.writeCachedSeedFrame(w, cachedState, cachedJPEG, cachedW, cachedH)
 		}
 		s.serveLocalCUStream(w, r, place.At(place.Host, s.ownName()), windowID, tier)
@@ -569,24 +708,4 @@ func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc 
 	}()
 
 	_ = mc.StreamCU(r.Context(), windowID, tier, writePacket)
-}
-
-// copyFlush streams upstream binary chunks through Link proxies with zero buffering delay.
-func copyFlush(w http.ResponseWriter, src io.Reader) {
-	fl, _ := w.(http.Flusher)
-	buf := make([]byte, 32*1024)
-	for {
-		n, err := src.Read(buf)
-		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				return
-			}
-			if fl != nil {
-				fl.Flush()
-			}
-		}
-		if err != nil {
-			return
-		}
-	}
 }

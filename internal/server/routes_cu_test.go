@@ -14,6 +14,7 @@ import (
 	"math/rand"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,7 +25,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/cuhost"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 const cuEndpoint = "/v1/internal/cu/run"
@@ -426,4 +430,293 @@ func TestCUInputValidatesKindBeforeUsable(t *testing.T) {
 	})
 	l.want(http.StatusBadRequest, "web", "POST", "/v1/internal/cu/input", api.CUInput{}, nil)
 	l.want(http.StatusNotImplemented, "web", "POST", "/v1/internal/cu/input", api.CUInput{Kind: "click"}, nil)
+}
+
+func pairBothNamed(t *testing.T, a, b *live, linkName, asName string) string {
+	t.Helper()
+	a.s.linkOrigin = a.base
+	var made serverlink.View
+	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{
+		Name: linkName, URL: b.base, As: asName,
+		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}},
+	}, &made)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var ns api.Needs
+		b.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
+		i := slices.IndexFunc(ns.Pending, func(n api.Need) bool { return n.Kind == api.NeedAppJoin && n.Name == asName })
+		if i >= 0 {
+			b.want(200, "socket", "POST", "/v1/internal/needs/"+ns.Pending[i].ID, api.NeedAnswer{Allow: true}, nil)
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no pairing need %q at B", asName)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	for deadline = time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		bToA, bOk := b.s.linkc.Of(a.s.self)
+		aToB, aOk := a.s.linkc.Of(b.s.self)
+		if bOk && b.s.linkc.Online(bToA) && aOk && a.s.linkc.Online(aToB) && a.s.far.Remote(b.s.self).Online() {
+			grant := store.Access{Admin: true, Bash: true, All: true}
+			grantPeer := func(provider, peer *live) {
+				lid, ok := provider.s.links.Of(peer.s.self)
+				if !ok {
+					return
+				}
+				for _, login := range []string{gate.HostID, peer.s.meID()} {
+					if login == "" {
+						continue
+					}
+					if err := provider.s.st.ChangeAccess("link:"+lid, peer.s.personID(login), "", &grant); err != nil {
+						t.Fatal(err)
+					}
+				}
+				provider.s.publishLinkAccess(lid)
+			}
+			grantPeer(a, b)
+			grantPeer(b, a)
+			return a.s.self
+		}
+	}
+	t.Fatalf("timed out waiting for pair %q/%q to come online", linkName, asName)
+	return ""
+}
+
+func TestCUHostsProbesAndFiltersLinks(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{40, 120, 220, 255}}, image.Point{}, draw.Src)
+
+	supported := startWith(t, cuDisplay(img))
+	unsupported := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(nil, func() bool { return false })
+	})
+	client := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(nil, func() bool { return false })
+	})
+
+	supNode := pairBothNamed(t, supported, client, "SupPeer", "mac-node")
+	unsupNode := pairBothNamed(t, unsupported, client, "UnsupPeer", "box-node")
+	supName := client.s.nodeName(supNode)
+	unsupName := client.s.nodeName(unsupNode)
+
+	webCaller := caller{App: client.s.self, Login: client.s.meID()}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if client.s.receivedNodeAdmin(webCaller, supNode) == nil && client.s.receivedNodeAdmin(webCaller, unsupNode) == nil {
+			break
+		}
+	}
+
+	var hosts []api.CUHostInfo
+	client.want(200, "web", "GET", "/v1/internal/cu/hosts", nil, &hosts)
+	if len(hosts) != 1 || hosts[0].Name != supName || hosts[0].OS != runtime.GOOS || !hosts[0].Supported || hosts[0].Local {
+		t.Fatalf("expected only supported link %q with os=%q, got %+v", supName, runtime.GOOS, hosts)
+	}
+
+	// Unsupported peer must also be excluded from cuAvailableHosts hints once cached.
+	hints := client.s.cuAvailableHosts(caller{App: client.s.self, Login: client.s.meID()})
+	for _, h := range hints {
+		if strings.Contains(h, unsupName) {
+			t.Fatalf("expected unsupported link %q excluded from hints, got %+v", unsupName, hints)
+		}
+	}
+	if _, known := client.s.cu.live.cachedLinkCUSupported(unsupNode); !known {
+		t.Fatalf("expected unsupported link probe cached for %q", unsupNode)
+	}
+	if sup, known := client.s.cu.live.cachedLinkCUSupported(supNode); !known || !sup {
+		t.Fatalf("expected supported link probe cached for %q (got sup=%v known=%v)", supNode, sup, known)
+	}
+
+	// A second immediate request stays filtered via cache.
+	var hosts2 []api.CUHostInfo
+	client.want(200, "web", "GET", "/v1/internal/cu/hosts", nil, &hosts2)
+	if len(hosts2) != 1 || hosts2[0].Name != supName {
+		t.Fatalf("expected cached supported link %q, got %+v", supName, hosts2)
+	}
+}
+
+func decodePatchRGB(t *testing.T, jpg []byte) color.RGBA {
+	t.Helper()
+	im, err := jpeg.Decode(bytes.NewReader(jpg))
+	if err != nil {
+		t.Fatalf("decode jpeg: %v", err)
+	}
+	r, g, b, _ := im.At(im.Bounds().Min.X+10, im.Bounds().Min.Y+10).RGBA()
+	return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: 255}
+}
+
+func TestCULiveStreamLinkFanoutSeedAndFarChannel(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{20, 100, 230, 255}}, image.Point{}, draw.Src)
+	scr := &liveTestScreen{img: img}
+	provider := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
+	})
+	client := start(t)
+	_, node := pairBoth(t, provider, client)
+	hostRef := place.At(place.Host, client.s.nodeName(node))
+
+	// Store a red seed frame for a local channel bound to client's own host.
+	red := image.NewRGBA(image.Rect(0, 0, 120, 80))
+	draw.Draw(red, red.Bounds(), &image.Uniform{C: color.RGBA{240, 20, 20, 255}}, image.Point{}, draw.Src)
+	var redBuf bytes.Buffer
+	if err := jpeg.Encode(&redBuf, red, &jpeg.Options{Quality: 85}); err != nil {
+		t.Fatal(err)
+	}
+	client.s.cu.live.mu.Lock()
+	client.s.cu.live.ensureInitLocked()
+	client.s.cu.live.channels["local-ch"] = &cuChannelRecord{
+		state:      api.CULiveState{Channel: "local-ch", Active: true, Host: place.At(place.Host, client.s.ownName()), WindowID: 77},
+		cachedJPEG: redBuf.Bytes(),
+		cachedW:    120,
+		cachedH:    80,
+	}
+	client.s.cu.live.mu.Unlock()
+
+	// Viewer 1 requests local-ch while explicitly overriding computer=host@<provider>.
+	// It must NOT receive client's red cached seed frame or inherit windowID 77.
+	ctx1, cancel1 := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel1()
+	req1, _ := http.NewRequestWithContext(ctx1, "GET", client.base+"/v1/internal/cu/stream?channel=local-ch&computer="+hostRef+"&tier=mini", nil)
+	req1.Header.Set("Cookie", pageCookie(client.s))
+	resp1, err := http.DefaultClient.Do(req1)
+	if err != nil || resp1.StatusCode != 200 {
+		t.Fatalf("viewer1: err=%v resp=%v", err, resp1)
+	}
+	defer resp1.Body.Close()
+	h1, p1 := readOneCUPacket(t, resp1.Body)
+	if h1.Kind != "full" || len(p1) != 1 || h1.W != 480 {
+		t.Fatalf("viewer1 first packet: %+v", h1)
+	}
+	rgb1 := decodePatchRGB(t, p1[0])
+	if rgb1.R > rgb1.B {
+		t.Fatalf("viewer1 got wrong local red seed frame instead of provider blue frame: %+v", rgb1)
+	}
+
+	// Viewer 2 opens the same linked host/tier -> shares 1 relay on client.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel2()
+	req2, _ := http.NewRequestWithContext(ctx2, "GET", client.base+"/v1/internal/cu/stream?computer="+hostRef+"&tier=mini", nil)
+	req2.Header.Set("Cookie", pageCookie(client.s))
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil || resp2.StatusCode != 200 {
+		t.Fatalf("viewer2: err=%v resp=%v", err, resp2)
+	}
+	defer resp2.Body.Close()
+	h2, _ := readOneCUPacket(t, resp2.Body)
+	if h2.Kind != "full" || h2.W != 480 {
+		t.Fatalf("viewer2 late-join packet should be full: %+v", h2)
+	}
+	if got := client.s.cu.live.relayCount(); got != 1 {
+		t.Fatalf("expected 1 shared relay for 2 viewers, got %d", got)
+	}
+	if got := provider.s.cu.host.ProducerCount(); got != 1 {
+		t.Fatalf("expected 1 producer on provider, got %d", got)
+	}
+
+	// Patch propagates to both viewers.
+	scr.setPatch(image.Rect(64, 64, 160, 128), color.RGBA{20, 220, 80, 255})
+	provider.s.cu.host.NotifyProducers()
+	waitPatch := func(rd io.Reader, name string) {
+		t.Helper()
+		for range 6 {
+			hdr, _ := readOneCUPacket(t, rd)
+			if hdr.Kind == "patch" {
+				return
+			}
+		}
+		t.Fatalf("%s did not receive dirty patch", name)
+	}
+	waitPatch(resp1.Body, "viewer1")
+	waitPatch(resp2.Body, "viewer2")
+
+	// Closing viewer 1 must keep viewer 2 alive.
+	cancel1()
+	_ = resp1.Body.Close()
+	scr.setPatch(image.Rect(192, 64, 288, 128), color.RGBA{240, 220, 20, 255})
+	provider.s.cu.host.NotifyProducers()
+	waitPatch(resp2.Body, "viewer2-after-v1-close")
+
+	// Closing viewer 2 tears down client relay and provider producer.
+	cancel2()
+	_ = resp2.Body.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if client.s.cu.live.relayCount() == 0 && provider.s.cu.host.ProducerCount() == 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if client.s.cu.live.relayCount() != 0 || provider.s.cu.host.ProducerCount() != 0 {
+		t.Fatalf("relay/producer leaked: relays=%d producers=%d", client.s.cu.live.relayCount(), provider.s.cu.host.ProducerCount())
+	}
+
+	// Cross-Link channel ID without explicit computer routes directly to provider.
+	ctx3, cancel3 := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel3()
+	farCh := node + "/ch-far"
+	req3, _ := http.NewRequestWithContext(ctx3, "GET", client.base+"/v1/internal/cu/stream?channel="+farCh+"&tier=mini", nil)
+	req3.Header.Set("Cookie", pageCookie(client.s))
+	resp3, err := http.DefaultClient.Do(req3)
+	if err != nil || resp3.StatusCode != 200 {
+		t.Fatalf("far channel stream: err=%v resp=%v", err, resp3)
+	}
+	defer resp3.Body.Close()
+	h3, p3 := readOneCUPacket(t, resp3.Body)
+	if h3.Kind != "full" || len(p3) != 1 || h3.W != 480 {
+		t.Fatalf("far channel first packet: %+v", h3)
+	}
+}
+
+func TestCUPacketParserAndRelayOverflowResync(t *testing.T) {
+	t.Parallel()
+	fullWire, err := cuhost.EncodePacket(api.CUStreamHeader{Seq: 1, Kind: "full", MIME: "image/jpeg", W: 16, H: 16}, cu.DeltaPatch{X: 0, Y: 0, W: 16, H: 16, Data: []byte("abc")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	patchWire, err := cuhost.EncodePacket(api.CUStreamHeader{Seq: 2, Kind: "patch", MIME: "image/jpeg", W: 16, H: 16}, cu.DeltaPatch{X: 0, Y: 0, W: 8, H: 8, Data: []byte("xy")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var parser cuPacketParser
+	combined := append(append([]byte(nil), fullWire...), patchWire...)
+	var got []cuRelayPacket
+	for i := range combined {
+		pkts, perr := parser.push(combined[i : i+1])
+		if perr != nil {
+			t.Fatal(perr)
+		}
+		got = append(got, pkts...)
+	}
+	if len(got) != 2 || got[0].kind != "full" || got[1].kind != "patch" {
+		t.Fatalf("unexpected parsed packets: %+v", got)
+	}
+
+	bad := make([]byte, 4)
+	binary.BigEndian.PutUint32(bad, cuRelayMaxHeaderBytes+1)
+	if _, perr := parser.push(bad); perr == nil {
+		t.Fatal("expected invalid header length error")
+	}
+
+	// Verify relay sets deltaOverflow beyond cap and requests resync on late join.
+	r := &cuRelay{
+		subs:     map[*cuRelaySub]struct{}{},
+		resyncCh: make(chan struct{}, 1),
+	}
+	r.broadcast(cuRelayPacket{kind: "full", wire: fullWire})
+	for range cuRelayMaxDeltas + 1 {
+		r.broadcast(cuRelayPacket{kind: "patch", wire: patchWire})
+	}
+	late := newCURelaySub()
+	if !r.attach(late) {
+		t.Fatal("attach failed")
+	}
+	select {
+	case <-r.resyncCh:
+	default:
+		t.Fatal("expected resync signal when late viewer attaches after delta overflow")
+	}
 }
