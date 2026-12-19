@@ -9,11 +9,9 @@ import { ChevronRight, Link2, ShieldCheck } from "lucide-react";
 import { api } from "./api/client";
 import type { Agent, Login, MachineAccess, MachineMember, RunHolder, ServerLink } from "./api/types.gen";
 import { useAgents, useApps, useMe, isMaster } from "./data";
-import { MainKey, SecondKey } from "./card";
 import { GroupChip, GroupMark, useShownGroups, useAccessWrite, type Shown } from "./guest";
 import { t } from "./i18n";
 import { accessQ, isPersonLogin } from "./machineroster";
-import { Unfold } from "./rows";
 import { AGENTS, agentName, Avatar, cn, Logo, PeerFace, ServerFace, Switch, useSure } from "./ui";
 import { useBinds } from "./who";
 
@@ -537,21 +535,16 @@ export function LocalMembers({ logins, onRemove }: { logins: Login[]; onRemove?:
 /** A Link's kinds as it offers them. */
 export const offeredKinds = (l: ServerLink) => [...new Set((l.offered ?? []).map((o) => o.agent).filter((a): a is Agent => !!a))];
 
-/** A Link's member page (kumo #1022): pure per-person cards identical to LocalMembers (no ceiling
- *  or default rule cards; backend auto-syncs the Link's wire scope as the union of member rows),
- *  plus an optional lightweight header batch-set drawer for multi-user peer nodes. */
+/** A Link's member page (kumo #1022, #1054): pure per-person cards identical to LocalMembers
+ *  (no ceiling or default rule cards; backend auto-syncs the Link's wire scope as the union of member rows). */
 export function LinkMembers({
   l,
   peerLogins,
   manage = false,
-  batchOpen = false,
-  onCloseBatch,
 }: {
   l: ServerLink;
   peerLogins: Login[];
   manage?: boolean;
-  batchOpen?: boolean;
-  onCloseBatch?: () => void;
 }) {
   const machine = "link:" + l.id;
   const allGroups = useShownGroups();
@@ -567,7 +560,6 @@ export function LinkMembers({
   const wildcardWho = l.app ? `${l.app}/*` : "";
   const rawWild = wildcardWho ? rowOf(rows.get(wildcardWho)) : undefined;
 
-  const [batchRow, setBatchRow] = useState<Row>(EMPTY_LINK_DEFAULT);
   const writePerson = (targetWho: string, nextRow: Row) => {
     if (rawWild && wildcardWho) {
       rows.drop(wildcardWho);
@@ -580,34 +572,9 @@ export function LinkMembers({
     }
     rows.put(targetWho, { ...nextRow, shareLink: false });
   };
-  const applyBatch = () => {
-    if (rawWild && wildcardWho) rows.drop(wildcardWho);
-    for (const p of people) {
-      rows.put(`${l.app}/${p.id}`, { ...batchRow, shareLink: false });
-    }
-    onCloseBatch?.();
-  };
 
   return (
     <div className="flex flex-col gap-1">
-      {manage && people.length > 0 && (
-        <Unfold open={batchOpen}>
-          <div data-batch-panel="" className="mb-2 rounded-xl bg-paper p-3 shadow-[inset_0_0_0_1px_var(--edge)]">
-            <Rights
-              kind="peer"
-              row={batchRow}
-              put={(p) => setBatchRow((prev) => ({ ...prev, ...p }))}
-              kinds={kinds}
-              groups={allGroups}
-              groupIds={allGroups.map((g) => g.id)}
-            />
-            <div className="mt-3 flex justify-end gap-2">
-              {onCloseBatch && <SecondKey onClick={onCloseBatch}>{t("me.cancel")}</SecondKey>}
-              <MainKey onClick={applyBatch}>{t("members.batchApply", { n: people.length })}</MainKey>
-            </div>
-          </div>
-        </Unfold>
-      )}
       {people.length === 0 ? (
         <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
       ) : (

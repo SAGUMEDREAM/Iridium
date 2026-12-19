@@ -439,7 +439,7 @@ export function SettingsWindow({
   const hasHeaderGuide = (wide && fullPage) || !wide;
   const hasWorkGroup = bash || seesRoles || manages;
   const hasCollabGroup = manages || bash || showLinks || !!me;
-  const hasNodeGroup = seesIr || seesSecrets || bash;
+  const hasNodeGroup = seesSecrets || bash;
   const ownName = data?.ownName;
 
   // Single-line flat navigation sidebar (kumo #971, #981, #994, #995, #1008): 4 balanced groups
@@ -463,6 +463,19 @@ export function SettingsWindow({
           <Avatar src={me?.avatar} name={me?.name ?? ""} size={24} pattern={me?.id} />
           <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{me?.name}</span>
         </button>
+        {seesIr &&
+          row(
+            "ir",
+            <ServerFace size={16} />,
+            t("settings.nodeRow"),
+            (ownName || (bash && update?.available)) && (
+              <>
+                {ownName && <span className="max-w-24 truncate font-normal">{ownName}</span>}
+                {bash && update?.available && <span className="size-1.5 shrink-0 rounded-full bg-err" aria-label={t("settings.updateReady")} />}
+              </>
+            ),
+            seesPublic(me) ? () => void qc.prefetchQuery(publicQ) : undefined,
+          )}
         {(bash || manages) &&
           (needs.length > 0 || held) &&
           row(
@@ -506,14 +519,6 @@ export function SettingsWindow({
       )}
       {hasNodeGroup && (
         <Group title={t("settings.group.node")}>
-          {seesIr &&
-            row(
-              "ir",
-              <ServerFace size={16} />,
-              ownName || "Iridium",
-              bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
-              seesPublic(me) ? () => void qc.prefetchQuery(publicQ) : undefined,
-            )}
           {seesSecrets && row("secrets", icon(KeyRound, lit === "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
           {bash && row("storage", icon(Database, lit === "storage"), t("settings.serverStorage"), undefined, () => void qc.prefetchQuery(storageQ))}
         </Group>
@@ -569,7 +574,7 @@ export function SettingsWindow({
     ) : cur === "roles" ? (
       <RolesOverviewPage ownName={ownName} rolesCount={roles.length} peers={rolePeerList} />
     ) : roleNode ? (
-      <RolesNodePage key={roleNode === "local" ? "local" : roleNode.id} peer={roleNode === "local" ? undefined : roleNode} ownName={ownName} links={links} />
+      <RolesNodePage key={roleNode === "local" ? "local" : roleNode.id} peer={roleNode === "local" ? undefined : roleNode} ownName={ownName} />
     ) : cur === "scripts" ? (
       <ScriptsPage />
     ) : cur === "requests" ? (
@@ -977,13 +982,10 @@ function RolesOverviewPage({ ownName, rolesCount, peers }: { ownName?: string; r
 }
 
 /** 角色卡二级详情（单节点 RoleBoard）。 */
-function RolesNodePage({ peer, ownName, links }: { peer?: App; ownName?: string; links: ServerLink[] }) {
+function RolesNodePage({ peer, ownName }: { peer?: App; ownName?: string }) {
   const me = useMe().data;
-  const nav = useContext(Nav);
   const readOnly = peer ? !peer.linkGrant?.admin : !me?.admin;
   const offered = peer ? ([...new Set(peer.shares ?? [])] as Agent[]) : undefined;
-  const peerLink = peer ? links.find((l) => l.app === peer.id) : undefined;
-  const linkKey = peer ? (peerLink ? `k:${peerLink.id}` : `p:${peer.id}`) : "";
   return (
     <RoleBoard
       node={peer?.id}
@@ -1003,13 +1005,6 @@ function RolesNodePage({ peer, ownName, links }: { peer?: App; ownName?: string;
           }
           name={peer ? peer.name : ownName || t("settings.local")}
           figures={readOnly ? <span className="g-tag rounded-sm px-1 text-[11px] font-normal text-ink-3">{t("role.readOnly")}</span> : undefined}
-          keys={
-            peer && nav.jump ? (
-              <button type="button" onClick={() => nav.jump?.(linkKey)} className={cn(KEY, "h-7 px-2 text-xs text-ink-2 hover:text-ink")}>
-                {t("link.settings")}
-              </button>
-            ) : undefined
-          }
         />
       )}
     />
@@ -1899,16 +1894,13 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
   );
 }
 
-/** One Link peer's member page under 成员 (kumo #971, #1022): pure per-person cards + lightweight header 批量设置. */
+/** One Link peer's member page under 成员 (kumo #971, #1022, #1054): pure per-person cards. */
 export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?: App; peerLogins: Login[] }) {
-  const nav = useContext(Nav);
   const me = useMe().data;
   const manage = isMaster(me) || !!me?.admin;
-  const [batchOpen, setBatchOpen] = useState(false);
   const peerName = peer?.name || l.name;
   const on = l.on !== false;
   const connected = on && (!!l.connected || !!peer?.online);
-  const hasPeople = peerLogins.some((p) => isPersonLogin(l.app ?? "", p.id));
   return (
     <div className="flex flex-col">
       <Head
@@ -1923,30 +1915,9 @@ export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?:
             <LinkState l={l} peer={peer} />
           </span>
         }
-        keys={
-          (manage && hasPeople) || nav.jump ? (
-            <span className="flex items-center gap-1.5">
-              {manage && hasPeople && (
-                <button
-                  type="button"
-                  aria-expanded={batchOpen}
-                  onClick={() => setBatchOpen((v) => !v)}
-                  className={cn(KEY, "h-7 px-2.5 text-xs", batchOpen ? "g-picked text-ink" : "text-ink-2 hover:text-ink")}
-                >
-                  {t("members.batchSet")}
-                </button>
-              )}
-              {nav.jump && (
-                <button type="button" onClick={() => nav.jump?.(`k:${l.id}`)} className={cn(KEY, "h-7 px-2 text-xs text-ink-2 hover:text-ink")}>
-                  {t("link.settings")}
-                </button>
-              )}
-            </span>
-          ) : undefined
-        }
       />
       <div inert={!on || undefined} className={cn("flex flex-col px-3 transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
-        <LinkMembers l={l} peerLogins={peerLogins} manage={manage} batchOpen={batchOpen} onCloseBatch={() => setBatchOpen(false)} />
+        <LinkMembers l={l} peerLogins={peerLogins} manage={manage} />
       </div>
     </div>
   );

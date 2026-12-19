@@ -361,13 +361,21 @@ describe("Settings v3 (S2)", () => {
   });
 
   test("desktop full-page settings uses single-line flat sidebar across 4 balanced groups, single top profile entry, and top-left return button", async () => {
+    queryClient.setQueryData(["apps"], { ownName: "Kumo-2", apps: [HOST, MAC, PEER], logins: LOGINS, invites: [], links: [OUT_LINK] });
+    vi.spyOn(api, "apps").mockResolvedValue({ ownName: "Kumo-2", apps: [HOST, MAC, PEER], logins: LOGINS, invites: [], links: [OUT_LINK] } as never);
     const onClose = vi.fn();
     const el = await draw(<SettingsWindow fullPage onClose={onClose} theme="auto" setTheme={() => {}} />);
     expect(el.querySelector("[data-settings-desktop]")).toBeTruthy();
 
-    // Zero expandable tree folders in left sidebar, and single kumo profile row at top only.
+    // Zero expandable tree folders in left sidebar, single kumo profile row at top, and 节点 (Kumo-2) immediately below it.
     expect(el.querySelector('[data-flip^="settings:group:"]')).toBeNull();
     expect(el.querySelectorAll('[data-flip="settings:me"]')).toHaveLength(1);
+    const treeItems = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    expect(treeItems[0]?.getAttribute("data-flip")).toBe("settings:me");
+    expect(treeItems[1]?.getAttribute("data-flip")).toBe("settings:ir");
+    expect(treeItems[1]?.textContent).toContain(t("settings.nodeRow"));
+    expect(treeItems[1]?.textContent).toContain("Kumo-2");
+    expect(el.textContent).toContain(t("settings.group.node"));
 
     // Roles opens node overview on the right -> drills into Local RoleBoard.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:roles"]')!);

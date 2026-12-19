@@ -254,7 +254,7 @@ const ENTRIES: Entry[] = [
           <SettingsWindow theme="auto" setTheme={() => {}} />
         </Dialog.Root>,
       ),
-    present: label("Iridium"),
+    present: label(t("settings.nodeRow")),
   },
   {
     name: "设置's 成员 and Bot",

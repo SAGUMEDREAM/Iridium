@@ -38,15 +38,19 @@ func ReadClipboard() (string, error) {
 	defer procGlobalUnlock.Call(h)
 
 	maxUnits := int(szBytes / 2)
-	if maxUnits <= 0 || maxUnits > 8<<20 {
-		maxUnits = 1 << 20
+	if maxUnits <= 0 {
+		return "", nil
 	}
-	slice := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), maxUnits)
+	if maxUnits > 8<<20 {
+		maxUnits = 8 << 20
+	}
+	buf := make([]uint16, maxUnits)
+	procRtlMoveMemory.Call(uintptr(unsafe.Pointer(&buf[0])), ptr, uintptr(maxUnits*2))
 	n := 0
-	for n < len(slice) && slice[n] != 0 {
+	for n < len(buf) && buf[n] != 0 {
 		n++
 	}
-	return string(utf16.Decode(slice[:n])), nil
+	return string(utf16.Decode(buf[:n])), nil
 }
 
 // WriteClipboard writes plain UTF-8 text to the Windows clipboard.

@@ -219,6 +219,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/cu/cap":            {who: "HMSAL"},
 	"GET internal/cu/hosts":          {who: "HMSAL"},
 	"GET internal/cu/stream":         {who: "HMSL", skip: true}, // Long-lived binary stream; tested in routes_cu_test.go.
+	"POST internal/cu/input":         {who: "HMSL"},
 	"POST internal/cu/run":           {who: "HMSL"}, // Empty script reaches validation only with host Bash.
 	"POST internal/sessions/inject-image": {who: "A", body: `{"images":[{"mimeType":"image/png","data":"iVBORw0KGgo="}]}`},
 	// Terminals: of a computer's, who may run command lines there (terms_test.go); one not there

@@ -65,14 +65,17 @@ const PEER_LOGINS = [
   { id: "bob", app: "ir_bee", name: "Bob", online: false, approvedAt: 1 },
 ] as never[];
 
-describe("a Link's per-person sharing & batch set (Plan 1, #1022)", () => {
-  test("no ceiling/default rule cards; per-person group chips write at once, and header 批量设置 writes every peer member", async () => {
+describe("a Link's per-person sharing (Plan 1, #1022, #1054)", () => {
+  test("no ceiling/default rule cards or header 批量设置/Link 设置 buttons; per-person group chips write at once", async () => {
     const setAccess = vi.spyOn(api, "setAccess").mockImplementation(async (_m, who, g) => ({ who, admin: !!g.admin, bash: !!g.admin, ...g }));
     const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={PEER_LOGINS} />);
     expect(el.textContent).not.toContain(t("members.openScope"));
     expect(el.textContent).not.toContain(t("members.defaultAccess"));
+    expect(el.textContent).not.toContain("Batch set");
+    expect(el.textContent).not.toContain("Link Settings");
     expect(el.querySelector('[data-member="scope"]')).toBeNull();
     expect(el.querySelector('[data-member="ir_bee/*"]')).toBeNull();
+    expect(el.querySelector("[data-batch-panel]")).toBeNull();
 
     // Unfold Alice's card -> all groups start unpicked.
     const aliceCard = el.querySelector<HTMLElement>('[data-member="ir_bee/alice"]')!;
@@ -83,15 +86,6 @@ describe("a Link's per-person sharing & batch set (Plan 1, #1022)", () => {
     expect(chipOf(aliceCard, "proj")!.getAttribute("aria-checked")).toBe("true");
     await click(chipOf(aliceCard, t("members.all")));
     expect(setAccess).toHaveBeenLastCalledWith("link:l1", "ir_bee/alice", expect.objectContaining({ all: true, guilds: [] }));
-
-    // Header 批量设置 applies chosen rights to both Alice and Bob.
-    await click(keyOf(el, t("members.batchSet")));
-    const batchPanel = el.querySelector<HTMLElement>("[data-batch-panel]")!;
-    expect(batchPanel).not.toBeNull();
-    await click(chipOf(batchPanel, "side"));
-    await click(keyOf(batchPanel, t("members.batchApply", { n: 2 })));
-    expect(setAccess).toHaveBeenCalledWith("link:l1", "ir_bee/alice", expect.objectContaining({ all: false, guilds: [2] }));
-    expect(setAccess).toHaveBeenCalledWith("link:l1", "ir_bee/bob", expect.objectContaining({ all: false, guilds: [2] }));
   });
 
   test("group chips show custom group avatar and folder colour tags via FolderMark", async () => {
