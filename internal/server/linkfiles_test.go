@@ -533,7 +533,8 @@ func TestLinkRolesMidTransferRevocationAndHops(t *testing.T) {
 
 	_, bAtA := pairBoth(t, b, a)
 	aAtB := a.s.self
-	_, cAtB := pairBoth(t, cNode, b)
+	pairNamed(t, cNode, b, "Bravo", "north")
+	cAtB := cNode.s.self
 
 	sharedDir := filepath.Join(a.work, "shared")
 	privateDir := filepath.Join(a.work, "private")

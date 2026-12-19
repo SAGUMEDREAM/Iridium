@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
@@ -34,9 +35,11 @@ const (
 
 // caller is who sent a request: the gate's identity, and for the socket whether an agent ran ir.
 type caller struct {
-	linkFor      string
-	linkCallback string
-	hops         string
+	linkFor        string
+	linkHolders    string
+	linkHoldersSet bool
+	linkCallback   string
+	hops           string
 
 	gate.Identity
 	socket  bool
@@ -93,13 +96,16 @@ func callerOf(r *http.Request) caller {
 	id, _ := gate.FromContext(r.Context())
 	// A session's own TOKEN: its agent's ir, at the machine (docs/exec.md "远端的 ir").
 	id.Limited = id.Limited || r.Header.Get(serverlink.LimitedHeader) != ""
+	linkHoldersVals, linkHoldersSet := r.Header[serverlink.HoldersHeader]
 	c := caller{
-		Identity:     id,
-		agent:        id.Session != "",
-		session:      id.Session,
-		linkFor:      r.Header.Get(serverlink.ForHeader),
-		linkCallback: r.Header.Get(serverlink.CallbackHeader),
-		hops:         r.Header.Get(serverlink.HopsHeader),
+		Identity:       id,
+		agent:          id.Session != "",
+		session:        id.Session,
+		linkFor:        r.Header.Get(serverlink.ForHeader),
+		linkHolders:    strings.Join(linkHoldersVals, " "),
+		linkHoldersSet: linkHoldersSet,
+		linkCallback:   r.Header.Get(serverlink.CallbackHeader),
+		hops:           r.Header.Get(serverlink.HopsHeader),
 	}
 	if id.Web() {
 		c.web = webapp.SessionOf(r.Context())
@@ -514,6 +520,10 @@ func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 		UsedToday:      s.usedToday(c.ID()),
 		Public:         w != nil && w.Public(),
 		ViaPublic:      viaPublic(c),
+	}
+	if c.byAgent() && id.Node && !id.Web() && id.Login != "" {
+		// The endpoint describes the Link. A turn belongs to the login it carried.
+		m.Name, m.Avatar = cmp.Or(id.Name, id.Login), ""
 	}
 	if id.Host() || id.Web() {
 		m.Device = s.deviceOf(info.ID) // an app has none (k_glossary "电脑")

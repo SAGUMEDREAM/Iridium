@@ -30,19 +30,21 @@ import (
 // profile there, with its name and face. For, ForName: the person here the call is made for (its
 // whole ID), told B with each call (_data.for).
 const ForHeader = "Iridium-Link-For"
+const HoldersHeader = "Iridium-Link-Holders"
 const LimitedHeader = "Iridium-Link-Limited"
 const HopsHeader = "Iridium-Link-Hops"
 
 type Login struct {
-	Limited     bool
-	ID, Name    string
-	Agent       api.Agent
-	Runs        string
-	FaceVersion string
-	Face        func() []byte
-	For         string
-	ForName     string
-	Hops        []string
+	Limited         bool
+	ID, Name        string
+	Agent           api.Agent
+	Runs            string
+	FaceVersion     string
+	Face            func() []byte
+	For      string
+	ForName  string
+	Holders  []string // nil: omitted (legacy peer); non-nil empty: all revoked
+	Hops     []string
 }
 
 // Client is a link as the server's remote channels use it.
@@ -302,6 +304,10 @@ func (l Login) headers(r *http.Request) {
 	r.Header.Set(satori.HeaderUser, l.ID)
 	if l.For != "" {
 		r.Header.Set(ForHeader, l.For)
+	}
+	r.Header.Del(HoldersHeader)
+	if l.Holders != nil {
+		r.Header.Set(HoldersHeader, strings.Join(l.Holders, " "))
 	}
 	if l.Limited {
 		r.Header.Set(LimitedHeader, "1")

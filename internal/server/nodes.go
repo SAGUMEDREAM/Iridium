@@ -215,7 +215,7 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 		case ok && ir != "" && s.callerApp(ir) == info.ID:
 			// It said no name of its own: a place there has none to be written with in its turn.
 			return placeAt{Kind: placeNode}, fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, node)
-		case ok && own != "" && s.mayDirectPeer(c, info.ID, comp):
+		case ok && own != "" && s.routeDirectPeer(c, info.ID):
 			id = info.ID
 		case ok && own != "":
 			// Route third-node places through the calling hub using the target's canonical node ID
@@ -287,7 +287,7 @@ func (s *Server) placeID(c caller, app string) (placeAt, error) {
 	}
 	if info, ok := s.gate().Endpoint(app); ok && info.Kind == gate.KindChannel {
 		if isNode(info) {
-			if ir := s.calledAt(c); ir != "" && app != s.callerApp(ir) && s.ir.Name(ir) != "" && !s.mayDirectPeer(c, app, "") {
+			if ir := s.calledAt(c); ir != "" && app != s.callerApp(ir) && s.ir.Name(ir) != "" && !s.routeDirectPeer(c, app) {
 				return callerPlace("", app), nil
 			}
 			return placeAt{ID: app, Kind: placeNode}, nil

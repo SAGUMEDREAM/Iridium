@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,6 +88,14 @@ func (s *Server) farCaller(id string, c session.Call) session.Call {
 		who = p.ID
 	}
 	c.Computers = s.callComputers(id, who)
+	var peers []string
+	for _, e := range s.gate().Access().Endpoints {
+		if isNode(e) {
+			peers = append(peers, e.ID)
+		}
+	}
+	slices.Sort(peers)
+	c.Peers = peers
 	return c
 }
 

@@ -626,6 +626,30 @@ func (s *Server) placesChanged(id string) {
 	}
 }
 
+// linkedComputers combines bound peer computers of the active holders without
+// a network request at the start of a turn.
+func (s *Server) linkedComputers(c caller) []assemble.Computer {
+	holders, revoked := s.turnCandidates(c)
+	if len(holders) == 0 && !revoked {
+		holders = []gate.Identity{c.Identity}
+	}
+	var out []assemble.Computer
+	for _, h := range holders {
+		if !h.Web() && !h.Limited {
+			if b, ok := s.boundOf(h.ID()); ok {
+				_, login, _ := ident.Login(b.Here)
+				h = s.webWho(login, "")
+			}
+		}
+		if !h.Web() {
+			continue
+		}
+		out = append(out, s.pairComputers(h)...)
+	}
+	slices.SortFunc(out, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
+	return slices.CompactFunc(out, func(a, b assemble.Computer) bool { return a.Name == b.Name })
+}
+
 // pairComputers are the computers of o's pair at the other node (o a person here), each by its
 // place there, as last read (pairPlaces): no network at a turn's start. ir sh, files and
 // terminals at them go there as o (linkLogin), whose they are there (can).

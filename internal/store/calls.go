@@ -33,6 +33,7 @@ type Call struct {
 	At      int64
 
 	Computers []api.CallComputer
+	Peers     []string
 }
 
 const callCols = `id, session, turn, input, ir, channel, seq, line, react, spoke, held, tasks, open, at`

@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -67,18 +68,21 @@ func (s *Server) isCallerNode(ir, name, own string) bool {
 }
 
 // callComputers are the places here the call of session id, which another Iridium runs, may use:
-// this Iridium's host, whoever's turn it is ("" no one's: a script's, a subscription's), then
-// the computers who (a login of this node's) may use, as a turn here is told them (usable). Told
+// the host and computers the local or linked person may use, as a turn here is told them (usable).
+// A call with no person (a script or a subscription) gets the host alone. Told
 // with each call given to that session (farCaller), which writes them by this one's own name.
 func (s *Server) callComputers(id, who string) []api.CallComputer {
 	if who == "" {
 		return []api.CallComputer{{OS: hostOS}}
 	}
-	info, ok := s.gate().Endpoint(who)
-	if !ok || info.Kind != gate.KindPanel {
+	var o gate.Identity
+	if info, ok := s.gate().Endpoint(who); ok && info.Kind == gate.KindPanel {
+		o = s.gate().IdentityOf(info)
+	} else if linked, ok := s.identityOf(who); ok && linked.Node && !linked.Web() && ident.IsPerson(who) {
+		o = linked
+	} else {
 		return []api.CallComputer{{OS: hostOS}}
 	}
-	o := s.gate().IdentityOf(info)
 	o.Session = id
 	c := caller{Identity: o, agent: true, session: id}
 	if r, far := s.farOf(id); far {
@@ -109,7 +113,7 @@ func (s *Server) callComputers(id, who string) []api.CallComputer {
 	if c.via != "" {
 		viaName = s.nodeName(c.via)
 	}
-	for _, pc := range s.pairComputers(o) {
+	for _, pc := range s.linkedComputers(c) {
 		if _, node, ok := place.Ref(pc.Name); ok && viaName != "" && gate.NameKey(node) == gate.NameKey(viaName) {
 			continue
 		}
@@ -326,7 +330,7 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 		arg, _ := pathArg(strings.TrimPrefix(r.URL.EscapedPath(), "/v1/internal/terms/"))
 		at, _ := s.turnTarget(ir, arg, func(id string) bool { return s.terms != nil && s.terms.Get(id) != nil })
 		if at == idViaCaller {
-			if node, _, ok := s.remoteID(arg); ok && s.mayDirectPeer(c, node, "") {
+			if node, _, ok := s.remoteID(arg); ok && s.routeDirectPeer(c, node) {
 				return r, false // terminal on a direct peer reached via bound local login (#257)
 			}
 		}

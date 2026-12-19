@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -614,5 +615,275 @@ func TestThreeHopUnboundExplicitLinkRoster(t *testing.T) {
 	}
 	if err := mac.s.checkMachine(forged, store.Host); err == nil {
 		t.Fatal("forged own-node linkFor unexpectedly allowed")
+	}
+}
+
+// A member on a fourth node writes in B's shared channel. A runs the agent
+// and routes the request through B to C. Only the original login is on the
+// computer's roster at C. No binding or extra host grant should be needed.
+func TestLinkedMemberComputerThroughChannel(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	waitFarBack(t, r)
+	b, d := r.b, start(t)
+	pc := startBoxNamed(t, "Bella")
+	pc.computer()
+	c := pc.l
+	pairNamed(t, d, b, "source", "hub")
+	pairNamed(t, c, b, "device-node", "relay")
+	lb, _ := b.s.links.Of(d.s.self)
+	src := d.s.personID(d.s.meID())
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true}, nil)
+	waitLinkGrant(t, d, d.s.meID(), b.s.self)
+	group, err := b.s.st.AddWorkspace("shared", filepath.Join(b.work, "shared"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.s.st.Assign(r.ch, group, true); err != nil {
+		t.Fatal(err)
+	}
+	b.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lb, api.ServerLinkPatch{Groups: &[]int64{group}}, nil)
+	c.want(200, "socket", "PUT", grantPath(pc.id, src), api.MachineGrant{Bash: true}, nil)
+	on := true
+	c.want(200, "socket", "POST", "/v1/internal/computers/Bella/grant", api.ComputerGrant{Shell: &on}, nil)
+	d.wantSat(200, "web", "message.create", map[string]string{"channel_id": b.s.self + "/" + r.ch, "content": "@" + r.nick + " keep working BUSY"}, nil)
+	r.waitTurn()
+	run := func(comp string, want int) {
+		t.Helper()
+		code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: place.At(comp, b.s.nodeName(c.s.self)), Line: "echo linked-ok"})
+		if code != want || want == 200 && !strings.Contains(raw, "linked-ok") {
+			t.Errorf("run %s: %d %s, want %d", comp, code, raw, want)
+		}
+		if want == 403 && comp == "Bella" && !strings.Contains(raw, src) {
+			t.Errorf("named the relay instead of the holder: %s", raw)
+		}
+	}
+	run("Bella", 200)
+	run("host", 403)
+	// The same author can also wake an agent running on the channel node.
+	local := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.Join(place.At("", b.s.ownName()), b.work)})
+	if err := b.s.st.Assign(local, group, true); err != nil {
+		t.Fatal(err)
+	}
+	sid := b.agentOf(local)
+	states := b.watchTurn(sid)
+	d.wantSat(200, "web", "message.create", map[string]string{"channel_id": b.s.self + "/" + local, "content": "@" + b.s.ch.Shown(sid) + " local BUSY"}, nil)
+	wantRunningHolders(t, states, src)
+	ref := place.At("Bella", b.s.nodeName(c.s.self))
+	b.want(200, "agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: ref, Line: "echo local"}, nil)
+	b.want(200, "agent-in:"+sid, "GET", "/v1/internal/terms?node="+url.QueryEscape(b.s.nodeName(c.s.self)), nil, nil)
+	b.want(200, "agent-in:"+sid, "GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(ref, pc.root)), nil, nil)
+	// The test computer has no desktop. A device grant reaches that capability
+	// check without needing a grant on the host itself.
+	b.want(501, "agent-in:"+sid, "POST", "/v1/internal/cu/run", api.CURun{Computer: ref, Script: "screen()"}, nil)
+	b.want(501, "agent-in:"+sid, "POST", "/v1/internal/cu/input", api.CUInput{Computer: ref}, nil)
+	b.want(403, "agent-in:"+sid, "POST", "/v1/internal/cu/run", api.CURun{Computer: place.At("host", b.s.nodeName(c.s.self)), Script: "screen()"}, nil)
+	// Even without Bash on the channel Link, the personal computer grant still works.
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{All: true}, nil)
+	b.want(200, "agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: ref, Line: "echo restricted-ok"}, nil)
+	b.want(200, "agent-in:"+sid, "GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(ref, pc.root)), nil, nil)
+	b.want(501, "agent-in:"+sid, "POST", "/v1/internal/cu/run", api.CURun{Computer: ref, Script: "screen()"}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true}, nil)
+	if code := b.asLogin(b.s.webToken, r.kumo, "PUT", grantPath(r.g.id, src), api.MachineGrant{Bash: true}, nil); code != 200 {
+		t.Fatalf("sharing box with original author: %d", code)
+	}
+	if places := b.s.callComputers(r.far, src); !slices.ContainsFunc(places, func(x api.CallComputer) bool { return x.Name == "box" }) {
+		t.Errorf("linked holder's computer missing from agent prompt: %+v", places)
+	}
+	c.want(200, "socket", "DELETE", grantPath(pc.id, src), nil, nil)
+	run("Bella", 403)
+}
+
+// Both holders are Members at the destination. Only the interjector may
+// use the computer. Losing that holder must also stop existing file handles.
+func TestLinkedComputerTurnUnion(t *testing.T) {
+	t.Parallel()
+	b := start(t)
+	pc := startBoxNamed(t, "desk")
+	pc.computer()
+	c := pc.l
+	pairNamed(t, c, b, "work", "source")
+	lc, _ := c.s.links.Of(b.s.self)
+	alice, bob := b.addPanel("alice"), b.addPanel("bob")
+	for _, u := range []string{alice, bob} {
+		c.want(200, "socket", "PUT", grantPath("link:"+lc, b.s.personID(u)), api.MachineGrant{Admin: true}, nil)
+		waitLinkGrant(t, b, u, c.s.self)
+	}
+	c.want(200, "socket", "PUT", grantPath(pc.id, b.s.personID(bob)), api.MachineGrant{Bash: true}, nil)
+	on := true
+	c.want(200, "socket", "POST", "/v1/internal/computers/desk/grant", api.ComputerGrant{Shell: &on}, nil)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
+	id := b.agentOf(ch)
+	states := b.watchTurn(id)
+	b.speakTo(alice, ch, id, "alice BUSY")
+	wantRunningHolders(t, states, b.s.personID(alice))
+	ref := place.At("desk", b.s.nodeName(c.s.self))
+	run := func(want, wantCU int) {
+		t.Helper()
+		b.want(want, "agent-in:"+id, "POST", "/v1/internal/terms/run", api.TermRun{Computer: ref, Line: "echo ok"}, nil)
+		b.want(want, "agent-in:"+id, "GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(ref, pc.root)), nil, nil)
+		b.want(wantCU, "agent-in:"+id, "POST", "/v1/internal/cu/run", api.CURun{Computer: ref, Script: "screen()"}, nil)
+	}
+	run(403, 403)
+	b.speakTo(bob, ch, id, "join")
+	wantRunningHolders(t, states, b.s.personID(alice), b.s.personID(bob))
+	run(200, 501)
+	stale, err := b.s.folderFor(t.Context(), caller{Identity: b.s.webWho(bob, "bob"), agent: true, session: id}, placeAt{Kind: placeNode, ID: c.s.self, Computer: "desk"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = stale.List(t.Context(), pc.root); err != nil {
+		t.Fatal(err)
+	}
+	b.withdraw(bob, id, true, false)
+	wantRunningHolders(t, states, b.s.personID(alice))
+	run(403, 403)
+	if _, err = stale.List(t.Context(), pc.root); err == nil {
+		t.Fatal("open folder retained the withdrawn holder's computer access")
+	}
+}
+
+// Binding a visiting member on the relay must not erase that member's explicit
+// personal computer grant on the destination node.
+func TestBoundRelayKeepsOriginGrant(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	waitFarBack(t, r)
+	b, d := r.b, start(t)
+	pc := startBoxNamed(t, "Bella")
+	pc.computer()
+	c := pc.l
+	pairNamed(t, d, b, "source", "hub")
+	pairNamed(t, c, b, "device-node", "relay")
+	lb, _ := b.s.links.Of(d.s.self)
+	src := d.s.personID(d.s.meID())
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true}, nil)
+	waitLinkGrant(t, d, d.s.meID(), b.s.self)
+	group, err := b.s.st.AddWorkspace("shared", filepath.Join(b.work, "shared"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.s.st.Assign(r.ch, group, true); err != nil {
+		t.Fatal(err)
+	}
+	b.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lb, api.ServerLinkPatch{Groups: &[]int64{group}}, nil)
+	c.want(200, "socket", "PUT", grantPath(pc.id, src), api.MachineGrant{Bash: true}, nil)
+	on := true
+	c.want(200, "socket", "POST", "/v1/internal/computers/Bella/grant", api.ComputerGrant{Shell: &on}, nil)
+	d.wantSat(200, "web", "message.create", map[string]string{"channel_id": b.s.self + "/" + r.ch, "content": "@" + r.nick + " keep working BUSY"}, nil)
+	r.waitTurn()
+	ref := place.At("Bella", b.s.nodeName(c.s.self))
+	r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: ref, Line: "echo before"})
+	bindLogins(t, b, r.other, d, d.s.meID())
+	if binding, ok := b.s.boundOf(src); !ok || binding.Here != b.s.personID(r.other) {
+		t.Fatal("binding missing")
+	}
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: ref, Line: "echo after"}); code != 200 || !strings.Contains(raw, "after") {
+		t.Fatalf("after bind: %d %s, want 200", code, raw)
+	}
+}
+
+// When only the executor node links directly to the target, a personal computer
+// grant must still route directly without needing a host grant.
+func TestExecutorDirectPeerDeviceOnly(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	waitFarBack(t, r)
+	a, b := r.a, r.b
+	pc := startBoxNamed(t, "tablet")
+	pc.computer()
+	c := pc.l
+	pairNamed(t, c, a, "agent", "work")
+	usr := b.s.personID(r.kumo)
+	c.want(200, "socket", "PUT", grantPath(pc.id, usr), api.MachineGrant{Bash: true}, nil)
+	yes := true
+	c.want(200, "socket", "POST", "/v1/internal/computers/tablet/grant", api.ComputerGrant{Shell: &yes}, nil)
+	r.call(r.kumo)
+	defer r.done(r.kumo)
+	ref := place.At("tablet", a.s.nodeName(c.s.self))
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: ref, Line: "echo authorized"}); code != 200 {
+		t.Fatalf("terms: %d %s, want 200", code, raw)
+	}
+	if code, raw := r.ir("GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(ref, pc.root)), nil); code != 200 {
+		t.Fatalf("files: %d %s, want 200", code, raw)
+	}
+	if code, raw := r.ir("POST", "/v1/internal/cu/run", api.CURun{Computer: ref, Script: "screen()"}); code != 501 {
+		t.Fatalf("cu: %d %s, want 501", code, raw)
+	}
+}
+
+// Host authorization uses the same active holder union as personal computers.
+// An explicit empty Holders header refuses immediately without falling back to
+// For, while an absent Holders header keeps legacy single-For compatibility.
+func TestLinkedHostTurnUnion(t *testing.T) {
+	t.Parallel()
+	b, d, c := start(t), start(t), start(t)
+	pairNamed(t, d, b, "origin", "visitor")
+	pairNamed(t, c, b, "pc", "target")
+	lb, _ := b.s.links.Of(d.s.self)
+	lc, _ := c.s.links.Of(b.s.self)
+	src := d.s.personID(d.s.meID())
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, src), api.MachineGrant{Admin: true}, nil)
+	waitLinkGrant(t, d, d.s.meID(), b.s.self)
+	alice := b.addPanel("alice")
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
+	sid := b.agentOf(ch)
+	group, err := b.s.st.AddWorkspace("shared", filepath.Join(b.work, "shared"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.s.st.Assign(ch, group, true); err != nil {
+		t.Fatal(err)
+	}
+	b.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lb, api.ServerLinkPatch{Groups: &[]int64{group}}, nil)
+	states := b.watchTurn(sid)
+	b.speakTo(alice, ch, sid, "alice BUSY")
+	wantRunningHolders(t, states, b.s.personID(alice))
+	ref := place.At("host", b.s.nodeName(c.s.self))
+	run := func(phase string, want int) {
+		t.Helper()
+		var raw string
+		if code := b.do("agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: ref, Line: "echo authorized"}, &raw); code != want {
+			t.Errorf("%s: got %d want %d %s", phase, code, want, raw)
+		}
+	}
+	run("only alice", 403)
+	d.wantSat(200, "web", "message.create", map[string]string{"channel_id": b.s.self + "/" + ch, "content": "@" + b.s.ch.Shown(sid) + " join"}, nil)
+	wantRunningHolders(t, states, b.s.personID(alice), src)
+	run("both", 200)
+	b.withdraw(alice, sid, true, false)
+	wantRunningHolders(t, states, src)
+	run("only visitor", 200)
+
+	// Explicit empty Holders must refuse even when For names an authorized member.
+	empty := caller{
+		Identity:       gate.Identity{Self: c.s.self, Node: true, App: b.s.self, Login: ident.AgentPrefix + "s1"},
+		linkFor:        src,
+		linkHoldersSet: true,
+	}
+	if err := c.s.checkMachine(empty, store.Host); err == nil || !strings.Contains(err.Error(), "revoked") {
+		t.Fatalf("empty Holders = %v, want revoked denial", err)
+	}
+	// Absent Holders (legacy peer) still falls back to For.
+	legacy := caller{
+		Identity: gate.Identity{Self: c.s.self, Node: true, App: b.s.self, Login: ident.AgentPrefix + "s1"},
+		linkFor:  src,
+	}
+	if err := c.s.checkMachine(legacy, store.Host); err != nil {
+		t.Fatalf("legacy absent Holders = %v, want nil", err)
+	}
+	// Verify HTTP wire encoding preserves an empty Holders header.
+	lbc, _ := b.s.linkc.Of(c.s.self)
+	asEmpty := serverlink.Login{ID: ident.AgentPrefix + "s1", Name: "agent", For: src, Holders: []string{}}
+	req, _ := http.NewRequest(http.MethodPost, "/v1/internal/terms/run", strings.NewReader(`{"computer":"`+place.At("host", c.s.ownName())+`","line":"echo no"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := b.s.linkc.Send(t.Context(), lbc, &asEmpty, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatalf("wire empty Holders got HTTP %d, want 403", resp.StatusCode)
 	}
 }

@@ -53,11 +53,13 @@ type Exit struct {
 // LinkCommand records the authenticated Link login and initiator of a host
 // command. It stays in the terminal registry of the node running the command.
 type LinkCommand struct {
-	App      string
-	Agent    string
-	For      string
-	Session  string
-	Callback string `json:"-"`
+	App        string
+	Agent      string
+	For        string
+	Holders    string
+	HoldersSet bool
+	Session    string
+	Callback   string `json:"-"`
 }
 
 // Info is what a terminal is, from its opening.

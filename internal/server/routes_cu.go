@@ -33,9 +33,13 @@ func (s *Server) cuRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /v1/internal/cu/cap", s.nonGuestOr(allowed, s.cuCap))
 	mux.HandleFunc("GET /v1/internal/cu/hosts", s.nonGuestOr(allowed, s.cuHosts))
-	mux.HandleFunc("GET /v1/internal/cu/stream", s.nonGuestOr(allowed, s.cuStream))
-	mux.HandleFunc("POST /v1/internal/cu/run", s.nonGuestOr(allowed, s.cuRun))
-	mux.HandleFunc("POST /v1/internal/cu/input", s.nonGuestOr(allowed, s.cuInput))
+	// Each handler checks the target machine with termsAt or mayReachNode.
+	target := func(c caller, r *http.Request) bool {
+		return s.agentHere(c, r) || s.isLinkCaller(c)
+	}
+	mux.HandleFunc("GET /v1/internal/cu/stream", s.nonGuestOr(target, s.cuStream))
+	mux.HandleFunc("POST /v1/internal/cu/run", s.nonGuestOr(target, s.cuRun))
+	mux.HandleFunc("POST /v1/internal/cu/input", s.nonGuestOr(target, s.cuInput))
 	mux.HandleFunc("POST /v1/internal/sessions/inject-image", s.nonGuestOr(s.agentHere, s.injectImage))
 }
 

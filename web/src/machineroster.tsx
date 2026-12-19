@@ -237,14 +237,16 @@ function AddMember({ machine, node, isLink, use, groups, known, taken }: { machi
   const [adding, setAdding] = useState(false);
   const [input, setInput] = useState("");
   const typed = input.trim();
-  const target = typed ? (typed.includes("/") ? typed : node + "/" + typed) : "";
+  const full = (id: string) => (id.includes("/") ? id : node + "/" + id);
+  const target = typed ? full(typed) : "";
   const slash = target.indexOf("/");
   const targetNode = slash > 0 ? target.slice(0, slash) : "";
   const targetLogin = slash > 0 ? target.slice(slash + 1) : "";
   const allowRemote = !!isLink || (machine !== "host" && !machine.startsWith("secret:") && !machine.startsWith("agent:"));
   const nodeOk = targetNode === node || (allowRemote && /^[a-z2-7]{16}$/.test(targetNode) && targetNode !== (isLink ? meNode : node));
   const valid = !!target && nodeOk && !target.endsWith("/*") && !taken(target) && isPersonLogin(targetNode, targetLogin);
-  const choices = known.filter((c) => !taken(node + "/" + c.id));
+  const choices = known.filter((c) => !taken(full(c.id)));
+  const selected = choices.find((c) => c.id === input && c.id.includes("/"));
   return (
     <>
       <AddItemRow id={`roster-add:${machine}`} label={t("machines.addUser")} onClick={() => setAdding((v) => !v)} />
@@ -254,7 +256,8 @@ function AddMember({ machine, node, isLink, use, groups, known, taken }: { machi
             className={box}
             aria-label={t("machines.login")}
             placeholder={t("machines.login")}
-            value={input}
+            value={selected?.name ?? input}
+            title={selected?.id}
             onChange={(e) => setInput(e.target.value)}
             autoCapitalize="none"
             autoCorrect="off"
@@ -316,11 +319,18 @@ export function HostRoster({ open, extra = [], add }: { open?: (login: string) =
 export function MachineRoster({ machine, manage }: { machine: string; manage: boolean }) {
   const use: UseRoster = machine.startsWith("agent:") ? "agent" : true;
   const me = useMe().data;
-  const people = (useApps().data?.logins ?? []).filter(ofWeb);
+  const apps = useApps().data;
+  const people = (apps?.logins ?? []).filter(ofWeb);
   const { data } = useQuery(accessQ(machine));
   if (!me) return null;
   const wildcard = me.node + "/*";
-  const byWho = (id: string) => people.find((l) => `${l.app}/${l.id}` === id);
+  // Personal computers accept an exact login of a linked node. Ownership stays local.
+  const peers = new Map((apps?.apps ?? []).filter((a) => a.type === "iridium").map((a) => [a.id, a.name || a.id]));
+  const remote = use !== "agent" && !machine.startsWith("secret:")
+    ? (apps?.logins ?? []).filter((l) => peers.has(l.app) && l.approvedAt && l.id !== "local" && isPersonLogin(l.app, l.id))
+    : [];
+  const names = [...people, ...remote].map((l) => ({ ...l, name: ofWeb(l) ? l.name : `${l.name || l.id} @ ${peers.get(l.app)}` }));
+  const byWho = (id: string) => names.find((l) => `${l.app}/${l.id}` === id);
   const member = (id: string, grant: Member["grant"]): Member => {
     const l = byWho(id);
     const login = id.slice(id.indexOf("/") + 1);
@@ -358,7 +368,7 @@ export function MachineRoster({ machine, manage }: { machine: string; manage: bo
       wild={wild}
       rows={[...master, ...users]}
       inherit={t("access.none")}
-      foot={manage && <AddMember machine={machine} node={me.node} use={use} known={people.map((l) => ({ id: l.id, name: l.name }))} taken={taken} />}
+      foot={manage && <AddMember machine={machine} node={me.node} use={use} known={names.map((l) => ({ id: ofWeb(l) ? l.id : `${l.app}/${l.id}`, name: l.name }))} taken={taken} />}
     />
   );
 }

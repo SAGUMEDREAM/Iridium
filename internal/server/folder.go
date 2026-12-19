@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -124,14 +125,14 @@ func (x nodeFiles) do(ctx context.Context, method, route, path string, q url.Val
 	}
 	as := x.s.linkLogin(x.c, x.node)
 	if hasBody && size > 0 && route == "files/write" && x.c.byAgent() && x.c.session != "" && x.c.linkCommand == nil {
-		startedFor := as.For
+		startedFor := as
 		req.GetBody = nil
 		req.Body = io.NopCloser(folder.CheckStream(rd, size, func() error {
 			if x.s.turnRevoked(x.c.session) {
 				return errNonGuestOnly.Doing("using " + x.s.nodeName(x.node)).Because("all permissions on this turn were revoked")
 			}
 			cur := x.s.linkLogin(x.c, x.node)
-			if cur.For == startedFor {
+			if cur.For == startedFor.For && (cur.Holders != nil) == (startedFor.Holders != nil) && slices.Equal(cur.Holders, startedFor.Holders) && cur.Limited == startedFor.Limited {
 				return nil
 			}
 			// The active holder behind the Link login changed mid-transfer; confirm live with the
@@ -139,7 +140,7 @@ func (x nodeFiles) do(ctx context.Context, method, route, path string, q url.Val
 			if _, err := x.FolderStat(ctx, path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
-			startedFor = cur.For
+			startedFor = cur
 			return nil
 		}))
 	}
@@ -230,26 +231,23 @@ func (x nodeFiles) FolderCommit(ctx context.Context, path, base string, data []b
 	return err
 }
 
-// mayReachNode checks 3-node hop eligibility for c before forwarding a placeNode file request to
-// node; the peer's own checkMachine performs all permission checks.
+// mayReachNode checks 3-node hop eligibility for c before forwarding a files, terminals, or
+// desktop request to node; the peer's own checkMachine performs all permission checks.
 func (s *Server) mayReachNode(c caller, node string) error {
 	if err := s.checkHop(c, node); err != nil {
 		return err
 	}
 	if ir := s.calledAt(c); ir != "" && node != s.callerApp(ir) {
-		peer, ok := s.resolvePeerCaller(c)
-		if !ok {
+		if _, ok := s.resolvePeerCaller(c); !ok {
 			return s.thirdHopErr(node, s.effectiveHops(c))
 		}
-		if peer.Web() {
-			return s.readsShared(peer, node)
-		}
-		if a, known := s.receivedGrant(peer, node); known && (a.All || len(a.Guilds) > 0) {
-			return nil
-		}
-		return s.thirdHopErr(node, s.effectiveHops(c))
+		return nil
 	}
 	if c.Host() || c.Web() || s.viaLink(c) || s.isLinkCaller(c) {
+		return nil
+	}
+	// A visiting member may wake an agent running on the channel node itself.
+	if c.byAgent() && c.Node && c.App != "" {
 		return nil
 	}
 	if c.session != "" && node != "" && node == c.App {

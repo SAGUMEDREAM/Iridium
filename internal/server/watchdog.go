@@ -32,7 +32,7 @@ func (s *Server) turnIdentity(c caller) (gate.Identity, bool) {
 			p.App = node
 			p.Login = login
 			p.Node = true
-		} else if c.Limited {
+		} else if c.Limited || (c.linkFor != "" && c.linkFor != gate.HostID) {
 			return p, false
 		} else {
 			p.Login = gate.HostID
@@ -57,8 +57,8 @@ func (s *Server) fourthHopErr(targetNode string, hops []string) error {
 	}
 	names = append(names, own, target)
 	return errFourthHop.
-		Doing("forwarding from "+own+" to "+target).
-		Because("exceeds 3-node hop limit (path: "+strings.Join(names, " -> ")+"); connect directly with public auth")
+		Doing("forwarding from " + own + " to " + target).
+		Because("exceeds 3-node hop limit (path: " + strings.Join(names, " -> ") + "); connect directly with public auth")
 }
 
 func (s *Server) thirdHopErr(targetNode string, hops []string) error {
@@ -205,6 +205,27 @@ func (s *Server) isMasterCaller(c caller) bool {
 // holders are checked (never a stale request-start c.Identity captured by folder.Checked) so a
 // mid-transfer self-revoke immediately stops access when remaining holders lack that machine,
 // while distinct holders' personal computers remain usable as a union.
+// linkTurnHolders parses the active turn holders carried over an authenticated
+// Link agent call. Invalid entries and this node's own logins are ignored.
+func (s *Server) linkTurnHolders(c caller) []caller {
+	if !s.isLinkCaller(c) || !strings.HasPrefix(c.Login, ident.AgentPrefix) || !c.linkHoldersSet {
+		return nil
+	}
+	var out []caller
+	for who := range strings.FieldsSeq(c.linkHolders) {
+		node, login, ok := ident.Login(who)
+		if !ok || node == s.self || !ident.ValidNode(node) || !validLogin(login) {
+			continue
+		}
+		h := c
+		h.linkFor = who
+		h.linkHolders = ""
+		h.linkHoldersSet = false
+		out = append(out, h)
+	}
+	return out
+}
+
 func (s *Server) checkMachine(c caller, machine string) error {
 	_, err, governed, allRev := s.turnMay(c, func(h caller) error {
 		return s.checkMachineOne(h, machine)
@@ -214,6 +235,24 @@ func (s *Server) checkMachine(c caller, machine string) error {
 			return errNonGuestOnly.Doing("using " + s.machineLabel(machine)).Because("all permissions on this turn were revoked")
 		}
 		return err
+	}
+	if s.isLinkCaller(c) && strings.HasPrefix(c.Login, ident.AgentPrefix) && c.linkHoldersSet {
+		if strings.TrimSpace(c.linkHolders) == "" {
+			return errNonGuestOnly.Doing("using " + s.machineLabel(machine)).Because("all permissions on this turn were revoked")
+		}
+		hs := s.linkTurnHolders(c)
+		if len(hs) == 0 {
+			return errNonGuestOnly.Doing("using " + s.machineLabel(machine))
+		}
+		var first error
+		for _, h := range hs {
+			if err := s.checkMachineOne(h, machine); err == nil {
+				return nil
+			} else if first == nil {
+				first = err
+			}
+		}
+		return first
 	}
 	return s.checkMachineOne(c, machine)
 }
@@ -264,6 +303,10 @@ func (s *Server) checkMachineOne(c caller, machine string) error {
 		return errNotOwner.Doing("using " + comp).Because("this turn is no one's")
 	}
 	who := cmp.Or(id.Name, c.Name, id.ID())
+	if linked {
+		// The transport's name is the Link's alias, not a person's.
+		who = cmp.Or(s.peerLoginName(id.App, id.Login, caller{}), id.ID())
+	}
 	if o, ok := s.gate().Endpoint(info.Owner); ok && s.seesUser(c, s.personID(o.ID)) {
 		return errNotOwner.Doing("using " + comp).Because(comp + " is " + o.Name + "'s, not shared with " + who)
 	}
@@ -314,6 +357,34 @@ func (s *Server) resolvePeerCaller(c caller) (caller, bool) {
 		return caller{Identity: id, hops: hops}, true
 	}
 	return caller{}, false
+}
+
+// routeDirectPeer reports whether the executor should send a request for node
+// directly instead of through the calling node. When the calling node reported
+// its connected peer IDs, route through it if it already links to node; only
+// go direct when it does not. When Peers is unavailable (older caller or after
+// an executor restart), route through the calling node without guessing grants.
+func (s *Server) routeDirectPeer(c caller, node string) bool {
+	if node == "" || s.checkHop(c, node) != nil {
+		return false
+	}
+	if _, ok := s.resolvePeerCaller(c); !ok {
+		return false
+	}
+	ir := s.calledAt(c)
+	if ir == "" || s.route == nil {
+		return true
+	}
+	for _, call := range slices.Backward(s.route.Open(c.session)) {
+		if call.Ir != ir {
+			continue
+		}
+		if len(call.Peers) == 0 {
+			return false
+		}
+		return !slices.Contains(call.Peers, node)
+	}
+	return false
 }
 
 // mayDirectPeer reports whether c can reach direct peer node (and comp on it, "" or "host" for the

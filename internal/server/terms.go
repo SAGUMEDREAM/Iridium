@@ -177,7 +177,11 @@ func (s *Server) nodeTermSend(w http.ResponseWriter, r *http.Request, app, path 
 		}
 		return out
 	}
-	s.nodeSend(w, r, app, path, nil, fix)
+	if err := s.mayReachNode(callerOf(r), app); err != nil {
+		s.forbid(w, r, err)
+		return
+	}
+	s.nodeSent(w, r, app, path, nil, fix)
 }
 
 // agentAsks: an agent sent c, not a person: its ir here (byAgent), or another Iridium's agent by
@@ -212,7 +216,11 @@ func (s *Server) nodeTermList(w http.ResponseWriter, r *http.Request, node strin
 	defer cancel()
 	r = r.Clone(ctx)
 	r.URL.RawQuery = "mine"
-	s.nodeSend(w, r, app, "/v1/internal/terms", nil, termHere)
+	if err := s.mayReachNode(callerOf(r), app); err != nil {
+		s.forbid(w, r, err)
+		return true
+	}
+	s.nodeSent(w, r, app, "/v1/internal/terms", nil, termHere)
 	return true
 }
 
@@ -275,7 +283,7 @@ func (s *Server) nodeTermSocket(w http.ResponseWriter, r *http.Request, app, pat
 		s.forbid(w, r, &access.Denied{What: "a terminal's bytes", Need: access.NeedPerson, Rule: "an agent reads its screen (ir sh " + r.PathValue("id") + ")"})
 		return
 	}
-	if err := s.readsShared(c, app); err != nil {
+	if err := s.mayReachNode(c, app); err != nil {
 		s.forbid(w, r, err)
 		return
 	}
@@ -877,7 +885,7 @@ func (s *Server) localPlaces(c caller) []string {
 			names = append(names, farLabel(place.At(place.Host, e.Name), s.receivedLinkOS(e.ID), !s.nodeOnline(e.ID)))
 		}
 		if c.Web() {
-			for _, x := range s.pairComputers(c.Identity) {
+			for _, x := range s.linkedComputers(c) {
 				names = append(names, farLabel(x.Name, x.OS, x.Offline))
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/term"
 )
 
@@ -105,7 +106,7 @@ func (s *Server) linkCommandOf(c caller) *term.LinkCommand {
 	if !agent || id == "" || !s.isLinkCaller(c) {
 		return nil
 	}
-	return &term.LinkCommand{App: c.App, Agent: c.Login, For: c.linkFor, Session: id, Callback: c.linkCallback}
+	return &term.LinkCommand{App: c.App, Agent: c.Login, For: c.linkFor, Holders: c.linkHolders, HoldersSet: c.linkHoldersSet, Session: id, Callback: c.linkCallback}
 }
 
 func (s *Server) linkedCommandCaller(c *caller, t *term.Terminal, turn string) bool {
@@ -120,9 +121,9 @@ func (s *Server) linkedCommandCaller(c *caller, t *term.Terminal, turn string) b
 	if err != nil || !ok || login.ApprovedAt.IsZero() {
 		return false
 	}
-	peer := caller{Identity: s.identity(b.App, b.Agent, login.Name), linkFor: b.For}
+	peer := caller{Identity: s.identity(b.App, b.Agent, login.Name), linkFor: b.For, linkHolders: b.Holders, linkHoldersSet: b.HoldersSet}
 	peer.Limited = t.Limited
-	if !s.linkRights(peer).Bash {
+	if s.checkMachine(peer, store.Host) != nil {
 		return false
 	}
 
@@ -138,7 +139,7 @@ func (s *Server) linkedCommandCaller(c *caller, t *term.Terminal, turn string) b
 	o := s.identity(b.App, who, cmp.Or(s.peerLoginName(b.App, who, peer), who))
 	o.Session, o.Limited = b.Session, t.Limited
 	*c = caller{Identity: o, agent: true, session: b.Session, via: b.App,
-		linkFor: b.For, ownTerm: true, commandSocket: true, commandTerm: t.ID, linkCommand: b}
+		linkFor: b.For, linkHolders: b.Holders, linkHoldersSet: b.HoldersSet, ownTerm: true, commandSocket: true, commandTerm: t.ID, linkCommand: b}
 	return true
 }
 

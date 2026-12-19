@@ -69,7 +69,7 @@ func (s *Server) rightsAt(c caller) rightsOf {
 			at.person = cmp.Or(s.webName(login), login)
 		}
 		// A bound pair: its grant is the higher of the Link's and the host's to its login here.
-		if b, ok := s.boundOf(ident.PersonOf(l.App, login)); ok && !at.back && b.Peer == l.App {
+		if b, ok := s.boundOf(ident.PersonOf(originNode, login)); ok && !at.back && b.Peer == originNode {
 			at.bound = s.loginName(b.Here)
 		}
 		rights := s.linkRights(c)
@@ -262,7 +262,7 @@ func granting(c caller, need access.Need, at rightsOf) string {
 			return "ask " + at.person + " to do it in person"
 		}
 	case access.NeedOwner:
-		return "ask the computer's owner on " + at.node + " to act from their login, or to share it with " + at.person + " on its roster (Settings › 你 › the computer)"
+		return "ask the computer's owner on " + at.node + " to act from their login, or to share it with " + at.person + " on its roster (Settings › 轻量 Bash 连接 › the computer › 允许谁用)"
 	case access.NeedHost:
 		return "do it at " + at.node + "'s own machine"
 	case access.NeedGroups:

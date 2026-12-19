@@ -35,6 +35,7 @@ type Call struct {
 
 	ComputersFor *CallPerson        `json:"computersFor,omitempty"`
 	Computers    []api.CallComputer `json:"computers,omitempty"`
+	Peers        []string           `json:"peers,omitempty"`
 
 	Kind   string              `json:"kind,omitempty"`
 	Events []string            `json:"events,omitempty"`

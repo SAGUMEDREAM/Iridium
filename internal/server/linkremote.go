@@ -648,19 +648,11 @@ func newestOf(raw json.RawMessage) int64 {
 // forwarding to the Iridium app that runs that session, where it goes as the person its turn is
 // for; a person by its login, name and face; each with the person its turn is for (c's identity).
 func (s *Server) linkLogin(c caller, app string) serverlink.Login {
-	if app != "" {
-		picked, _, governed, allRev := s.turnMay(c, func(h caller) error {
-			return s.receivedNodeAdmin(h, app)
-		})
-		if governed {
-			if allRev {
-				c.Identity = s.noOne()
-				c.Identity.Session = c.session
-				c.linkFor = ""
-			} else {
-				c = picked
-			}
-		}
+	holders, allRev := s.turnCandidates(c)
+	if allRev {
+		c.Identity = s.noOne()
+		c.Identity.Session = c.session
+		c.linkFor = ""
 	}
 	full, limited := s.linkPerson(c.Identity)
 	if full == "" {
@@ -671,19 +663,19 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 	name := cmp.Or(s.Tag(full), c.Name, id)
 	// Whom it is for by its whole ID, as IDs cross a Link.
 	as := serverlink.Login{ID: id, Name: name, For: full, ForName: name, Limited: limited}
+	if allRev {
+		as.For = ""
+		as.Holders = []string{}
+	}
 	// An app's login (another Iridium's person, whose words here woke an agent): that login, not
 	// its app, which c.ID() is of every login of it — unless linkPerson already mapped it to a
 	// bound local login of this node.
-	if !c.Web() && !c.Host() && c.Login != "" {
-		remoteWho := s.loginID(c.App, c.Login)
-		if !strings.HasPrefix(full, s.self+"/") || (full == s.personID(gate.HostID) && s.receivedExact(remoteWho, app)) {
-			as.For, as.ForName = remoteWho, s.shownName(c.App, c.Login, c.Name)
-			if full == s.personID(gate.HostID) {
-				as.Limited = false
-			}
+	if !allRev && !c.Web() && !c.Host() && c.Login != "" {
+		if !strings.HasPrefix(full, s.self+"/") {
+			as.For, as.ForName = s.loginID(c.App, c.Login), s.shownName(c.App, c.Login, c.Name)
 		}
 	}
-	if full != gate.HostID {
+	if !allRev && full != gate.HostID {
 		if img, v := s.gate().AvatarOf(full); len(img) > 0 {
 			as.FaceVersion, as.Face = v, func() []byte { return img }
 		}
@@ -703,6 +695,34 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 	}
 	if c.session != "" && (!ownHost || linkedCommand) {
 		as.ID = ident.AgentPrefix + c.session
+		// Carry every active holder verbatim (plus the original remote ID when
+		// bound on this relay) so the destination decides live in one pass.
+		if !linkedCommand && !allRev && len(holders) > 0 {
+			list := make([]string, 0, len(holders)*2)
+			seen := make(map[string]bool, len(holders)*2)
+			add := func(who string) {
+				node, login, ok := ident.Login(who)
+				if !ok || !ident.ValidNode(node) || node == app || !validLogin(login) || seen[who] {
+					return
+				}
+				seen[who] = true
+				list = append(list, who)
+			}
+			for _, h := range holders {
+				hFull, _ := s.linkPerson(h)
+				if h.Node && !h.Web() && h.App != app {
+					if hFull != "" && hFull != s.personID(gate.HostID) {
+						add(hFull)
+					}
+					add(h.ID())
+				} else {
+					add(hFull)
+				}
+			}
+			if len(list) > 0 {
+				as.Holders = list
+			}
+		}
 		as.Name = s.linkAgentName(c.session)
 		if c.linkCommand != nil && as.Name == "" {
 			as.Name = s.peerLoginName(c.linkCommand.App, c.linkCommand.Agent, c)

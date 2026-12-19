@@ -374,7 +374,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 	manages := s.panel(c)
 	visible := out.Apps[:0]
 	for _, a := range out.Apps {
-		if !a.Host && (a.Computer != nil || a.Type == api.TypeComputer) && !s.can(c.Identity, a.ID).Bash {
+		if !a.Host && (a.Computer != nil || a.Type == api.TypeComputer) && !s.usesWhole(c, a.ID) {
 			continue
 		}
 		if a.Type == linkAppType && (c.Web() || c.Host()) {

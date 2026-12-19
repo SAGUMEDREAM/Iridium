@@ -187,7 +187,7 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 			return s.farComputersFor(id, l.ID, o)
 		}
 	}
-	if !o.Web() {
+	if !o.Web() && !(o.Node && ident.IsPerson(o.ID())) {
 		return "", nil, false
 	}
 	o.Session = id
@@ -223,9 +223,9 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 	if remote && s.usesWhole(c, store.Host) {
 		out = append([]assemble.Computer{{Name: place.At("", s.ownName()), OS: hostOS, Link: true}}, out...)
 	}
-	out = append(out, s.pairComputers(o)...)
+	out = append(out, s.linkedComputers(c)...)
 	who := o.Name
-	if info, ok := s.gate().Endpoint(o.Login); ok && info.Name != "" {
+	if info, ok := s.gate().Endpoint(o.Login); o.Web() && ok && info.Name != "" {
 		who = info.Name
 	}
 	return cmp.Or(who, o.Login), out, true

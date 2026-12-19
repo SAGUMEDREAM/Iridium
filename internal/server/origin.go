@@ -1185,10 +1185,20 @@ func (s *Server) holdsFarRole(id string, o gate.Identity) bool {
 // holder satisfied check; on failure without full revocation, picked is the first holder and err is
 // its error. When allRevoked is true, err is non-nil (errNonGuestOnly) and picked is zero.
 func (s *Server) turnMay(c caller, check func(caller) error) (picked caller, err error, governed, allRevoked bool) {
+	holders, revoked := s.turnCandidates(c)
+	return selectHolder(c, holders, revoked, check)
+}
+
+// A Link request must pick its login and carry the other computer holders
+// from the same live snapshot. A nested command stays with its opener.
+func (s *Server) turnCandidates(c caller) ([]gate.Identity, bool) {
 	if s == nil || !c.byAgent() || c.session == "" || c.linkCommand != nil {
-		return caller{}, nil, false, false
+		return nil, false
 	}
-	holders, allRev := s.liveTurnHolders(c.session)
+	return s.liveTurnHolders(c.session)
+}
+
+func selectHolder(c caller, holders []gate.Identity, allRev bool, check func(caller) error) (picked caller, err error, governed, allRevoked bool) {
 	if allRev {
 		return caller{}, errNonGuestOnly, true, true
 	}
