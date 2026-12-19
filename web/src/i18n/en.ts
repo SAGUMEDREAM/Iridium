@@ -1730,7 +1730,7 @@ export const en: Dict = {
   "link.dirBoth": "Here ↔ {name}",
   "settings.group.work": "Workspace",
   "settings.group.collab": "Access & Links",
-  "settings.nodeRow": "Node",
+  "settings.nodeRow": "Iridium",
   "settings.group.node": "Credentials & Storage",
   "settings.group.prefs": "Preferences",
   "settings.group.device": "This Device",

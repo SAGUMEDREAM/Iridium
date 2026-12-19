@@ -134,8 +134,8 @@ test("Settings members' cards apply at once, and LoginDetail's tier menu never t
 
   const el = await draw(<SettingsWindow fullPage tab="members" theme="auto" setTheme={() => {}} />);
 
-  // Drill from 成员 overview into 本机: Master crowned and fixed; unconfigured sora starts at empty Harness, 设为管理员 applies at once.
-  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:local"]')!.click());
+  // Expand 本机 inline under 成员: Master crowned and fixed; unconfigured sora starts at empty Harness, 设为管理员 applies at once.
+  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:local"] > [role="button"]')!.click());
   const card = (who: string) => el.querySelector<HTMLElement>(`[data-member="${who}"]`)!;
   await act(async () => card("home/k1").querySelector<HTMLElement>('[role="button"]')!.click());
   expect(card("home/k1").querySelectorAll('[role="switch"]:not([disabled])').length).toBe(0);
@@ -143,9 +143,8 @@ test("Settings members' cards apply at once, and LoginDetail's tier menu never t
   await act(async () => card("home/u1").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
   expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, all: false, guilds: [], harness: [], shareLink: true });
 
-  // Return to 成员 overview -> Otae Link's page: pure per-person cards (no 全部账号 rule card), retiring legacy peer/* on edit.
-  await act(async () => el.querySelector<HTMLElement>('[data-flip="settings:members"]')!.click());
-  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:lk1"]')!.click());
+  // Collapse/expand Otae Link inline on the same page: pure per-person cards (no 全部账号 rule card), retiring legacy peer/* on edit.
+  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] > [role="button"]')!.click());
   expect(el.textContent).toContain("otae");
   expect(el.textContent).not.toContain("·");
   await act(async () => card("peer/rin").querySelector<HTMLElement>('[role="button"]')!.click());

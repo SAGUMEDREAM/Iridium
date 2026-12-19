@@ -10,7 +10,8 @@ import { api, queryClient } from "../src/api/client";
 import type { App, Me, Need, ServerLink, Session } from "../src/api/types.gen";
 import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
-import { LinkDetail, LinkMembersPage } from "../src/manage";
+import { LinkDetail } from "../src/manage";
+import { LinkMembers } from "../src/members";
 import { setCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,7 +69,7 @@ const PEER_LOGINS = [
 describe("a Link's per-person sharing (Plan 1, #1022, #1054)", () => {
   test("no ceiling/default rule cards or header 批量设置/Link 设置 buttons; per-person group chips write at once", async () => {
     const setAccess = vi.spyOn(api, "setAccess").mockImplementation(async (_m, who, g) => ({ who, admin: !!g.admin, bash: !!g.admin, ...g }));
-    const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={PEER_LOGINS} />);
+    const el = await draw(<LinkMembers l={LINK} peerLogins={PEER_LOGINS} manage />);
     expect(el.textContent).not.toContain(t("members.openScope"));
     expect(el.textContent).not.toContain(t("members.defaultAccess"));
     expect(el.textContent).not.toContain("Batch set");
@@ -96,7 +97,7 @@ describe("a Link's per-person sharing (Plan 1, #1022, #1054)", () => {
       ],
       folders: [{ path: "/s", color: "blue" }],
     });
-    const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={PEER_LOGINS} />);
+    const el = await draw(<LinkMembers l={LINK} peerLogins={PEER_LOGINS} manage />);
     const aliceCard = el.querySelector<HTMLElement>('[data-member="ir_bee/alice"]')!;
     await click(aliceCard.querySelector('[role="button"]'));
     const projRow = chipOf(aliceCard, "proj")!;

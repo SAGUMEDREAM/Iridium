@@ -283,14 +283,14 @@ export function SettingsWindow({
 
   const resolvePath = (x: string): string[] => {
     if (x === "agents" || x === "harness") return bash ? ["harness"] : [];
-    if (x.startsWith("h:")) return bash ? ["harness", x] : [];
-    if (x === "roles") return seesRoles ? (roleShown() ? ["roles", "r:local"] : ["roles"]) : [];
-    if (x.startsWith("r:")) return seesRoles ? ["roles", x] : [];
+    if (x.startsWith("h:")) return bash ? ["harness"] : [];
+    if (x === "roles") return seesRoles ? ["roles"] : [];
+    if (x.startsWith("r:")) return seesRoles ? ["roles"] : [];
     if (x === "scripts") return manages ? ["scripts"] : [];
     if (x === "members") return manages ? ["members"] : bash ? ["bots"] : [];
-    if (x === "m:local") return manages ? ["members", "m:local"] : [];
+    if (x === "m:local") return manages ? ["members"] : [];
     if (x === "m:bot" || x === "apps" || x === "bots") return bash || manages ? ["bots"] : [];
-    if (x.startsWith("m:")) return manages ? ["members", x] : [];
+    if (x.startsWith("m:")) return manages ? ["members"] : [];
     if (x === "links" || x.startsWith("k:")) return showLinks ? ["links"] : [];
     if (x.startsWith("p:")) {
       const targetApp = allApps.find((a) => a.id === x.slice(2));
@@ -306,18 +306,26 @@ export function SettingsWindow({
   const [path, setPath] = useState<string[] | null>(null);
   const [focusLink, setFocusLink] = useState("");
   const [focusBot, setFocusBot] = useState("");
+  const [focusMember, setFocusMember] = useState("");
+  const [focusRole, setFocusRole] = useState(() => (roleShown() ? "r:local" : ""));
+  const [focusHarness, setFocusHarness] = useState("");
+  const [roleReset, setRoleReset] = useState(0);
   const [was, setWas] = useState(tab);
   if (tab !== was) {
     setWas(tab);
     setPath(null);
     setFocusLink("");
     setFocusBot("");
+    setFocusMember("");
+    setFocusRole(roleShown() ? "r:local" : "");
+    setFocusHarness("");
   }
   useEffect(
     () =>
       onRolesOpen(() => {
         setBack(false);
-        setPath(["roles", "r:local"]);
+        setFocusRole("r:local");
+        setPath(["roles"]);
       }),
     [],
   );
@@ -335,18 +343,6 @@ export function SettingsWindow({
   const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
   const secret = k === "s" ? secrets?.find((x) => x.name === id) : undefined;
   const guideTopic = k === "g" ? id : "";
-  const harnessKind = k === "h" ? kinds.find((x) => x.agent === id) : undefined;
-  const roleNode = k === "r" ? (id === "local" ? "local" : rolePeerList.find((p) => p.id === id)) : undefined;
-  const memberScope =
-    k === "m"
-      ? id === "local"
-        ? manages
-          ? "local"
-          : undefined
-        : manages
-          ? pairedLinks.find((l) => l.id === id)
-          : undefined
-      : undefined;
   // A credential's page stays while the credentials are still being read.
   if (
     path?.length &&
@@ -359,11 +355,7 @@ export function SettingsWindow({
     !computer &&
     !secret &&
     !guideTopic &&
-    !harnessKind &&
-    !roleNode &&
-    !memberScope &&
-    !(k === "s" && !secrets) &&
-    !(k === "h" && !kinds.length)
+    !(k === "s" && !secrets)
   ) {
     if (path.length > 1) {
       setPath(path.slice(0, -1));
@@ -379,14 +371,23 @@ export function SettingsWindow({
     if (raw === "roles" || raw.startsWith("r:") || cur.startsWith("r:")) showRole("");
     const next = resolvePath(raw);
     if (!next.length) return;
+    setFocusLink("");
+    setFocusBot("");
+    setFocusMember("");
+    setFocusHarness("");
     if (raw.startsWith("k:")) setFocusLink(raw);
+    else if (raw.startsWith("m:")) setFocusMember(raw);
+    else if (raw.startsWith("r:")) setFocusRole(raw);
+    else if (raw === "roles") {
+      setFocusRole("");
+      setRoleReset((n) => n + 1);
+    } else if (raw.startsWith("h:")) setFocusHarness(raw.slice(2));
     else if (raw.startsWith("p:")) {
       const targetApp = allApps.find((a) => a.id === raw.slice(2));
       if (targetApp?.type === "iridium") setFocusLink(raw);
       else setFocusBot(raw.slice(2));
     } else {
-      setFocusLink("");
-      setFocusBot("");
+      setFocusRole("");
     }
     setBack(false);
     setPath(next);
@@ -574,13 +575,9 @@ export function SettingsWindow({
     ) : cur === "ir" ? (
       <IrPage host={computers.find((a) => a.host)} />
     ) : cur === "harness" ? (
-      <HarnessOverviewPage kinds={kinds} computers={all} />
-    ) : harnessKind ? (
-      <HarnessPage key={harnessKind.agent} kind={harnessKind} computers={all} />
+      <HarnessOverviewPage kinds={kinds} computers={all} focusKey={focusHarness} />
     ) : cur === "roles" ? (
-      <RolesOverviewPage ownName={ownName} rolesCount={roles.length} peers={rolePeerList} />
-    ) : roleNode ? (
-      <RolesNodePage key={roleNode === "local" ? "local" : roleNode.id} peer={roleNode === "local" ? undefined : roleNode} ownName={ownName} />
+      <RolesOverviewPage key={roleReset} ownName={ownName} rolesCount={roles.length} peers={rolePeerList} focusKey={focusRole} />
     ) : cur === "scripts" ? (
       <ScriptsPage />
     ) : cur === "requests" ? (
@@ -588,11 +585,15 @@ export function SettingsWindow({
     ) : cur === "secrets" ? (
       <SecretsList />
     ) : cur === "members" ? (
-      <MembersOverviewPage loginsCount={logins.length} pairedLinks={pairedLinks} apps={allApps} />
-    ) : memberScope === "local" ? (
-      <LocalMembersPage logins={logins} invites={invites} invite={!!me?.public} />
-    ) : memberScope ? (
-      <LinkMembersPage key={memberScope.id} l={memberScope} peer={peerOf(memberScope, allApps)} peerLogins={memberScope.app ? appLogins(memberScope.app) : []} />
+      <MembersOverviewPage
+        logins={logins}
+        invites={invites}
+        invite={!!me?.public}
+        pairedLinks={pairedLinks}
+        apps={allApps}
+        appLogins={appLogins}
+        focusKey={focusMember}
+      />
     ) : cur === "bots" ? (
       <BotsPage apps={apps} appLogins={appLogins} focusBot={focusBot} />
     ) : cur === "links" ? (
@@ -626,7 +627,7 @@ export function SettingsWindow({
     ) : null;
 
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
-  useEffect(() => void (k !== "r" && roleShown() && showRole("")), [k]);
+  useEffect(() => void (k !== "roles" && roleShown() && showRole("")), [k]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
 
   const canBack = wide ? at.length > 1 : at.length > 0;
@@ -969,76 +970,86 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   );
 }
 
-/** 角色卡一级列表：本机与各互联节点（单行侧栏收拢后在右侧面板平铺展示，kumo #971）。 */
-function RolesOverviewPage({ ownName, rolesCount, peers }: { ownName?: string; rolesCount: number; peers: App[] }) {
-  const nav = useContext(Nav);
+/** 角色卡页：本机与各互联节点默认折叠，点击原地展开（kumo #1437、#1440），不再跳二级页。 */
+function RolesOverviewPage({ ownName, rolesCount, peers, focusKey = "" }: { ownName?: string; rolesCount: number; peers: App[]; focusKey?: string }) {
+  const me = useMe().data;
+  const [openKey, setOpenKey] = useState(focusKey);
+  const [wasFocus, setWasFocus] = useState(focusKey);
+  if (focusKey !== wasFocus) {
+    setWasFocus(focusKey);
+    setOpenKey(focusKey);
+  }
+  const toggleNode = (key: string, next: boolean) => {
+    if (next) {
+      if (openKey !== key) showRole("");
+      setOpenKey(key);
+    } else if (openKey === key) {
+      showRole("");
+      setOpenKey("");
+    }
+  };
   return (
     <div className="flex flex-col">
       <Head name={t("settings.roles")} />
       <Block>
-        <ItemRow
-          id="r:local"
-          face={<ServerFace size={FACE} />}
-          name={<span className="truncate">{ownName || t("settings.local")}</span>}
-          line={<span>{t("manage.count", { n: rolesCount })}</span>}
-          end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
-          onClick={() => nav.open("r:local")}
-          extra={ahead(rolesBoardAhead)}
-        />
-        {peers.map((p) => (
-          <ItemRow
-            key={p.id}
-            id={`r:${p.id}`}
-            faded={!p.online}
-            face={
-              <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !p.online && "opacity-50 grayscale")}>
-                <PeerFace src={p.avatar} id={p.id} name={p.name} size={FACE} />
-              </span>
-            }
-            name={<span className={cn("truncate", !p.online && "text-ink-3")}>{p.name}</span>}
-            line={<PeerSeen a={p} />}
-            end={
+        <div className="flex flex-col gap-1">
+          <FoldCard
+            who="r:local"
+            open={openKey === "r:local"}
+            onOpenChange={(next) => toggleNode("r:local", next)}
+            bodyClass="px-0 pb-3"
+            extra={{ "data-flip": "item:r:local", ...ahead(rolesBoardAhead) }}
+            head={
               <>
-                {!p.linkGrant?.admin && <span className="g-tag rounded-sm px-1.5 text-[11px] text-ink-3">{t("role.readOnly")}</span>}
-                <ChevronRight size={15} className="shrink-0 text-ink-4" />
+                <ServerFace size={FACE} />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-md font-medium text-ink">{ownName || t("settings.local")}</span>
+                  <span className="truncate text-xs text-ink-3">{t("manage.count", { n: rolesCount })}</span>
+                </div>
               </>
             }
-            onClick={() => nav.open(`r:${p.id}`)}
-            extra={ahead(rolesBoardAhead)}
-          />
-        ))}
+          >
+            <div className="@container flex min-h-0 flex-col">
+              <RoleBoard readOnly={!me?.admin} />
+            </div>
+          </FoldCard>
+          {peers.map((p) => {
+            const key = `r:${p.id}`;
+            const readOnly = !p.linkGrant?.admin;
+            const offered = [...new Set(p.shares ?? [])] as Agent[];
+            return (
+              <FoldCard
+                key={p.id}
+                who={key}
+                open={openKey === key}
+                onOpenChange={(next) => toggleNode(key, next)}
+                faint={!p.online}
+                bodyClass="px-0 pb-3"
+                extra={{ "data-flip": `item:${key}`, ...ahead(rolesBoardAhead) }}
+                head={
+                  <>
+                    <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !p.online && "opacity-50 grayscale")}>
+                      <PeerFace src={p.avatar} id={p.id} name={p.name} size={FACE} />
+                    </span>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className={cn("truncate text-md font-medium", p.online ? "text-ink" : "text-ink-3")}>{p.name}</span>
+                      <span className="truncate text-xs text-ink-3">
+                        <PeerSeen a={p} />
+                      </span>
+                    </div>
+                    {readOnly && <span className="g-tag shrink-0 rounded-sm px-1.5 text-[11px] text-ink-3">{t("role.readOnly")}</span>}
+                  </>
+                }
+              >
+                <div className="@container flex min-h-0 flex-col">
+                  <RoleBoard node={p.id} readOnly={readOnly} offeredAgents={offered} />
+                </div>
+              </FoldCard>
+            );
+          })}
+        </div>
       </Block>
     </div>
-  );
-}
-
-/** 角色卡二级详情（单节点 RoleBoard）。 */
-function RolesNodePage({ peer, ownName }: { peer?: App; ownName?: string }) {
-  const me = useMe().data;
-  const readOnly = peer ? !peer.linkGrant?.admin : !me?.admin;
-  const offered = peer ? ([...new Set(peer.shares ?? [])] as Agent[]) : undefined;
-  return (
-    <RoleBoard
-      node={peer?.id}
-      readOnly={readOnly}
-      offeredAgents={offered}
-      header={() => (
-        <Head
-          bleed
-          avatar={
-            peer ? (
-              <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !peer.online && "opacity-50 grayscale")}>
-                <PeerFace src={peer.avatar} id={peer.id} name={peer.name} size={28} />
-              </span>
-            ) : (
-              <ServerFace size={28} />
-            )
-          }
-          name={peer ? peer.name : ownName || t("settings.local")}
-          figures={readOnly ? <span className="g-tag rounded-sm px-1 text-[11px] font-normal text-ink-3">{t("role.readOnly")}</span> : undefined}
-        />
-      )}
-    />
   );
 }
 
@@ -1046,11 +1057,12 @@ function RolesNodePage({ peer, ownName }: { peer?: App; ownName?: string }) {
 const IDLE = ["0", "30m", "1h", "4h"] as const;
 const idleName = (v: string) => (v === "0" ? t("manage.off") : v === "30m" ? t("manage.minutes", { n: 30 }) : v.endsWith("h") ? t("manage.hours", { n: Number(v.slice(0, -1)) }) : v);
 
-/** Harness 一级列表：空闲停止与本机各 Harness 入口（kumo #971）。 */
-function HarnessOverviewPage({ kinds, computers }: { kinds: { agent: Agent; missing?: boolean; modes: string[] }[]; computers: App[] }) {
+/** Harness 页：空闲停止与各 Harness 折叠卡，默认全折叠、点击原地展开（kumo #1435–#1440）。 */
+function HarnessOverviewPage({ kinds, computers, focusKey = "" }: { kinds: { agent: Agent; missing?: boolean; modes: string[] }[]; computers: App[]; focusKey?: string }) {
   const qc = useQueryClient();
   const me = useMe().data;
   const bash = adminBash(me);
+  const manages = managesApps(me);
   const nav = useContext(Nav);
   const s = useSettings().data;
   const host = computers.find((a) => a.host)?.computer?.agents;
@@ -1073,86 +1085,51 @@ function HarnessOverviewPage({ kinds, computers }: { kinds: { agent: Agent; miss
         </Block>
       )}
       <Block>
-        {kinds.map((kind) => {
-          const program = programs?.find((p) => p.agent === kind.agent);
-          const at = host?.find((y) => y.agent === kind.agent);
-          const read = quota?.agents.find((q) => q.agent === kind.agent && (q.plan || q.planType || q.account));
-          const installed = kind.agent !== "dsh" && program?.source ? !!program.path : !kind.missing;
-          const version = kind.agent !== "dsh" && program?.source ? program.version || "" : at?.version || program?.version || "";
-          const plan = planName(read);
-          return (
-            <ItemRow
-              key={kind.agent}
-              id={`h:${kind.agent}`}
-              faded={!installed}
-              face={
-                <span className={cn("grid size-9 shrink-0 place-items-center rounded-full g-disc", !installed && "opacity-50 grayscale")}>
-                  <Logo agent={kind.agent} size={20} />
-                </span>
-              }
-              name={<span className={cn("truncate", !installed && "text-ink-3")}>{agentName(kind.agent)}</span>}
-              line={
-                <>
-                  {plan && <span>{plan}</span>}
-                  {!!program?.busy && <span className="text-need">{t("pkg.busy", { n: program.busy })}</span>}
-                  <span className="font-mono">{installed ? version || t("home.installed") : t("home.notInstalled")}</span>
-                </>
-              }
-              end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
-              onClick={() => nav.open(`h:${kind.agent}`)}
-            />
-          );
-        })}
+        <div className="flex flex-col gap-1">
+          {kinds.map((kind) => {
+            const program = programs?.find((p) => p.agent === kind.agent);
+            const at = host?.find((y) => y.agent === kind.agent);
+            const read = quota?.agents.find((q) => q.agent === kind.agent && (q.plan || q.planType || q.account));
+            const installed = kind.agent !== "dsh" && program?.source ? !!program.path : !kind.missing;
+            const version = kind.agent !== "dsh" && program?.source ? program.version || "" : at?.version || program?.version || "";
+            const plan = planName(read);
+            return (
+              <FoldCard
+                key={`${kind.agent}:${focusKey === kind.agent}`}
+                who={`h:${kind.agent}`}
+                defaultOpen={focusKey === kind.agent}
+                faint={!installed}
+                bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
+                extra={{ "data-flip": `item:h:${kind.agent}` }}
+                head={
+                  <>
+                    <span className={cn("grid size-9 shrink-0 place-items-center rounded-full g-disc", !installed && "opacity-50 grayscale")}>
+                      <Logo agent={kind.agent} size={20} />
+                    </span>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className={cn("truncate text-md font-medium", installed ? "text-ink" : "text-ink-3")}>{agentName(kind.agent)}</span>
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-ink-3">
+                        {plan && <span>{plan}</span>}
+                        {!!program?.busy && <span className="text-need">{t("pkg.busy", { n: program.busy })}</span>}
+                        <span className="font-mono tabular-nums">{installed ? version || t("home.installed") : t("home.notInstalled")}</span>
+                      </span>
+                    </div>
+                  </>
+                }
+              >
+                <AgentKind program={program} a={kind.agent} missing={kind.missing} modes={kind.modes} at={at} read={read} hideTitle />
+                {manages && nav.jump && (
+                  <div className="mt-1">
+                    <Field label={t("harness.usageAccess")} onClick={() => nav.jump?.("m:local")}>
+                      <span className="truncate text-ink-3">{t("harness.inMembers")}</span>
+                    </Field>
+                  </div>
+                )}
+              </FoldCard>
+            );
+          })}
+        </div>
       </Block>
-    </div>
-  );
-}
-
-/** Single Harness detail page (Level 2 under Harness): version, source, approval mode, sync/path config, package actions. */
-function HarnessPage({ kind, computers }: { kind: { agent: Agent; missing?: boolean; modes: string[] }; computers: App[] }) {
-  const me = useMe().data;
-  const bash = adminBash(me);
-  const manages = managesApps(me);
-  const nav = useContext(Nav);
-  const host = computers.find((a) => a.host)?.computer?.agents;
-  const programs = usePrograms(bash);
-  const quota = useQuota();
-  const program = programs?.find((p) => p.agent === kind.agent);
-  const at = host?.find((y) => y.agent === kind.agent);
-  const read = quota?.agents.find((q) => q.agent === kind.agent && (q.plan || q.planType || q.account));
-  const installed = kind.agent !== "dsh" && program?.source ? !!program.path : !kind.missing;
-  const version = kind.agent !== "dsh" && program?.source ? program.version || "" : at?.version || program?.version || "";
-  const plan = planName(read);
-  return (
-    <div className="flex flex-col">
-      <Head
-        avatar={
-          <span className={cn("grid shrink-0 place-items-center", !installed && "opacity-50 grayscale")}>
-            <Logo agent={kind.agent} size={28} />
-          </span>
-        }
-        name={agentName(kind.agent)}
-        figures={
-          <>
-            {plan && <span className="g-tag rounded-sm px-1.5 text-[11px] leading-4.5 text-ink-2">{plan}</span>}
-            {!!program?.busy && (
-              <span className="flex items-center gap-1 text-xs text-need">
-                <span className="size-1.5 rounded-full bg-need" aria-hidden />
-                {t("pkg.busy", { n: program.busy })}
-              </span>
-            )}
-            <span className="font-mono text-xs text-ink-2 tabular-nums">{installed ? version || t("home.installed") : t("home.notInstalled")}</span>
-          </>
-        }
-      />
-      <AgentKind program={program} a={kind.agent} missing={kind.missing} modes={kind.modes} at={at} read={read} hideTitle />
-      {manages && nav.jump && (
-        <Block>
-          <Field label={t("harness.usageAccess")} onClick={() => nav.jump?.("m:local")}>
-            <span className="truncate text-ink-3">{t("harness.inMembers")}</span>
-          </Field>
-        </Block>
-      )}
     </div>
   );
 }
@@ -1659,71 +1636,29 @@ function ScriptActorRow({ a, kind }: { a: ActorInfo; kind: "script" | "cron" }) 
   );
 }
 
-/** 成员一级列表：本机与已配对的出站 Link 对端（kumo #971, #994）。 */
-function MembersOverviewPage({ loginsCount, pairedLinks, apps }: { loginsCount: number; pairedLinks: ServerLink[]; apps: App[] }) {
-  const nav = useContext(Nav);
-  const qc = useQueryClient();
-  const shownGroups = useShownGroups();
-  return (
-    <div className="flex flex-col">
-      <Head
-        name={t("settings.members")}
-        keys={<ConceptHint title={t("concept.accessAsk")} body={t("concept.accessDesc")} onOpenGuide={() => nav.guide?.("access")} />}
-      />
-      <Block>
-        <ItemRow
-          id="m:local"
-          face={<ServerFace size={FACE} />}
-          name={<span className="truncate">{t("settings.local")}</span>}
-          line={<span>{t("manage.count", { n: loginsCount })}</span>}
-          end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
-          onClick={() => nav.open("m:local")}
-          extra={ahead(() => void qc.prefetchQuery(accessQ("host")))}
-        />
-        {pairedLinks.map((l) => {
-          const p = peerOf(l, apps);
-          const name = p?.name || l.name;
-          const on = l.on !== false && (!!l.connected || !!p?.online);
-          return (
-            <ItemRow
-              key={l.id}
-              id={`m:${l.id}`}
-              faded={!on}
-              face={
-                <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !on && "opacity-50 grayscale")}>
-                  <PeerFace src={p?.avatar} id={p?.id || l.app || l.id} name={name} size={FACE} />
-                </span>
-              }
-              name={<span className={cn("truncate", !on && "text-ink-3")}>{name}</span>}
-              line={<Summary row={{ admin: false, all: !!l.all, guilds: l.groups ?? [], harness: offeredKinds(l), shareLink: false }} kinds={AGENTS} groups={shownGroups.length} />}
-              end={
-                <>
-                  {on && <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />}
-                  <ChevronRight size={15} className="shrink-0 text-ink-4" />
-                </>
-              }
-              onClick={() => nav.open(`m:${l.id}`)}
-              extra={ahead(() => void qc.prefetchQuery(linkAccessQ(l.id)))}
-            />
-          );
-        })}
-      </Block>
-    </div>
-  );
-}
-
-/** 成员 › 本机（纯人类成员，默认收起展开配置，跨节点账号绑定已迁至个人页，kumo #971, #994, #995）。 */
-function LocalMembersPage({
+/** 成员页：本机与已配对的出站 Link 对端默认全折叠，点击原地展开（kumo #1435–#1440），不再跳二级页。 */
+function MembersOverviewPage({
   logins,
   invites,
   invite,
+  pairedLinks,
+  apps,
+  appLogins,
+  focusKey = "",
 }: {
   logins: Login[];
   invites: PendingInvite[];
   invite: boolean;
+  pairedLinks: ServerLink[];
+  apps: App[];
+  appLogins: (id: string) => Login[];
+  focusKey?: string;
 }) {
+  const me = useMe().data;
+  const manage = isMaster(me) || !!me?.admin;
   const nav = useContext(Nav);
   const qc = useQueryClient();
+  const shownGroups = useShownGroups();
   const pending = invites.map((i) => ({
     key: `i:${i.id}`,
     node: (
@@ -1740,17 +1675,69 @@ function LocalMembersPage({
   return (
     <div className="flex flex-col">
       <Head
-        avatar={<ServerFace size={28} />}
-        name={t("settings.local")}
-        figures={<span>{logins.length}</span>}
+        name={t("settings.members")}
         keys={<ConceptHint title={t("concept.accessAsk")} body={t("concept.accessDesc")} onOpenGuide={() => nav.guide?.("access")} />}
       />
-      <Block title={t("manage.members")} note={logins.length}>
-        <LocalMembers logins={logins} onRemove={(l) => void revoke(qc, l.id, l.name)} />
-        {pending.map((p) => (
-          <Fragment key={p.key}>{p.node}</Fragment>
-        ))}
-        {invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />}
+      <Block>
+        <div className="flex flex-col gap-1">
+          <FoldCard
+            key={`m:local:${focusKey === "m:local"}`}
+            who="m:local"
+            defaultOpen={focusKey === "m:local"}
+            bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
+            extra={{ "data-flip": "item:m:local", ...ahead(() => void qc.prefetchQuery(accessQ("host"))) }}
+            head={
+              <>
+                <ServerFace size={FACE} />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-md font-medium text-ink">{t("settings.local")}</span>
+                  <span className="truncate text-xs text-ink-3">{t("manage.count", { n: logins.length })}</span>
+                </div>
+              </>
+            }
+          >
+            <LocalMembers logins={logins} onRemove={(l) => void revoke(qc, l.id, l.name)} />
+            {pending.map((p) => (
+              <Fragment key={p.key}>{p.node}</Fragment>
+            ))}
+            {invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />}
+          </FoldCard>
+          {pairedLinks.map((l) => {
+            const p = peerOf(l, apps);
+            const name = p?.name || l.name;
+            const on = l.on !== false;
+            const connected = on && (!!l.connected || !!p?.online);
+            const key = `m:${l.id}`;
+            return (
+              <FoldCard
+                key={`${key}:${focusKey === key}`}
+                who={key}
+                defaultOpen={focusKey === key}
+                faint={!connected}
+                bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
+                extra={{ "data-flip": `item:${key}`, ...ahead(() => void qc.prefetchQuery(linkAccessQ(l.id))) }}
+                head={
+                  <>
+                    <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !connected && "opacity-50 grayscale")}>
+                      <PeerFace src={p?.avatar} id={p?.id || l.app || l.id} name={name} size={FACE} />
+                    </span>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className={cn("truncate text-md font-medium", connected ? "text-ink" : "text-ink-3")}>{name}</span>
+                      <span className="truncate text-xs text-ink-3">
+                        <Summary row={{ admin: false, all: !!l.all, guilds: l.groups ?? [], harness: offeredKinds(l), shareLink: false }} kinds={AGENTS} groups={shownGroups.length} />
+                      </span>
+                    </div>
+                    {connected && <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />}
+                  </>
+                }
+              >
+                <div inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
+                  <LinkMembers l={l} peerLogins={l.app ? appLogins(l.app) : []} manage={manage} />
+                </div>
+              </FoldCard>
+            );
+          })}
+        </div>
       </Block>
     </div>
   );
@@ -1924,36 +1911,6 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
     </>
   );
 }
-
-/** One Link peer's member page under 成员 (kumo #971, #1022, #1054): pure per-person cards. */
-export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?: App; peerLogins: Login[] }) {
-  const me = useMe().data;
-  const manage = isMaster(me) || !!me?.admin;
-  const peerName = peer?.name || l.name;
-  const on = l.on !== false;
-  const connected = on && (!!l.connected || !!peer?.online);
-  return (
-    <div className="flex flex-col">
-      <Head
-        avatar={
-          <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !connected && "opacity-50 grayscale")}>
-            <PeerFace src={peer?.avatar} id={peer?.id || l.app || l.id} name={peerName} size={28} />
-          </span>
-        }
-        name={peerName}
-        figures={
-          <span className="flex items-center gap-1.5">
-            <LinkState l={l} peer={peer} />
-          </span>
-        }
-      />
-      <div inert={!on || undefined} className={cn("flex flex-col px-3 transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
-        <LinkMembers l={l} peerLogins={peerLogins} manage={manage} />
-      </div>
-    </div>
-  );
-}
-
 
 /** Connections from this computer to other Iridium servers. */
 function JoinedRows({ list }: { list: Joined[] }) {

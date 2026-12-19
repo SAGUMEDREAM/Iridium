@@ -156,15 +156,13 @@ describe("Settings v3 (S2)", () => {
     const backBtn = () => el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
     expect(backBtn()).not.toBeNull();
 
-    // Back returns to overview list -> open 成员 -> drill into 本机 -> back twice to list.
+    // Back returns to overview list -> open 成员 -> expand 本机 inline (no second-level jump) -> back once to list.
     await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
     await click(el.querySelector<HTMLElement>('[data-flip="settings:members"]')!);
     expect(backBtn()).not.toBeNull();
-    await click(el.querySelector<HTMLElement>('[data-flip="item:m:local"]')!);
+    await click(el.querySelector<HTMLElement>('[data-flip="item:m:local"] > [role="button"]')!);
     expect(el.querySelector('[data-member$="/k1"]')).not.toBeNull();
-    await click(backBtn());
-    expect(backBtn()).not.toBeNull();
     await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
   });
@@ -256,7 +254,7 @@ describe("Settings v3 (S2)", () => {
     vi.spyOn(api, "apps").mockResolvedValue(guestPayload as never);
     const el = await draw(<SettingsWindow tab="members" theme="auto" setTheme={() => {}} />);
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
-    await click(el.querySelector<HTMLElement>('[data-flip="item:m:local"]')!);
+    await click(el.querySelector<HTMLElement>('[data-flip="item:m:local"] > [role="button"]')!);
     expect(el.querySelector('[data-member$="/k1"] linearGradient')).toBeTruthy();
 
     const soraCard = el.querySelector<HTMLElement>('[data-member="home/g1"]')!;
@@ -380,14 +378,14 @@ describe("Settings v3 (S2)", () => {
     expect(treeItems[0]?.textContent).toContain("Kumo-2");
     expect(el.textContent).toContain(t("settings.group.node"));
 
-    // Roles opens node overview on the right -> drills into Local RoleBoard.
+    // Roles shows default-collapsed node cards -> expands Local RoleBoard inline.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:roles"]')!);
     expect(el.querySelector('[data-flip="item:r:local"]')).toBeTruthy();
     expect(el.querySelector('[data-flip="item:r:ir_starfx"]')).toBeTruthy();
 
-    // Harness opens overview on the right -> drills into Claude detail.
+    // Harness shows default-collapsed cards -> expands Claude inline.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:harness"]')!);
-    await click(el.querySelector<HTMLElement>('[data-flip="item:h:claude"]')!);
+    await click(el.querySelector<HTMLElement>('[data-flip="item:h:claude"] > [role="button"]')!);
     expect(el.textContent).toContain("Claude");
     expect(el.textContent).toContain(t("harness.inMembers"));
 

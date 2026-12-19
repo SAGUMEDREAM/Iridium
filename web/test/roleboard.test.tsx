@@ -180,8 +180,8 @@ test("SettingsWindow opens Roles node overview in the roles tab, drills into Rol
       <SettingsWindow fullPage tab="roles" theme="auto" setTheme={() => {}} onClose={() => {}} />
     </Dialog.Root>,
   );
-  // Roles sidebar item opens node overview first; clicking Local opens the full RoleBoard.
-  press(host.querySelector('[data-flip="item:r:local"]')!);
+  // Roles sidebar item shows default-collapsed node cards; clicking Local expands the full RoleBoard inline.
+  press(host.querySelector('[data-flip="item:r:local"] > [role="button"]')!);
   expect(host.querySelector('button[aria-label="Claude · Tester"]')).not.toBeNull();
   expect(host.textContent).toContain(t("role.new"));
   expect(host.textContent).not.toContain("管理角色");
@@ -191,10 +191,10 @@ test("SettingsWindow opens Roles node overview in the roles tab, drills into Rol
   expect(roleShown()).toBe("r1");
   expect(host.querySelector(`button[aria-label="${t("composer.model")}"]`)).not.toBeNull();
 
-  // Clicking the single-line Roles row in the Settings sidebar returns to the Roles overview and resets roleShown.
+  // Clicking the single-line Roles row in the Settings sidebar collapses cards and resets roleShown.
   press(host.querySelector('[data-flip="settings:roles"]')!);
   expect(roleShown()).toBe("");
-  expect(host.querySelector('[data-flip="item:r:local"]')).not.toBeNull();
+  expect(host.querySelector('[data-flip="item:r:local"] > [role="button"]')?.getAttribute("aria-expanded")).toBe("false");
 
   // Switching away to Looks and calling openRoles(id) jumps straight back to Local RoleBoard at that role.
   press(host.querySelector('[data-flip="settings:looks"]')!);

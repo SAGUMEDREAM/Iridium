@@ -1730,7 +1730,7 @@ export const zh = {
   "link.dirBoth": "本机 ↔ {name}",
   "settings.group.work": "工作台",
   "settings.group.collab": "协作与互联",
-  "settings.nodeRow": "节点",
+  "settings.nodeRow": "Iridium",
   "settings.group.node": "凭据与存储",
   "settings.group.prefs": "偏好",
   "settings.group.device": "本设备",
