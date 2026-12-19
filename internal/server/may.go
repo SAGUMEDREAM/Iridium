@@ -31,21 +31,35 @@ type mayLease struct {
 	stop func()
 }
 
+type farSentEntry struct {
+	enc string
+	seq uint64
+}
+
 // mayState holds active admitted leases and live remote turn holder lists
 // (docs/may.md). Lock ordering: never hold mu while calling may or stop.
 type mayState struct {
 	mu       sync.Mutex
-	pushMu   sync.Mutex // serializes outbound pushFarHoldersWhere so older goroutines cannot overwrite newer revokes
 	lastSeq  uint64
 	leases   map[*mayLease]struct{}
 	farTurns map[farTurnKey]farTurnEntry
-	farSent  map[string]map[string]string // session -> peerApp -> last encoded Holders sent
+	farSent  map[string]map[string]farSentEntry // session -> peerApp -> last encoded Holders sent
 }
 
 type linkHoldersPush struct {
 	Agent   string   `json:"agent"`
 	Holders []string `json:"holders"`
 	Seq     uint64   `json:"seq,omitempty"`
+}
+
+func (s *Server) nextFarSeq() uint64 {
+	if s == nil {
+		return 0
+	}
+	s.mayState.mu.Lock()
+	seq := s.nextFarSeqLocked()
+	s.mayState.mu.Unlock()
+	return seq
 }
 
 func (s *Server) nextFarSeqLocked() uint64 {
@@ -108,18 +122,20 @@ func (s *Server) seedFarTurn(app, agent, holders string, set bool) {
 	s.mayState.mu.Unlock()
 }
 
-func (s *Server) deleteFarTurn(app, agent string) bool {
+func (s *Server) deleteFarTurn(app, agent string, seq uint64) bool {
 	if s == nil || app == "" || agent == "" {
 		return false
 	}
 	k := farTurnKey{app, agent}
 	s.mayState.mu.Lock()
-	_, had := s.mayState.farTurns[k]
-	if had {
-		delete(s.mayState.farTurns, k)
+	prev, had := s.mayState.farTurns[k]
+	if !had || (seq > 0 && prev.seq > 0 && seq < prev.seq) {
+		s.mayState.mu.Unlock()
+		return false
 	}
+	delete(s.mayState.farTurns, k)
 	s.mayState.mu.Unlock()
-	return had
+	return true
 }
 
 func (s *Server) recordFarTurn(c caller) {
@@ -127,7 +143,7 @@ func (s *Server) recordFarTurn(c caller) {
 		return
 	}
 	if !c.linkHoldersSet {
-		if s.deleteFarTurn(c.App, c.Login) {
+		if s.deleteFarTurn(c.App, c.Login, c.linkHoldersSeq) {
 			s.recheckLeases()
 		}
 		return
@@ -137,22 +153,22 @@ func (s *Server) recordFarTurn(c caller) {
 	}
 }
 
-func (s *Server) noteFarSent(session, app string, holders []string) uint64 {
+func (s *Server) noteFarSent(session, app string, holders []string, seq uint64) {
 	if s == nil || session == "" || app == "" || holders == nil {
-		return 0
+		return
 	}
 	enc := strings.Join(holders, " ")
 	s.mayState.mu.Lock()
 	if s.mayState.farSent == nil {
-		s.mayState.farSent = map[string]map[string]string{}
+		s.mayState.farSent = map[string]map[string]farSentEntry{}
 	}
 	if s.mayState.farSent[session] == nil {
-		s.mayState.farSent[session] = map[string]string{}
+		s.mayState.farSent[session] = map[string]farSentEntry{}
 	}
-	s.mayState.farSent[session][app] = enc
-	seq := s.nextFarSeqLocked()
+	if cur := s.mayState.farSent[session][app]; seq >= cur.seq {
+		s.mayState.farSent[session][app] = farSentEntry{enc: enc, seq: seq}
+	}
 	s.mayState.mu.Unlock()
-	return seq
 }
 
 // formatLinkHolders builds the outbound Holders list for app (excluding app's
@@ -228,8 +244,6 @@ func (s *Server) pushFarHoldersWhere(sessionID, onlyApp string, force bool) {
 	if s == nil || s.linkc == nil || sessionID == "" {
 		return
 	}
-	s.mayState.pushMu.Lock()
-	defer s.mayState.pushMu.Unlock()
 	s.mayState.mu.Lock()
 	peers := s.mayState.farSent[sessionID]
 	if len(peers) == 0 {
@@ -242,6 +256,8 @@ func (s *Server) pushFarHoldersWhere(sessionID, onlyApp string, force bool) {
 			apps = append(apps, app)
 		}
 	}
+	// Allocate seq before reading holders so a concurrent revoke always gets a higher seq.
+	seq := s.nextFarSeqLocked()
 	s.mayState.mu.Unlock()
 
 	agentID := ident.AgentPrefix + sessionID
@@ -265,23 +281,20 @@ func (s *Server) pushFarHoldersWhere(sessionID, onlyApp string, force bool) {
 		if !linked || !s.linkc.Online(linkID) {
 			s.mayState.mu.Lock()
 			if s.mayState.farSent[sessionID] == nil {
-				s.mayState.farSent[sessionID] = map[string]string{}
+				s.mayState.farSent[sessionID] = map[string]farSentEntry{}
 			}
-			s.mayState.farSent[sessionID][app] = dirty
+			if cur := s.mayState.farSent[sessionID][app]; seq >= cur.seq {
+				s.mayState.farSent[sessionID][app] = farSentEntry{enc: dirty, seq: seq}
+			}
 			s.mayState.mu.Unlock()
 			continue
 		}
 		s.mayState.mu.Lock()
-		prev := ""
-		if s.mayState.farSent[sessionID] != nil {
-			prev = s.mayState.farSent[sessionID][app]
-		}
-		if !force && prev == enc {
-			s.mayState.mu.Unlock()
+		prev := s.mayState.farSent[sessionID][app]
+		s.mayState.mu.Unlock()
+		if prev.seq > seq || (!force && prev.enc == enc) {
 			continue
 		}
-		seq := s.nextFarSeqLocked()
-		s.mayState.mu.Unlock()
 
 		body, _ := json.Marshal(linkHoldersPush{Agent: agentID, Holders: list, Seq: seq})
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -301,12 +314,14 @@ func (s *Server) pushFarHoldersWhere(sessionID, onlyApp string, force bool) {
 
 		s.mayState.mu.Lock()
 		if s.mayState.farSent[sessionID] == nil {
-			s.mayState.farSent[sessionID] = map[string]string{}
+			s.mayState.farSent[sessionID] = map[string]farSentEntry{}
 		}
-		if delivered {
-			s.mayState.farSent[sessionID][app] = enc
-		} else {
-			s.mayState.farSent[sessionID][app] = dirty
+		if cur := s.mayState.farSent[sessionID][app]; seq >= cur.seq {
+			val := dirty
+			if delivered {
+				val = enc
+			}
+			s.mayState.farSent[sessionID][app] = farSentEntry{enc: val, seq: seq}
 		}
 		s.mayState.mu.Unlock()
 	}

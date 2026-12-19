@@ -225,6 +225,41 @@ func TestAuditAbsentHoldersClearsFarTurn(t *testing.T) {
 	}
 }
 
+// Genta #1257: a delayed request without Holders whose HoldersSeq is older than
+// a pushed empty-Holders revoke must not delete the revoked entry and fall back to [For].
+func TestAuditStaleAbsentHoldersKeepsRevoke(t *testing.T) {
+	t.Parallel()
+	b, c := start(t), start(t)
+	pairNamed(t, c, b, "caller", "target")
+	lc, _ := c.s.links.Of(b.s.self)
+	alice := b.addPanel("alice")
+	aliceID := b.s.personID(alice)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, aliceID), api.MachineGrant{Admin: true}, nil)
+	agentID := "agent:s-stale-absent"
+	c.s.setFarTurn(b.s.self, agentID, "", true, 200)
+	staleAbsent := caller{
+		Identity:       c.s.identity(b.s.self, agentID, "agent"),
+		linkFor:        aliceID,
+		linkHoldersSeq: 100,
+	}
+	if err := c.s.checkMachine(staleAbsent, ""); err == nil {
+		t.Fatal("stale absent Holders deleted the revoked farTurns entry")
+	}
+	entry, ok := c.s.farTurnOf(b.s.self, agentID)
+	if !ok || !entry.holdersSet || entry.holders != "" || entry.seq != 200 {
+		t.Fatalf("unexpected farTurns entry after stale absent request: ok=%v entry=%+v", ok, entry)
+	}
+	// A newer absent-Holders request from the sender still clears the entry.
+	newerAbsent := staleAbsent
+	newerAbsent.linkHoldersSeq = 300
+	if err := c.s.checkMachine(newerAbsent, ""); err != nil {
+		t.Fatalf("newer absent Holders did not clear entry: %v", err)
+	}
+	if _, ok := c.s.farTurnOf(b.s.self, agentID); ok {
+		t.Fatal("farTurns entry was not cleared by newer absent Holders request")
+	}
+}
+
 // Keita #1231 B: a user who is Restricted on B (no local host Bash) but Member
 // on C still gets a link callback token so nested ir can reach B for channel
 // work while remaining unable to use B's host.

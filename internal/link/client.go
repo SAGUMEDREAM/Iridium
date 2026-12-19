@@ -312,9 +312,9 @@ func (l Login) headers(r *http.Request) {
 	r.Header.Del(HoldersSeqHeader)
 	if l.Holders != nil {
 		r.Header.Set(HoldersHeader, strings.Join(l.Holders, " "))
-		if l.HoldersSeq > 0 {
-			r.Header.Set(HoldersSeqHeader, strconv.FormatUint(l.HoldersSeq, 10))
-		}
+	}
+	if l.HoldersSeq > 0 {
+		r.Header.Set(HoldersSeqHeader, strconv.FormatUint(l.HoldersSeq, 10))
 	}
 	if l.Limited {
 		r.Header.Set(LimitedHeader, "1")
