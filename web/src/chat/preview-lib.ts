@@ -1,11 +1,10 @@
 // What a file shows as when pressed (plan "网页", 2026-11-12), pure for tests: its kind of preview by
 // its name, else its type; its first bytes as text, if they are; a table's rows.
 
-/** How a file previews: Markdown drawn, a table, code in colours, plain text; a PDF in a tab of its
- *  own; none, it downloads. */
-export type PreviewKind = "markdown" | "mermaid" | "html" | "csv" | "tsv" | "code" | "text" | "pdf";
+export type OfficeKind = "word" | "doc" | "sheet" | "slides";
+export type PreviewKind = "markdown" | "mermaid" | "html" | "csv" | "tsv" | "code" | "text" | "pdf" | "audio" | "video" | OfficeKind;
 
-/** At most this much of a file is fetched to preview it. */
+/** At most this much of a text file is fetched to preview it. */
 export const PREVIEW_BYTES = 1 << 20;
 /** At most this many rows of a table are drawn. */
 export const PREVIEW_ROWS = 5000;
@@ -33,11 +32,23 @@ export function previewKind(name: string, mime?: string): PreviewKind | undefine
   if (ext === "csv") return "csv";
   if (ext === "tsv" || ext === "tab") return "tsv";
   if (ext === "pdf") return "pdf";
+  if (ext === "doc") return "doc";
+  if (ext === "docx" || ext === "docm") return "word";
+  if (ext === "ppt" || ext === "pptx" || ext === "pptm") return "slides";
+  if (ext && ["xls", "xlsx", "xlsm", "xlsb", "ods"].includes(ext)) return "sheet";
+  if (ext && ["mp3", "wav", "m4a", "aac", "opus", "ogg", "oga", "flac", "weba"].includes(ext)) return "audio";
+  if (ext && ["mp4", "m4v", "webm", "mov", "ogv", "mkv"].includes(ext)) return "video";
   if (ext && TEXT.has(ext)) return "text";
   if (ext && CODE.has(ext)) return "code";
   if (NAMED.has(n) || (n.startsWith(".") && CODE.has(n.slice(1)))) return "code";
   const m = (mime ?? "").split(";")[0]!.trim().toLowerCase();
   if (m === "application/pdf") return "pdf";
+  if (m.startsWith("audio/")) return "audio";
+  if (m.startsWith("video/")) return "video";
+  if (m === "application/msword") return "doc";
+  if (m === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "word";
+  if (m === "application/vnd.ms-powerpoint" || m === "application/vnd.openxmlformats-officedocument.presentationml.presentation") return "slides";
+  if (m === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" || m === "application/vnd.ms-excel" || m === "application/vnd.oasis.opendocument.spreadsheet") return "sheet";
   if (m === "text/markdown") return "markdown";
   if (m === "text/csv") return "csv";
   if (m === "text/tab-separated-values") return "tsv";

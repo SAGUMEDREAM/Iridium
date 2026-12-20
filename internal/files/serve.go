@@ -216,7 +216,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, path, typ string
 
 // ServePathContent serves a regular file read by path (checked by the caller, local or remote):
 // Range via http.ServeContent, no-store, same-origin CORP and a strict sandbox CSP. Only raster
-// images and PDF show inline; everything else, and any with ?download, downloads as
+// images, supported audio and video, and PDF show inline; everything else, and any with ?download, downloads as
 // application/octet-stream.
 func ServePathContent(w http.ResponseWriter, r *http.Request, name string, mtime time.Time, src io.ReadSeeker) {
 	if HTMLPreview(r) {
@@ -240,6 +240,10 @@ func ServePathContent(w http.ResponseWriter, r *http.Request, name string, mtime
 		switch candidate := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); candidate {
 		case "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "application/pdf":
 			typ = candidate
+		default:
+			if media := extTypes[strings.ToLower(filepath.Ext(name))]; strings.HasPrefix(media, "audio/") || strings.HasPrefix(media, "video/") {
+				typ = media
+			}
 		}
 	}
 	serveContent(w, r, name, typ, mtime, src, typ == "application/octet-stream")

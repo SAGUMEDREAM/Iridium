@@ -2,7 +2,7 @@
 // fetched by a Range, as Markdown drawn, a table, code in its language's colours or plain text.
 // HTML runs in a sandboxed frame. Text previews fetch their first bytes separately.
 import { Spinner } from "../ui";
-import { useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { t } from "../i18n";
 import { Diagram } from "./diagram";
 import { Code } from "./hl";
@@ -12,10 +12,28 @@ import { HTMLPreview } from "./html-preview";
 
 type Got = { text: string; cut: boolean } | "binary" | "error";
 
-/** The preview of the file at url (served inline), of kind (not pdf: that opens in a tab). */
+const PDF = lazy(() => import("./pdf-preview"));
+const Office = lazy(() => import("./office-preview"));
+
+/** Keep the readers out of the initial chat and text preview bundles. */
 export default function PreviewBody({ url, name, kind }: { url: string; name: string; kind: PreviewKind }) {
   if (kind === "html") return <HTMLPreview url={url} name={name} />;
+  if (kind === "audio" || kind === "video") return <Player key={url} url={url} name={name} kind={kind} />;
+  if (kind === "pdf") return <PDF key={url} url={url} name={name} />;
+  if (kind === "word" || kind === "doc" || kind === "sheet" || kind === "slides") return <Office key={url} url={url} kind={kind} />;
   return <TextPreview url={url} name={name} kind={kind} />;
+}
+
+function Player({ url, name, kind }: { url: string; name: string; kind: "audio" | "video" }) {
+  const [failed, setFailed] = useState(false);
+  const props = { src: url, controls: true, preload: "metadata", "aria-label": name, onError: () => setFailed(true) };
+  return (
+    <div className="grid h-full min-h-32 place-items-center p-4">
+      {failed ? <span role="status" className="text-sm text-ink-3">{t("msg.noPreview")}</span>
+        : kind === "audio" ? <audio {...props} className="w-full max-w-120" />
+        : <video {...props} playsInline className="max-h-full min-h-0 w-full rounded-lg" />}
+    </div>
+  );
 }
 
 function TextPreview({ url, name, kind }: { url: string; name: string; kind: PreviewKind }) {

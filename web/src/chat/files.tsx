@@ -1,7 +1,6 @@
 // The files a message gives (plan "网页": [文件] `path` lines, attachments): a picture as a thumbnail (about 1024px) that opens the
 // original, a video or a sound to play in place, anything else a card to download. A text file
-// (Markdown, a table, code, plain text) pressed shows over the page, its download key beside; a PDF
-// opens in a tab of its own (2026-11-12, preview.tsx). Only paths the server says the conversation
+// or document opens over the page with a download key. Only paths the server says the conversation
 // named, and that exist, show; it serves them by the session.
 import { Dialog } from "@base-ui/react/dialog";
 import { Download, FileCode2, FileText, FileX2, Maximize2, X } from "lucide-react";
@@ -210,17 +209,12 @@ export function Zoom({ full, name, children }: { full: string; name: string; chi
 }
 
 /** A file's preview key (previewKind): children inside, pressed it shows the file over the page,
- *  its download key beside; a PDF opens in a tab of its own. view: the file served inline, href:
+ *  its download key beside. view: the file served inline, href:
  *  to download. */
 export function Preview({ kind, name, view, href, className, label, tip, children }: { kind: PreviewKind; name: string; view: string; href: string; className?: string; label?: string; tip?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const paged = kind === "pdf" || kind === "sheet" || kind === "word" || kind === "doc" || kind === "slides" || kind === "video";
   const tipped = (key: ReactElement) => (tip ? <Tip label={tip}>{key}</Tip> : key);
-  if (kind === "pdf")
-    return tipped(
-      <a href={view} target="_blank" rel="noopener noreferrer" aria-label={label} className={className}>
-        {children}
-      </a>,
-    );
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       {tipped(
@@ -228,7 +222,7 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
           {children}
         </Dialog.Trigger>,
       )}
-      <FileWindow size="fit" onKeyDown={spaceShuts(() => setOpen(false))}>
+      <FileWindow size={paged ? "m" : "fit"} onKeyDown={paged || kind === "audio" ? undefined : spaceShuts(() => setOpen(false))}>
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge pr-12 pl-4 pointer-coarse:h-13 pointer-coarse:pr-13">
           <Dialog.Title className="min-w-0 flex-1 truncate text-sm font-medium">{name}</Dialog.Title>
           <Tip label={t("msg.download")}>
@@ -266,7 +260,7 @@ export function SentFile({ name, bytes, href, view, mime }: { name: string; byte
   const kind = view ? previewKind(name, mime) : undefined;
   if (kind && view)
     return (
-      <Preview kind={kind} name={name} view={view} href={href} tip={t(kind === "pdf" ? "msg.openTab" : "msg.preview")} className={cn("g-press hover:bg-paper", box)}>
+      <Preview kind={kind} name={name} view={view} href={href} tip={t("msg.preview")} className={cn("g-press hover:bg-paper", box)}>
         {body}
       </Preview>
     );
@@ -288,7 +282,7 @@ export function FileCard({ name, detail, href, view, mime, code, onRemove, progr
   return (
     <span className={cn("relative my-1 flex w-full max-w-85 items-center gap-3 overflow-hidden rounded-lg py-2 pr-1.5 pl-3 shadow-[0_0_0_0.5px_var(--edge),0_0_0_1px_var(--edge)]", kind && "has-[>.peek:hover]:g-picked")}>
       {kind && view && href && (
-        <Preview kind={kind} name={name} view={view} href={href} label={`${name} · ${t(kind === "pdf" ? "msg.openTab" : "msg.preview")}`} className="peek absolute inset-0 rounded-lg">
+        <Preview kind={kind} name={name} view={view} href={href} label={`${name} · ${t("msg.preview")}`} className="peek absolute inset-0 rounded-lg">
           {null}
         </Preview>
       )}

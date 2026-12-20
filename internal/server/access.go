@@ -223,7 +223,7 @@ func (s *Server) localCommandCaller(r *http.Request, c *caller, t *term.Terminal
 func (s *Server) webHandler(mux http.Handler) http.Handler {
 	app := s.App
 	if app == nil {
-		app = webui.Handler().Of(s.self)
+		app = webui.ForNode(s.self)
 	}
 	core := s.gate().Wrap(s.withLocal(s.withLogin(s.withAgent(s.withSatori(webui.Gzip(mux))))))
 	s.peerCore.Store(&core)

@@ -175,6 +175,26 @@ func TestRefsOnlyForTranscriptPaths(t *testing.T) {
 	}
 }
 
+func TestBrowseMediaRange(t *testing.T) {
+	for _, tc := range []struct{ name, url, mime, disposition string }{
+		{"clip.M4V", "/file", "video/mp4", "inline"},
+		{"voice.oga", "/file", "audio/ogg", "inline"},
+		{"voice.oga", "/file?download=1", "application/octet-stream", "attachment"},
+		{"clip.webm.html", "/file", "application/octet-stream", "attachment"},
+	} {
+		r := httptest.NewRequest("GET", tc.url, nil)
+		r.Header.Set("Range", "bytes=2-4")
+		w := httptest.NewRecorder()
+		ServePathContent(w, r, tc.name, time.Time{}, strings.NewReader("abcdef"))
+		h := w.Header()
+		if w.Code != http.StatusPartialContent || w.Body.String() != "cde" || h.Get("Content-Type") != tc.mime ||
+			!strings.HasPrefix(h.Get("Content-Disposition"), tc.disposition) || h.Get("X-Content-Type-Options") != "nosniff" ||
+			h.Get("Cross-Origin-Resource-Policy") != "same-origin" || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {
+			t.Errorf("%s %s: %d %v", tc.name, tc.url, w.Code, h)
+		}
+	}
+}
+
 func TestServeRangeAndETag(t *testing.T) {
 	r := newRig(t)
 	body := strings.Repeat("012345678\x00", 100)

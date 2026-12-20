@@ -5,7 +5,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { type UseQueryResult } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
-import { ArrowLeft, Check, ChevronRight, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderOpen, Group, House, Link2, FolderPlus, LoaderCircle, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Copy, Download, Eye, FileText, Folder, FolderOpen, Group, House, Link2, FolderPlus, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileBrowserHandle } from "./filebrowser-trigger";
 import { makeGroup } from "./guilds";
@@ -696,7 +696,7 @@ const FolderRow = memo(function FolderRow({ name, type, path, index, count, offs
   );
 });
 
-/** Selected file's header, download link and preview body (image, PDF tab link, or PreviewBody). */
+/** Selected file's header, download link and preview body (image or PreviewBody). */
 function FilePreview({ file, dir, machine, title }: {
   file?: DirEntry;
   dir: string;
@@ -726,13 +726,7 @@ function FilePreview({ file, dir, machine, title }: {
         </Tip>
       </div>
       <div className="no-bar relative min-h-0 flex-1 overflow-auto overscroll-contain" key={url}>
-        {image ? <ImagePreview url={url} name={file.name} /> : kind === "pdf" ? (
-          <div className="grid h-full place-items-center">
-            <a href={url} target="_blank" rel="noreferrer" className="g-press inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:g-picked">
-              <ExternalLink size={15} />{t("msg.openTab")}
-            </a>
-          </div>
-        ) : <Suspense fallback={<Loading />}><PreviewBody url={url} name={file.name} kind={kind} /></Suspense>}
+        {image ? <ImagePreview url={url} name={file.name} /> : <Suspense fallback={<Loading />}><PreviewBody url={url} name={file.name} kind={kind} /></Suspense>}
       </div>
     </>
   );

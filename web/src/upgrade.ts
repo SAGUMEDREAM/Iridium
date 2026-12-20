@@ -60,7 +60,8 @@ export function reloadNow(mine: string | null, served: string | null, writing: n
 /** The first module script an HTML loads. */
 export const entryOf = (html: string) => /<script[^>]*type="module"[^>]*src="([^"]+)"/.exec(html)?.[1] ?? null;
 
-const MINE = document.querySelector('script[type="module"][src]')?.getAttribute("src") ?? null;
+const live = document.querySelector<HTMLMetaElement>('meta[name="ir-live"]')?.content;
+const MINE = live ?? document.querySelector('script[type="module"][src]')?.getAttribute("src") ?? null;
 let served: string | null = null;
 const seen = new Set<() => void>();
 const tell = () => seen.forEach((f) => f());
@@ -99,12 +100,33 @@ function mayReload() {
 export function watchUpgrade() {
   addEventListener("vite:preloadError", reloadAgain);
   document.addEventListener("visibilitychange", mayReload);
-  opened.add(() => {
-    served = null;
-    void request("/", { cache: "no-cache" })
-      .then((r) => (r.ok ? r.text() : ""))
-      .then((html) => ((served = entryOf(html)), (stale = MINE !== null && served !== null && served !== MINE), tell(), mayReload()))
-      .catch(() => {});
-  });
+  let checking = false;
+  async function check() {
+    if (checking || (live && document.hidden)) return;
+    checking = true;
+    try {
+      // A live check asks the entry node, even while viewing a remote server.
+      // Never renew a login just because the development watcher is running.
+      const r = live
+        ? await fetch("/", { method: "HEAD", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000) })
+        : await request("/", { cache: "no-cache" });
+      if (!r.ok) return;
+      const build = live ? r.headers.get("X-Iridium-UI") : entryOf(await r.text());
+      if (!build || served === build) return;
+      served = build;
+      stale = MINE !== null && served !== MINE;
+      tell();
+      mayReload();
+    } catch {
+      // A disconnected page checks again on reconnect.
+    } finally {
+      checking = false;
+    }
+  }
+  opened.add(check);
+  if (live) {
+    setInterval(check, 2000);
+    document.addEventListener("visibilitychange", check);
+  }
   setInterval(mayReload, 1_000);
 }

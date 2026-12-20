@@ -112,10 +112,11 @@ func (f *file) plainBytes() ([]byte, error) {
 // App serves the build in fsys (Built(), or a test's). Without index.html (web/ not built) every
 // page answers 503 saying so.
 type App struct {
-	fsys  fs.FS
-	node  string
-	once  sync.Once
-	files map[string]*file
+	fsys     fs.FS
+	node     string
+	revision string // live development only
+	once     sync.Once
+	files    map[string]*file
 }
 
 func New(fsys fs.FS) *App { return &App{fsys: fsys} }
@@ -172,6 +173,9 @@ func (a *App) load() {
 	})
 	if idx := a.files["/index.html"]; idx != nil && idx.raw != nil && a.node != "" {
 		idx.raw = bytes.Replace(idx.raw, []byte("<head>"), []byte(`<head><meta name="ir-node" content="`+html.EscapeString(a.node)+`">`), 1)
+		if a.revision != "" {
+			idx.raw = bytes.Replace(idx.raw, []byte("<head>"), []byte(`<head><meta name="ir-live" content="`+a.revision+`">`), 1)
+		}
 		if os.Getenv("IRIDIUM_WEB_SERVERS") != "" {
 			idx.raw = bytes.Replace(idx.raw, []byte("<head>"), []byte(`<head><meta name="ir-servers">`), 1)
 		}
@@ -249,6 +253,9 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Cache-Control", "no-cache")
 	}
 	if p == "/index.html" {
+		if a.revision != "" {
+			h.Set("X-Iridium-UI", a.revision)
+		}
 		h.Set("Content-Security-Policy", CSP)
 		h.Set("Referrer-Policy", "same-origin")
 		if id := r.PathValue("webServerID"); id != "" {

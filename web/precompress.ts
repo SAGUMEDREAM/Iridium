@@ -14,7 +14,7 @@ export function precompress(): Plugin {
     apply: "build",
     async writeBundle({ dir }, bundle) {
       const jobs = Object.values(bundle)
-        .filter((item) => /\.(js|css|svg|webmanifest|wasm)$/.test(item.fileName))
+        .filter((item) => /\.(m?js|css|svg|webmanifest|wasm)$/.test(item.fileName))
         .map((item) => ({ path: join(dir!, item.fileName), size: item.type === "chunk" ? item.code.length : item.source.length }))
         .sort((a, b) => a.size - b.size);
       const worker = async () => {

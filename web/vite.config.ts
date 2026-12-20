@@ -4,7 +4,9 @@
 // afresh, each script, style and WebAssembly module stored only as its brotli (x.br).
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { publishLive } from "./live.ts";
 import { precompress } from "./precompress.ts";
 import { defineConfig, type Plugin } from "vite";
 
@@ -85,12 +87,31 @@ function irNode(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [simdOnlyWebp(), react(), tailwindcss(), precompress(), later(), irNode()],
+// Keep PDF character maps (including CJK), standard fonts and decoders on
+// the serving node. PDF.js looks these up by their original filenames.
+function pdfResources(): Plugin {
+  return {
+    name: "iridium-pdf-resources",
+    apply: "build",
+    buildStart() {
+      const root = join(import.meta.dirname, "node_modules/pdfjs-dist");
+      const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+      for (const dir of ["cmaps", "standard_fonts", "wasm", "iccs"]) {
+        for (const file of readdirSync(join(root, dir))) {
+          if (file.startsWith("quickjs")) continue;
+          this.emitFile({ type: "asset", fileName: `assets/pdf-${version}/${dir}/${file}`, source: readFileSync(join(root, dir, file)) });
+        }
+      }
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  plugins: [pdfResources(), simdOnlyWebp(), react(), tailwindcss(), mode === "live" ? publishLive() : precompress(), later(), irNode()],
   // A module worker (chat/squeeze.worker.ts): it loads its encoder as it is first asked.
   worker: { format: "es", plugins: () => [simdOnlyWebp()] },
   build: {
-    outDir: "../internal/webui/dist",
+    outDir: mode === "live" ? "node_modules/.iridium/dist" : "../internal/webui/dist",
     emptyOutDir: true,
     manifest: true,
     chunkSizeWarningLimit: 1024, // scripts/sizes.mjs guards what is sent
@@ -146,4 +167,4 @@ export default defineConfig({
     setupFiles: ["test/setup.ts"],
     testTimeout: 120_000,
   },
-});
+}));
