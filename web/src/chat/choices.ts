@@ -29,7 +29,10 @@ const ORDER = "ir:choices3";
 const KEPT = 12;
 const keyOf = (agent: Agent, at: At) => `${PREFIX}${askOf(agent, at)}::${catalogScope(at.channel)}${at.node ? `::${at.node}/${at.login ?? ""}` : ""}`;
 try {
-  for (const k of Object.keys(localStorage)) if (k.startsWith("ir:choices2:")) localStorage.removeItem(k);
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k?.startsWith("ir:choices2:")) localStorage.removeItem(k);
+  }
 } catch {}
 
 /** Keeps got as key's, the latest; those past KEPT let go. */

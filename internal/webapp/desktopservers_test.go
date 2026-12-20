@@ -66,6 +66,7 @@ func TestDesktopServers(t *testing.T) {
 	book := newServerBook(entry.w.cfg.StateDir, origin)
 	book.transport = upstream.Client().Transport
 	entry.w.servers = book
+	foreign := false
 	request := func(cookie *http.Cookie, path string, cmd any) *httptest.ResponseRecorder {
 		t.Helper()
 		data, _ := json.Marshal(cmd)
@@ -78,6 +79,9 @@ func TestDesktopServers(t *testing.T) {
 			r.AddCookie(cookie)
 		}
 		r.Header.Set("X-Iridium-Servers", "1")
+		if foreign {
+			r.Header.Set("Sec-Fetch-Site", "same-site")
+		}
 		w := httptest.NewRecorder()
 		entry.chain(http.NotFoundHandler()).ServeHTTP(w, r)
 		return w
@@ -101,6 +105,12 @@ func TestDesktopServers(t *testing.T) {
 	write("app.json", map[string]any{"servers": []map[string]any{{"url": origin, "loggedIn": true, "name": "remote-user"}}})
 	write("device-keys.json", map[string]any{origin: map[string]string{"device": saved.Device, "key": base64.StdEncoding.EncodeToString(native)}})
 	book.drop(firstID)
+	foreign = true
+	wantStatus(t, request(first, "", nil), 403)
+	foreign = false
+	if len(book.desktop[firstID]) != 0 {
+		t.Fatal("foreign request imported desktop credentials")
+	}
 	var same string
 	for _, cookie := range []*http.Cookie{first, second} {
 		w := request(cookie, "", nil)
@@ -118,6 +128,11 @@ func TestDesktopServers(t *testing.T) {
 		}
 		wantStatus(t, request(cookie, "/"+same+"/v1/internal/me", nil), 200)
 	}
+	write("app.json", map[string]any{"servers": []map[string]any{{"url": origin, "loggedIn": true, "name": "remote-user", "title": "Renamed in App"}}})
+	renamed := decode[[]serverInfo](t, request(first, "", nil))
+	if len(renamed) != 1 || renamed[0].ID != same || renamed[0].Label != "Renamed in App" {
+		t.Fatal("desktop label not refreshed")
+	}
 	if list := decode[[]serverInfo](t, request(other, "", nil)); len(list) != 0 {
 		t.Fatal("desktop identity shared with other login")
 	}
@@ -125,9 +140,31 @@ func TestDesktopServers(t *testing.T) {
 	if list := book.lists[firstID]; len(list) != 0 {
 		t.Fatal("borrowed credentials persisted")
 	}
+	third, _ := device(owner.ID)
+	originalTransport := book.transport
+	book.transport = desktopRevokeTransport{base: originalTransport, revoke: func() {
+		write("web-desktop.json", map[string]string{"login": ""})
+	}}
+	if list := decode[[]serverInfo](t, request(third, "", nil)); len(list) != 0 {
+		t.Fatal("binding revoked during renewal was published")
+	}
+	book.transport = originalTransport
+	write("web-desktop.json", map[string]string{"login": owner.ID})
 	write("app.json", map[string]any{"servers": []any{}})
 	if list := decode[[]serverInfo](t, request(first, "", nil)); len(list) != 0 {
 		t.Fatal("removed desktop server still available")
 	}
 	wantStatus(t, request(first, "/"+same+"/v1/internal/me", nil), 404)
+}
+
+type desktopRevokeTransport struct {
+	base   http.RoundTripper
+	revoke func()
+}
+
+func (t desktopRevokeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(r.URL.Path, "/device/challenge") {
+		t.revoke()
+	}
+	return t.base.RoundTrip(r)
 }

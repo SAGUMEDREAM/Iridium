@@ -17,6 +17,7 @@ export default function PDF({ url, name }: { url: string; name: string }) {
   const [zoom, setZoom] = useState(1);
   const area = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     const task = getDocument({
       url: new URL(url, location.href).href, cMapUrl: assets + "cmaps/", cMapPacked: true,
@@ -40,6 +41,7 @@ export default function PDF({ url, name }: { url: string; name: string }) {
     let closed = false;
     let render: RenderTask | undefined;
     let observer: ResizeObserver | undefined;
+    let revision = 0;
     el.hidden = true;
     const fail = () => { if (!closed) setError(t("msg.unreadable")); };
     doc.getPage(page).then(p => {
@@ -48,16 +50,28 @@ export default function PDF({ url, name }: { url: string; name: string }) {
       if (!(width > 0 && height > 0)) return fail();
       observer = new ResizeObserver(() => {
         if (!box.clientWidth || closed) return;
+        const requested = ++revision;
         render?.cancel();
-        const fit = Math.min(box.clientWidth * zoom / width, 16000 / height);
-        const scale = Math.min(fit * devicePixelRatio, Math.sqrt(8e6 / (width * height)), 8192 / Math.max(width, height));
-        const viewport = p.getViewport({ scale });
-        el.width = Math.ceil(viewport.width);
-        el.height = Math.ceil(viewport.height);
-        el.style.width = width * fit + "px";
-        el.hidden = false;
-        const current = render = p.render({ canvas: el, viewport });
-        current.promise.catch(() => { if (render === current) fail(); });
+        // Cancellation settles asynchronously. Reuse the canvas only after
+        // the preceding render has released it, including across effects.
+        drawing.current = drawing.current.then(async () => {
+          if (closed || requested !== revision || !box.clientWidth) return;
+          try {
+            const fit = Math.min(box.clientWidth * zoom / width, 16000 / height);
+            const scale = Math.min(fit * devicePixelRatio, Math.sqrt(8e6 / (width * height)), 8192 / Math.max(width, height));
+            const viewport = p.getViewport({ scale });
+            el.width = Math.ceil(viewport.width);
+            el.height = Math.ceil(viewport.height);
+            el.style.width = width * fit + "px";
+            el.hidden = false;
+            const current = render = p.render({ canvas: el, viewport });
+            await current.promise;
+          } catch {
+            if (!closed && requested === revision) fail();
+          } finally {
+            render = undefined;
+          }
+        });
       });
       observer.observe(box);
     }).catch(fail);

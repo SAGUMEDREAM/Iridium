@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -51,9 +52,20 @@ func (b *serverBook) prepareDesktop(r *http.Request) {
 	if owner == "" || login == "" {
 		return
 	}
+	binding, config, raw, err := desktopFiles(login)
+	if err != nil || binding == "" {
+		b.mu.Lock()
+		for _, s := range b.desktop[owner] {
+			s.stop()
+		}
+		delete(b.desktop, owner)
+		delete(b.desktopStamp, owner)
+		b.mu.Unlock()
+		return
+	}
 	b.desktopMu.Lock()
 	defer b.desktopMu.Unlock()
-	binding, config, raw, err := desktopFiles(login)
+	binding, config, raw, err = desktopFiles(login)
 	stamp := ""
 	if err == nil && binding != "" {
 		sum := sha256.Sum256(append(append([]byte(binding), config...), raw...))
@@ -71,8 +83,33 @@ func (b *serverBook) prepareDesktop(r *http.Request) {
 		return
 	}
 	next := []*webServer{}
+	requestedStamp := stamp
 	defer func() {
+		// A local binding can be revoked while the upstream renewal is in flight.
+		currentBinding, currentConfig, currentRaw, currentErr := desktopFiles(login)
+		currentStamp := ""
+		if currentErr == nil && currentBinding != "" {
+			sum := sha256.Sum256(append(append([]byte(currentBinding), currentConfig...), currentRaw...))
+			currentStamp = hex.EncodeToString(sum[:])
+		}
+		if currentStamp != requestedStamp {
+			for _, s := range next {
+				if !containsDesktop(old, s) {
+					s.stop()
+				}
+			}
+			next, stamp = nil, ""
+		}
 		b.mu.Lock()
+		if r.Context().Err() != nil && currentStamp == requestedStamp {
+			for _, s := range next {
+				if !containsDesktop(old, s) {
+					s.stop()
+				}
+			}
+			b.mu.Unlock()
+			return
+		}
 		for _, s := range old {
 			if !containsDesktop(next, s) {
 				s.stop()
@@ -111,7 +148,7 @@ func (b *serverBook) prepareDesktop(r *http.Request) {
 			continue
 		}
 		key, ok := parsed.(*ecdsa.PrivateKey)
-		if !ok {
+		if !ok || key.Curve != elliptic.P256() {
 			continue
 		}
 		der, e := x509.MarshalECPrivateKey(key)
@@ -146,6 +183,9 @@ func (b *serverBook) prepareDesktop(r *http.Request) {
 				s.Info.Name = me.Name
 			}
 		}
+		b.mu.Lock()
+		s.Info.Label = record.Title
+		b.mu.Unlock()
 		next = append(next, s)
 	}
 }

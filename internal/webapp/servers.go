@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
@@ -150,13 +151,13 @@ func (b *serverBook) save(owner string, l []*webServer) error {
 const serverRoot = "/web-servers"
 
 func (b *serverBook) serve(w http.ResponseWriter, r *http.Request) {
-	b.prepareDesktop(r)
 	owner := SessionOf(r.Context())
 	w.Header().Set("Cache-Control", "no-store")
 	if owner == "" || b.dir == "" || len(b.allowed) == 0 || (r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") {
 		writeJSON(w, 403, apiError{"unavailable"})
 		return
 	}
+	b.prepareDesktop(r)
 	path := strings.TrimPrefix(r.URL.Path, serverRoot)
 	if path == "" {
 		if r.Method == http.MethodPost && r.Header.Get("X-Iridium-Servers") == "1" {
@@ -422,14 +423,14 @@ func (b *serverBook) credential(ctx context.Context, s *webServer) (string, int)
 	if time.Until(s.until) > time.Minute {
 		return s.cookie, 200
 	}
+	key, err := x509.ParseECPrivateKey(s.Key)
+	if err != nil || key.Curve != elliptic.P256() {
+		return "", 401
+	}
 	var ch struct{ Nonce string }
 	_, status := b.call(ctx, s.Info.Origin, "/_ir/api/device/challenge", "", map[string]string{"device": s.Device}, &ch)
 	if status != 200 || ch.Nonce == "" {
 		return "", 502
-	}
-	key, err := x509.ParseECPrivateKey(s.Key)
-	if err != nil {
-		return "", 401
 	}
 	digest := sha256.Sum256(proofMessage(s.Info.Origin, s.Device, ch.Nonce))
 	x, y, err := ecdsa.Sign(rand.Reader, key, digest[:])
@@ -487,6 +488,11 @@ func (b *serverBook) proxy(w http.ResponseWriter, r *http.Request, s *webServer,
 			res.Header = onlyHeaders(res.Header, "Content-Type", "Content-Disposition", "Content-Length", "Content-Range", "Accept-Ranges", "Connection", "Upgrade", "Sec-Websocket-Accept", "Sec-Websocket-Protocol", "Sec-Websocket-Extensions")
 			res.Trailer = nil
 			res.Header.Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'")
+			previewPath := strings.Contains(path, "/files/") || strings.HasSuffix(path, "/web/files/content")
+			if previewPath && (r.Method == http.MethodGet || r.Method == http.MethodHead) && files.HTMLPreview(r) && strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+				res.Header.Set("Content-Security-Policy", files.HTMLPreviewCSP)
+			}
+			res.Header.Set("Referrer-Policy", "no-referrer")
 			res.Header.Set("X-Content-Type-Options", "nosniff")
 			res.Header.Set("Cache-Control", "no-store")
 			if res.StatusCode == 401 {

@@ -19,6 +19,12 @@ import (
 // worked out (by .../info or an upload's check).
 const sumOnServe = 64 << 20
 
+const htmlRuntime = "https://persistent.oaistatic.com/plugins/visualize/"
+
+// HTMLPreviewCSP also protects previews delivered by the same-origin gateway.
+const HTMLPreviewCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' " + htmlRuntime +
+	"; style-src 'unsafe-inline' " + htmlRuntime + "; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+
 // sandbox is every served file's Content-Security-Policy: nothing in it runs or loads, so an
 // SVG or HTML file cannot act as the page.
 const sandbox = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; media-src 'self'; sandbox"
@@ -112,10 +118,8 @@ func ServeHTMLPreview(w http.ResponseWriter, r *http.Request, name, tag string, 
 		sum := sha256.Sum256(b)
 		tag = etag(`"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`)
 	}
-	const runtime = "https://persistent.oaistatic.com/plugins/visualize/"
 	h := w.Header()
-	h.Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+runtime+
-		"; style-src 'unsafe-inline' "+runtime+"; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+	h.Set("Content-Security-Policy", HTMLPreviewCSP)
 	h.Set("Referrer-Policy", "no-referrer")
 	// No immutable: a link may name a path whose file keeps changing.
 	h.Set("Cache-Control", "private, no-cache")
