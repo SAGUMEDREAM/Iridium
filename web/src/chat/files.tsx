@@ -365,6 +365,15 @@ export function Linked({ id, label, inline }: { id: string; label: string; inlin
     const href = api.fileURL(it.session, f.ref, true, f.mtime);
     const kind = previewKind(f.name, f.mime);
     const link = "inline-flex items-baseline gap-1 rounded-sm text-ink underline decoration-ink-4 underline-offset-2 hover:decoration-ink-2";
+    if (f.kind === "image")
+      return (
+        <Zoom full={api.fileURL(it.session, f.ref, false, f.mtime)} name={f.name}>
+          <button type="button" className={cn(link, "cursor-pointer text-left")}>
+            <FileText size={13} className="shrink-0 self-center text-ink-3" />
+            {label || f.name}
+          </button>
+        </Zoom>
+      );
     if (kind)
       return (
         <Preview kind={kind} name={f.name} view={api.fileURL(it.session, f.ref, false, f.mtime)} href={href} tip={`${f.name} · ${size(f.size)}`} className={cn(link, "cursor-pointer text-left")}>
