@@ -1,3 +1,4 @@
+import { uuid } from "../uuid";
 // Where you type to a session (web/sample's composer; Rhodium spec web-write): attach, the words,
 // one round key whose icon says what it does now; the meters are under it, not in it (chat.tsx). The
 // composer is the person's, not the agent's (kumo, 2026-11-16): its key sends, and is never the
@@ -131,7 +132,7 @@ function begin(id: string, key: string, again = false) {
 
 /** Files attached to chat id: each its upload begun, a still picture made smaller first. */
 function attachTo(id: string, files: File[]) {
-  const add = files.map((file): Att => ({ key: crypto.randomUUID(), orig: file, file, small: squeezable(file) ? undefined : null, sent: 0, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined }));
+  const add = files.map((file): Att => ({ key: uuid(), orig: file, file, small: squeezable(file) ? undefined : null, sent: 0, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined }));
   setUnsent(id, (a) => [...a, ...add]);
   for (const a of add) {
     begin(id, a.key);
@@ -553,7 +554,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     const files = atts.map((a) => ({ ref: a.ref!, name: a.file.name, type: a.file.type, size: a.file.size, url: a.url, ...(a.w && a.h ? { w: a.w, h: a.h } : {}) }));
     // Its id chosen here: the transcript's block is found by it as it comes, whenever the answer does.
     const cards = takePicks(s.id);
-    const sent: Sent = { queue, key: crypto.randomUUID(), made: Date.now(), text: words, ...(content ? { content } : {}), files, from: 0, input: crypto.randomUUID(), ...(quote ? { quote: quote.n } : {}), ...(cards.length ? { members: cards.map((c) => c.body) } : {}) };
+    const sent: Sent = { queue, key: uuid(), made: Date.now(), text: words, ...(content ? { content } : {}), files, from: 0, input: uuid(), ...(quote ? { quote: quote.n } : {}), ...(cards.length ? { members: cards.map((c) => c.body) } : {}) };
     for (const a of atts) other(a);
     // The rows over the box (the answered, the attachments) shut at once as it goes, with the
     // bubble's coming: one move of the conversation, not the bubble's up and theirs down after.
@@ -583,6 +584,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       sent.failed = errText(e);
     }
     onSentDone(sent);
+  };
+
+  const submit = (queue?: string) => {
+    void go(queue).catch(e => toast(errText(e), { error: true }));
   };
 
   const canQueue = solo?.canQueue && nicks?.some((a) => a.session === solo.id) && !quote?.edit && !hand.length &&
@@ -818,7 +823,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             if (e.key === "Enter" && e.ctrlKey && !e.shiftKey && !e.altKey) {
               e.preventDefault();
               if (e.repeat || empty) return;
-              if (canQueue) void go(solo.id);
+              if (canQueue) submit(solo.id);
               else toast(t("composer.queueUnavailable"), { error: true });
               return;
             }
@@ -837,7 +842,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             else if (e.key === "Tab" && e.shiftKey && hasSolo) cycleMode();
             // Enter sends on a computer (Ctrl or ⌘ with it on a phone); in an empty box it does nothing.
             // Esc stops the sole agent's turn, as its stop key does.
-            else if (e.key === "Enter" && !e.shiftKey && (fine() || e.ctrlKey || e.metaKey)) void (empty || go());
+            else if (e.key === "Enter" && !e.shiftKey && (fine() || e.ctrlKey || e.metaKey)) { if (!empty) submit(); }
             else if (e.key === "Escape" && solo && turn) void stopTurn(solo.id);
             else return;
             e.preventDefault();
@@ -853,7 +858,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         {solo && nicks?.some(a => a.session === solo.id) && (
           <Tip label={solo.canQueue ? t("composer.queue") + " · Ctrl+Enter" : t("composer.queueUnavailable")}>
             <button type="button" aria-label={t("composer.queue")} aria-keyshortcuts="Control+Enter" disabled={!canQueue || busy || uploading || empty}
-              onClick={() => void go(solo.id)}
+              onClick={() => submit(solo.id)}
               className="g-press h-8 shrink-0 rounded-lg px-2 text-sm text-ink-2 hover:bg-ink/5 disabled:opacity-40 pointer-coarse:h-10">
               {t("composer.queueShort")}
             </button>
@@ -864,7 +869,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             type="button"
             aria-label={label}
             disabled={empty || busy || uploading}
-            onClick={() => void go()}
+            onClick={() => submit()}
             className={cn("group/send g-press grid h-8 shrink-0 place-items-center pointer-coarse:h-10", canQueue && !empty ? "px-1" : "w-8 pointer-coarse:w-10")}
           >
             {/* A rounded square the size of the attach key's glyph area, not a large disc; the

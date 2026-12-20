@@ -1,3 +1,4 @@
+import { uuid } from "../uuid";
 // Command lines at a session's machine and folder, without its agent (docs/api.md "命令"): typed
 // in the composer after a $, run there, shown above the composer as they come. Each session keeps
 // its folder (cd moves it, runs nothing) and its last runs while the page is open.
@@ -38,7 +39,7 @@ export function useShellable(s: LiveSession): boolean {
 /** Runs line at session s; resolves once it started (its output comes on by itself). */
 export async function runShell(s: LiveSession, line: string): Promise<void> {
   const sh = shells.get(s.id) ?? { runs: [] };
-  const r: Run = { key: crypto.randomUUID(), line, cwd: sh.cwd ?? s.cwd, out: "", done: false };
+  const r: Run = { key: uuid(), line, cwd: sh.cwd ?? s.cwd, out: "", done: false };
   let st;
   try {
     st = await api.shell(s.id, line, sh.cwd);

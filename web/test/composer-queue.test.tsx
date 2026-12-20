@@ -30,6 +30,7 @@ function draw(capable = true, running = true) {
   return box;
 }
 beforeEach(() => {
+  vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
   queryClient.clear();
   localStorage.clear();
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 404, headers: { "content-type": "application/json" } }));
@@ -51,6 +52,7 @@ test.each([true, false])("Ctrl+Enter explicitly queues for the sole agent, runni
   await press(box, { ctrlKey: true });
   expect(send).toHaveBeenCalledTimes(1);
   expect(send.mock.calls[0]![7]).toBe(solo.id);
+  expect(send.mock.calls[0]![3]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });
 test("Enter retains immediate sending", async () => {
   const send = sendSpy();
