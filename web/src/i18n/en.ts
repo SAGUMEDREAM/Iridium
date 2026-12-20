@@ -515,6 +515,7 @@ export const en: Dict = {
   "composer.steer": "Steer",
   "composer.queue": "Add to Queue",
   "composer.queueShort": "Queue",
+  "composer.queueUnavailable": "This server or channel does not support message queueing",
   "queue.paused": "Paused · {n} queued",
   "queue.pending": "Queued · {n}",
   "queue.resume": "Resume queue",

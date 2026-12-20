@@ -515,6 +515,7 @@ export const zh = {
   "composer.steer": "立即引导",
   "composer.queue": "加入待列表",
   "composer.queueShort": "排队",
+  "composer.queueUnavailable": "当前服务器或频道不支持消息排队",
   "queue.paused": "已暂停 · {n} 条待执行",
   "queue.pending": "待执行 · {n}",
   "queue.resume": "继续队列",

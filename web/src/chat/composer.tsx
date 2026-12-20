@@ -585,9 +585,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     onSentDone(sent);
   };
 
-  const canQueue = turn && solo?.canQueue && nicks?.some((a) => a.session === solo.id) && !quote?.edit && !hand.length &&
+  const canQueue = solo?.canQueue && nicks?.some((a) => a.session === solo.id) && !quote?.edit && !hand.length &&
     !text.trimStart().startsWith("/") && !(shellable && !atts.length && shellLine(text));
-  const label = canQueue ? t("composer.steer") : t("composer.send");
+  const label = turn && canQueue ? t("composer.steer") : t("composer.send");
   const icon = <ArrowUp size={16} strokeWidth={2.25} />;
 
   // The palette beside the composer, not in it: a frosted layer inside another sees only that one.
@@ -815,6 +815,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
               return e.preventDefault();
             }
             if (composes) return;
+            if (e.key === "Enter" && e.ctrlKey && !e.shiftKey && !e.altKey) {
+              e.preventDefault();
+              if (e.repeat || empty) return;
+              if (canQueue) void go(solo.id);
+              else toast(t("composer.queueUnavailable"), { error: true });
+              return;
+            }
             const move = shown ? { ArrowDown: 1, ArrowUp: -1 }[e.key] : undefined;
             const now = list.length ? Math.min(at ?? 0, list.length - 1) : nickOpts.length ? nickSel : sel;
             if (move) setAt((now + move + shown) % shown);
@@ -843,9 +850,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         <div className="flex w-0 shrink-0">
           {tools}
         </div>
-        {canQueue && !empty && (
-          <Tip label={t("composer.queue")}>
-            <button type="button" aria-label={t("composer.queue")} disabled={busy || uploading}
+        {solo && nicks?.some(a => a.session === solo.id) && (
+          <Tip label={solo.canQueue ? t("composer.queue") + " · Ctrl+Enter" : t("composer.queueUnavailable")}>
+            <button type="button" aria-label={t("composer.queue")} aria-keyshortcuts="Control+Enter" disabled={!canQueue || busy || uploading || empty}
               onClick={() => void go(solo.id)}
               className="g-press h-8 shrink-0 rounded-lg px-2 text-sm text-ink-2 hover:bg-ink/5 disabled:opacity-40 pointer-coarse:h-10">
               {t("composer.queueShort")}
