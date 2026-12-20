@@ -198,7 +198,7 @@ func New(cfg Config) (*Web, error) {
 		return nil, errors.New("webapp: Config.Store and Config.Core are required")
 	}
 	w := &Web{
-		servers: newServerBook(cfg.StateDir, os.Getenv("IRIDIUM_WEB_SERVERS")),
+		servers: newServerBook(cfg.StateDir, WebServerTargets()),
 		cfg:     cfg, core: cfg.Core, store: cfg.Store, log: cfg.Logger, now: cfg.Now, ipHeader: cfg.ClientIPHeader,
 		flows: newFlows(), apps: appLogins{m: map[string]*appLogin{}}, reqs: map[*inFlight]struct{}{},
 		tries: limiter{m: map[string]*tries{}}, totps: pendingTOTPs{m: map[string]pendingTOTP{}},

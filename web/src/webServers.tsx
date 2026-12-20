@@ -182,6 +182,11 @@ export function ServerKey({ dock = false }: { dock?: boolean }) {
   const add = zh ? "添加服务器" : "Add server";
   const current = data.find((s) => s.id === serverID);
   const servers = [home, ...data];
+  const targets = (document.querySelector<HTMLMetaElement>('meta[name=ir-servers]')?.content || "").split(",")
+    .filter(origin => {
+      try { return new URL(origin).protocol === "https:" && !data.some(s => s.origin === origin); }
+      catch { return false; }
+    });
   const pending = servers.reduce((n, s) => n + (s.id === serverID ? 0 : needs(sides[s.id])), 0);
   return <Popover.Root open={open} onOpenChange={(o) => { toggle(o); page(); }}>
     {servers.map((s) => <Monitor key={s.id} id={s.id} update={update} />)}
@@ -195,6 +200,9 @@ export function ServerKey({ dock = false }: { dock?: boolean }) {
     <PopSurface side={dock ? "top" : "bottom"} align={dock ? "center" : "start"} positionerClassName="z-60" className="no-bar flex max-h-[min(70dvh,var(--available-height))] w-[min(340px,calc(100vw-16px))] flex-col gap-1 overflow-y-auto overscroll-contain p-2">
       {!edit ? <>
         {servers.map((s) => <ServerRow side={sides[s.id]} key={s.id} server={s} edit={() => page(s)} />)}
+        {targets.map(origin => <button key={origin} className={button + " justify-start"} onClick={() => page({ ...home, origin, label: "" })}>
+          <Plus size={16} /><span className="min-w-0 flex-1 truncate text-left">{new URL(origin).host}</span><span className="text-xs text-ink-3">{zh ? "登录" : "Sign in"}</span>
+        </button>)}
         <button className={button} onClick={() => page({ ...home, origin: "", label: "" })}><Plus size={16} />{add}</button>
         {expired && <span className="text-center text-xs text-err">{zh ? "登录已过期" : "Login expired"}</span>}
       </> : <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void act(edit.id ? "rename" : "add"); }}>

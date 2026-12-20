@@ -21,13 +21,13 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"os"
 	"path"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/andybalholm/brotli"
+	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
 //go:embed all:dist
@@ -176,8 +176,8 @@ func (a *App) load() {
 		if a.revision != "" {
 			idx.raw = bytes.Replace(idx.raw, []byte("<head>"), []byte(`<head><meta name="ir-live" content="`+a.revision+`">`), 1)
 		}
-		if os.Getenv("IRIDIUM_WEB_SERVERS") != "" {
-			idx.raw = bytes.Replace(idx.raw, []byte("<head>"), []byte(`<head><meta name="ir-servers">`), 1)
+		if targets := webapp.WebServerTargets(); targets != "" {
+			idx.raw = bytes.Replace(idx.raw, []byte("<head>"), []byte(`<head><meta name="ir-servers" content="`+html.EscapeString(targets)+`">`), 1)
 		}
 		idx.br = nil
 		idx.gz = nil
