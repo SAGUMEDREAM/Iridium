@@ -1860,6 +1860,7 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   const groupAvatar = node && id !== 0 && avatar ? <Avatar src={avatar} name={name} size={18} className="face-c" /> : undefined;
   const items = [
     ...(id > 0 && !node ? [voice] : []),
+    ...(real && !scratch ? [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) }] : []),
     // Those hung under its sessions go with them (the server's cascade): counted, not sent. The way
     // a group at another machine is no longer listed (the user, 2026-11-10).
     ...(full && sessions.length

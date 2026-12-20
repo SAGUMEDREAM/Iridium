@@ -90,7 +90,7 @@ test("an unbound group survives a reload and owns its channels without claiming 
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ workspace: 7, cwd: "" }));
 });
 
-test("a folder becomes a group with inline naming, and neither menu nor card offers edit group", async () => {
+test("a folder group supports inline naming from creation, its menu and its card", async () => {
   const folder = { id: 7, path: "/work/project", name: "project" };
   vi.spyOn(api, "newGuild").mockResolvedValue(folder);
   vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
@@ -129,7 +129,7 @@ test("a folder becomes a group with inline naming, and neither menu nor card off
   await act(async () => void row.dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true })));
   const actions = [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
   expect(actions).not.toContain(t("group.edit"));
-  expect(actions).not.toContain(t("menu.rename"));
+  expect(actions).toContain(t("menu.rename"));
   // Local group card opens from its mark, omits Edit group, and keeps the default folder icon when no custom avatar.
   const infoBtn = row.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: folder.name })}"]`)!;
   expect(infoBtn).toBeTruthy();
