@@ -105,7 +105,7 @@ function ServerRow({ server: s, edit, side }: { server: WebServer; edit: () => v
         {s.id === serverID && <Check size={15} />}
       </button>
       {!!side?.favs?.length && <button className={button} aria-label={zh ? "收藏" : "Favorites"} onClick={() => show(!favs)}><Bookmark size={16} /></button>}
-      {s.id && <button className={button} aria-label={zh ? "编辑" : "Edit"} onClick={edit}><Pencil size={15} /></button>}
+      {s.id && !s.desktop && <button className={button} aria-label={zh ? "编辑" : "Edit"} onClick={edit}><Pencil size={15} /></button>}
     </div>
     {favs && side?.favs?.map((r) => <button key={r.id} className={button + " w-full justify-start pl-5"} onClick={() => switchTo(s.id, r.id)}><span className="truncate">{r.title || r.id}</span></button>)}
   </>;

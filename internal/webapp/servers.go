@@ -30,11 +30,12 @@ import (
 // A list belongs to one entry device, including on the local host. Only the
 // public projection goes to the page. A new login always gets a new cache ID.
 type serverInfo struct {
-	ID     string `json:"id"`
-	Origin string `json:"origin"`
-	Label  string `json:"label"`
-	Name   string `json:"name"`
-	Node   string `json:"node"`
+	ID      string `json:"id"`
+	Origin  string `json:"origin"`
+	Label   string `json:"label"`
+	Name    string `json:"name"`
+	Node    string `json:"node"`
+	Desktop bool   `json:"desktop,omitempty"`
 }
 
 type webServer struct {
@@ -50,12 +51,15 @@ type webServer struct {
 }
 
 type serverBook struct {
-	mu        sync.Mutex
-	dir       string
-	allowed   map[string]bool
-	transport http.RoundTripper
-	lists     map[string][]*webServer
-	pending   map[string]pendingServer
+	mu           sync.Mutex
+	desktopMu    sync.Mutex
+	desktop      map[string][]*webServer
+	desktopStamp map[string]string
+	dir          string
+	allowed      map[string]bool
+	transport    http.RoundTripper
+	lists        map[string][]*webServer
+	pending      map[string]pendingServer
 }
 
 type pendingServer struct {
@@ -85,6 +89,11 @@ func (b *serverBook) drop(owner string) {
 	for _, s := range b.lists[owner] {
 		s.stop()
 	}
+	for _, s := range b.desktop[owner] {
+		s.stop()
+	}
+	delete(b.desktop, owner)
+	delete(b.desktopStamp, owner)
 	delete(b.lists, owner)
 	delete(b.pending, owner)
 	os.Remove(b.path(owner))
@@ -141,6 +150,7 @@ func (b *serverBook) save(owner string, l []*webServer) error {
 const serverRoot = "/web-servers"
 
 func (b *serverBook) serve(w http.ResponseWriter, r *http.Request) {
+	b.prepareDesktop(r)
 	owner := SessionOf(r.Context())
 	w.Header().Set("Cache-Control", "no-store")
 	if owner == "" || b.dir == "" || len(b.allowed) == 0 || (r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") {
@@ -170,7 +180,7 @@ func (b *serverBook) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out := []serverInfo{}
-		for _, s := range l {
+		for _, s := range append(slices.Clone(b.desktop[owner]), l...) {
 			if b.allowed[s.Info.Origin] {
 				out = append(out, s.Info)
 			}
@@ -195,7 +205,7 @@ func (b *serverBook) find(owner, id string) *webServer {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	l, _ := b.load(owner)
-	for _, s := range l {
+	for _, s := range append(slices.Clone(b.desktop[owner]), l...) {
 		if s.Info.ID == id && b.allowed[s.Info.Origin] {
 			return s
 		}
@@ -379,7 +389,7 @@ func (b *serverBook) login(ctx context.Context, w http.ResponseWriter, owner str
 		return
 	}
 	der, _ := x509.MarshalECPrivateKey(key)
-	s := &webServer{Info: serverInfo{gate.NewID(16), c.Origin, c.Label, login.Name, me.Node}, Device: login.Device, Key: der, cookie: cookie, until: time.Now().Add(CookieTTL)}
+	s := &webServer{Info: serverInfo{ID: gate.NewID(16), Origin: c.Origin, Label: c.Label, Name: login.Name, Node: me.Node}, Device: login.Device, Key: der, cookie: cookie, until: time.Now().Add(CookieTTL)}
 	s.life, s.stop = context.WithCancel(context.Background())
 	b.mu.Lock()
 	defer b.mu.Unlock()

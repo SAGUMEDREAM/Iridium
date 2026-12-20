@@ -481,6 +481,7 @@ func (w *Web) Handler(core, app http.Handler) http.Handler {
 		} else {
 			if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 				if id := r.URL.Query().Get("server"); id != "" {
+					w.servers.prepareDesktop(r)
 					target := w.servers.find(SessionOf(r.Context()), id)
 					if target == nil {
 						http.Redirect(rw, r, "/", http.StatusFound)
@@ -701,6 +702,9 @@ func stripped(r *http.Request) *http.Request {
 // expiry, removal) or as the web layer is replaced (CloseAll).
 func (w *Web) forward(rw http.ResponseWriter, r *http.Request, session, login string, until time.Time, site http.HandlerFunc) {
 	ctx, cancel := context.WithCancel(r.Context())
+	if login != "" {
+		ctx = context.WithValue(ctx, loginKey{}, login)
+	}
 	if session != "" {
 		ctx = context.WithValue(ctx, sessionKey{}, session)
 	}

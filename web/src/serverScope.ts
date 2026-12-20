@@ -1,6 +1,7 @@
 // One immutable target for the lifetime of this document. No shared "current"
 // cookie: old tabs and writes in flight always address their own server.
 export interface WebServer {
+ desktop?: boolean;
   id: string;
   label: string;
   name: string;
